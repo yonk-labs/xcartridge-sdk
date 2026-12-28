@@ -27,6 +27,7 @@ npm run samples
 ```
 
 `npm run samples` needs Chromium: `npx playwright-core install chromium`.
+GitHub plays every sample except the 3D shooter, which needs a graphics chip. If you change it, run the samples yourself.
 
 ## Rules
 
