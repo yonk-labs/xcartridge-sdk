@@ -1,0 +1,80 @@
+# Samples
+
+Each sample is a small game you can play and take apart. From the SDK
+repository:
+
+```sh
+npx xcartridge new my-game --starter tactics
+python3 -m http.server 8080 --bind 127.0.0.1 --directory my-game
+```
+
+Open http://127.0.0.1:8080. Then edit the files in `my-game`. `npm run samples`
+checks them all in headless Chromium. `npx xcartridge starters` lists the packages
+each one bundles.
+
+## Full games
+
+Start here to see what a finished game looks like. Each has a title screen, teaching,
+painted art, sound, settings, saves and a test that plays it with scripted players.
+The rules are in `rules.js`, apart from the screen.
+
+| Starter | Game | What you do | Read it for |
+| --- | --- | --- | --- |
+| `platformer` | Sky Post | Carry mail over eight islands, with three stars on each | Fixed step movement, text maps, touch buttons, a solver that proves every level |
+| `sports-sim` | Harbor League | Run a basketball club: games, trades, draft and contracts | A long season sim, a live match, trade logic, balance over many careers |
+| `tactics` | Stone Pass | Lead a squad through eight battles | Turn based rules, honest previews, undo, foes that explain themselves |
+| `tower-defense` | Reed Watch | Defend a marsh village on five maps | Lanes, waves, targeting, upgrade choices, a boss with phases |
+| `deck-builder` | Storm Deck | Sail three seas with a deck you build | Card effects, foes that show their next move, a branching map, relics |
+| `retro-fps` | Clockwork Cellar | Fight through four floors of an old clock factory, first person | A raycaster on a 2D canvas, mouse, touch and gamepad looking, lamps that save, a map solver |
+| `fps` | Signal Station | Climb through an ice station to its mast, first person in 3D | three.js with few draw calls, ledges and drops, baked lamp light, shaders built while loading, a lost graphics chip |
+| `rpg` | Ember Road | Lead a party through three story lines, each opening a new floor | Quests as data, maps that change with the story, party fights with honest previews, classes, crafting |
+| `management` | Cobble Row | Run a market street for a year | A calendar, forecasts with the real rules, rivals, events, restore points |
+
+## Small samples
+
+One screen each. They share `shell.js`, which handles the clock, saves, pause and
+restart. The rules are in `game.js`.
+
+| Starter | Game | You do | Change first |
+| --- | --- | --- | --- |
+| `puzzle` | Moon Lock | Light nine moons, with undo and hints | The toggle rule |
+| `routing-puzzle` | Switch Yard | Rotate track to connect two points | Tiles and ports |
+| `match3-combat` | Signal Guard | Match to strike, shield and heal against raids | Match effects and raid timing |
+| `survivor` | Star Drift | Survive 30 seconds and pick upgrades | Enemy timing and upgrades |
+| `fighter` | Brass Ring | Jab, chain and guard | Timing and hit windows |
+| `rts-survival` | Last Beacon | Queue units and hold two fronts | Costs and raids |
+| `transport-tycoon` | Freight Line | Assign vehicles to routes | Vehicles and demand |
+| `city-builder` | Canal Ward | Build homes and mills beside roads | Terrain and costs |
+| `grand-strategy` | Island Compact | Win over three neighbors in time | Deadlines and income |
+| `investigation` | Night Wire | Check records and name the thief | Records and profiles |
+
+## Samples with their own screen
+
+Small games with their own `index.html`, `game.js` and styles.
+
+| Starter | Game | What it shows |
+| --- | --- | --- |
+| `tidepool` | Tidepool | Three scenes in one page (steering, a puzzle, a port), a web worker hint, sound, separate save slots |
+| `puzzle-levels` | Glass Garden | Ten match-3 levels with a move limit, ice, pots and holes, rules in `rules.js` and a stored winning route per level |
+
+`tidepool` is the default when you leave out `--starter`.
+
+## What a generated folder holds
+
+| File | Purpose |
+| --- | --- |
+| `index.html`, `style.css` | The page |
+| `game.js` | The game you edit |
+| `rules.js`, `art/` | The rules and pictures, in the full games |
+| `sdk.js` | The bundled SDK. Do not edit it. |
+| `game.manifest.json` | ID, version, scheduler and budgets |
+| `sw.js` | Offline cache |
+| `AGENTS.md`, `CLAUDE.md` | Rules for coding agents |
+
+`game.js` imports from `./sdk.js` by namespace, such as `runtime` and `storage`.
+To add a package, bundle a second file with `npx xcartridge bundle` and import
+it, and add that file to `sw.js`.
+
+The shared shell is meant for samples. It uses a fixed seed and saves after each
+action. Write your own for a real game, starting from
+[Getting started](getting-started.md).

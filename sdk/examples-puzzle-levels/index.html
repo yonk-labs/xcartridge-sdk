@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glass Garden</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body><main>
+<header>
+  <div><p id="where"></p><h1 id="name">Glass Garden</h1></div>
+  <div id="moves"><b></b><span>swaps left</span></div>
+  <button id="pause" type="button">Pause</button>
+</header>
+<ul id="order" aria-label="Order to fill"></ul>
+<section id="bed">
+  <div id="board" role="group" aria-label="Planting bed. Use arrow keys to move and Enter to pick."></div>
+  <div id="paused"><p>Paused</p><button id="resume" type="button">Resume</button></div>
+</section>
+<p id="status" aria-live="polite"></p>
+<nav>
+  <button id="hint" type="button">Hint</button>
+  <button id="retry" type="button">Retry level</button>
+  <button id="levels" type="button" aria-expanded="false">All levels</button>
+  <button id="next" type="button" hidden>Next level</button>
+</nav>
+<ol id="map" aria-label="Levels" hidden></ol>
+<footer><small id="save" role="status">Opening the glasshouse…</small></footer>
+</main><script type="module" src="./game.js"></script></body></html>

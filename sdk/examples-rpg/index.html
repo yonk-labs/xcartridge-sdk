@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12141c">
+<title>Ember Road</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body>
+<main id="app" data-screen="title">
+  <!-- The place the player is in. It stays put under every sheet. -->
+  <section id="map" hidden>
+    <canvas aria-label="The map. Use the arrow keys to walk and Enter to use what is next to you."></canvas>
+    <header><div id="where"></div><button id="pause" type="button">Menu</button></header>
+    <div id="told" aria-live="polite"></div>
+    <div id="card"></div>
+    <nav id="tools"></nav>
+  </section>
+
+  <section id="battle" hidden><div id="stage"></div><div id="panel"></div></section>
+
+  <!-- Title, class choice and ending. screens.js writes these. -->
+  <section id="page"></section>
+
+  <!-- Bag, skills, journal, crafting, shop and menu, over the map. -->
+  <section id="sheet" hidden></section>
+  <!-- Somebody talks. -->
+  <section id="talk" hidden></section>
+  <small id="save" role="status">Opening your save</small>
+</main>
+<div id="paused" role="dialog" aria-label="Paused" hidden><h2>Paused</h2><button id="resume" type="button" class="main">Go on</button></div>
+<dialog id="pick" aria-label="Choose"></dialog>
+<p id="live" class="unseen" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>

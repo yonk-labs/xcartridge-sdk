@@ -1,0 +1,789 @@
+// First-person shooter rules with no screen, so a flat raycaster and a real 3D view can share them.
+// One call to `step` is one tick, meant for 60 a second.
+//
+// Units: one map cell is 1. x grows right and y grows down the text map. z grows up, 0 is the lowest floor.
+// Angles are radians. 0 looks along +x and a positive turn goes right. Times are ticks.
+//
+// Same world, seed and inputs give the same game in every browser: no clock, no Math.random, and no Math.sin
+// or Math.atan2, because engines round those differently.
+import { makeRng } from '../../common/src/rng.js'
+
+const PI = Math.PI, TAU = PI * 2, EPS = 1e-6
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const length = (x: number, y: number) => Math.sqrt(x * x + y * y)
+
+function sine(a: number) {
+  a -= TAU * Math.floor(a / TAU + 0.5)
+  if (a > PI / 2) a = PI - a
+  else if (a < -PI / 2) a = -PI - a
+  const s = a * a
+  return a * (1 + s * (-1 / 6 + s * (1 / 120 + s * (-1 / 5040 + s * (1 / 362880 - s / 39916800)))))
+}
+/** The step of length 1 in the direction of an angle. */
+export const facing = (angle: number) => ({ x: sine(angle + PI / 2), y: sine(angle) })
+/** The angle of a step, from -PI to PI. */
+export function bearing(dx: number, dy: number) {
+  if (!dx && !dy) return 0
+  const ax = Math.abs(dx), ay = Math.abs(dy)
+  let r = Math.min(ax, ay) / Math.max(ax, ay)
+  // Halving the angle twice keeps the short series exact enough.
+  for (let i = 0; i < 2; i++) r = r / (1 + Math.sqrt(1 + r * r))
+  const s = r * r
+  let a = 4 * r * (1 + s * (-1 / 3 + s * (1 / 5 + s * (-1 / 7 + s / 9))))
+  if (ay > ax) a = PI / 2 - a
+  if (dx < 0) a = PI - a
+  return dy < 0 ? -a : a
+}
+/** The shortest turn from one angle to another, from -PI to PI. */
+export const turnTo = (from: number, to: number) => { const d = to - from; return d - TAU * Math.floor(d / TAU + 0.5) }
+
+// ---- The map ----
+
+/** What one letter of a text map stands for. `thing` is anything that stands on the floor. */
+export type Mark = { wall?: string; door?: string; key?: string; thing?: string }
+export type Thing = { kind: string; x: number; y: number }
+export type FpsMap = {
+  width: number; height: number
+  /** Per cell, row by row: the name of its wall, or ''. */
+  walls: string[]
+  /** Per cell: the height of its floor. */
+  floors: number[]
+  /** A door fills its cell. `key` names the key it needs, or ''. */
+  doors: { cell: number; kind: string; key: string }[]
+  things: Thing[]
+}
+
+/** Reads a map from rows of text. `.` and space are bare floor and `legend` explains every other letter. `heights` is a
+ *  second drawing of the same size with one digit per cell, times `unit`. Throws on a hole in the outer wall. */
+export function makeMap(source: { rows: readonly string[]; legend: Record<string, Mark>; heights?: readonly string[]; unit?: number }): FpsMap {
+  const { rows, legend, heights, unit = 0.25 } = source
+  const height = rows.length, width = rows[0]?.length ?? 0
+  if (!width || [...rows, ...(heights ?? [])].some(r => r.length !== width) || (heights && heights.length !== height)) throw Error('Map rows must have the same length')
+  const map: FpsMap = { width, height, walls: [], floors: [], doors: [], things: [] }
+  rows.forEach((row, y) => [...row].forEach((letter, x) => {
+    const mark = letter === '.' || letter === ' ' ? {} : Object.hasOwn(legend, letter) ? legend[letter] : undefined
+    if (!mark) throw Error(`Unknown map letter ${letter} at ${x},${y}`)
+    const edge = !x || !y || x === width - 1 || y === height - 1, level = heights ? Number(heights[y][x]) : 0
+    if (edge && !mark.wall) throw Error(`The outer wall is open at ${x},${y}`)
+    if (!Number.isInteger(level)) throw Error(`Bad height at ${x},${y}`)
+    map.walls.push(mark.wall ?? '')
+    map.floors.push(level * unit)
+    if (mark.door) map.doors.push({ cell: y * width + x, kind: mark.door, key: mark.key ?? '' })
+    if (mark.thing) map.things.push({ kind: mark.thing, x: x + 0.5, y: y + 0.5 })
+  }))
+  return map
+}
+
+// ---- What a game defines ----
+
+export type Gun = {
+  damage: number
+  /** Ticks between two shots. */
+  wait: number
+  /** Shots per pull, for a spread gun. */
+  pellets?: number
+  /** Widest miss in radians, to each side. */
+  spread?: number
+  /** Extra spread per shot when fired without a break. It fades in half a second. */
+  kick?: number
+  range?: number
+  /** A flying shot with this speed per tick. Without it the shot lands at once. */
+  speed?: number
+  /** A flying shot bursts and hits everything this close. */
+  splash?: number
+  /** The store it uses, one per pull. Without it the gun never runs dry. */
+  ammo?: string
+  /** Pulls before a reload, and the ticks a reload takes. */
+  clip?: number
+  reload?: number
+}
+/** rush: runs up and strikes. shoot: keeps its distance and fires slow bolts. lob: marks the floor, then it bursts.
+ *  brute: marks a lane, then charges down it. */
+export type Role = 'rush' | 'shoot' | 'lob' | 'brute'
+export type FoeKind = {
+  role: Role
+  hp: number; damage: number
+  speed: number
+  radius: number; tall: number
+  /** Attacks from this close, in cells. For a brute it is also the length of the lane. */
+  range: number
+  /** Ticks of warning before an attack, then ticks until the next one can start. */
+  windup: number; rest: number
+  /** shoot and lob: the distance it likes to keep. */
+  keep?: number
+  /** Speed of a bolt or a charge per tick. */
+  shotSpeed?: number
+  /** shoot and lob: how many at once. */
+  count?: number
+  /** Radius of a burst, or half the width of a lane. */
+  area?: number
+  /** lob: ticks between the floor mark and the burst. */
+  flight?: number
+  /** Notices the player this far away. */
+  sight?: number
+  /** Changes as it breaks down, from the highest `below` (share of hp left) to the lowest. */
+  phases?: ({ below: number } & Partial<Omit<FoeKind, 'hp' | 'phases' | 'radius' | 'tall'>>)[]
+}
+export type ItemKind = { heal?: number; ammo?: Record<string, number>; key?: string; gun?: string }
+export type Stats = {
+  hp: number; speed: number; radius: number; tall: number; eye: number
+  /** The highest step it can walk up. */
+  step: number
+  /** What the player carries at the start, and the most of each store. */
+  guns: string[]; ammo: Record<string, number>; most: Record<string, number>
+}
+export type World = { map: FpsMap; guns: Record<string, Gun>; foes: Record<string, FoeKind>; items: Record<string, ItemKind>; player: Stats }
+
+/** Checks a game's data and puts it together. Things on the map that are foes or items are placed by `createState`. */
+export function makeWorld(world: Omit<World, 'player'> & { player?: Partial<Stats> }): World {
+  const player = { hp: 100, speed: 0.058, radius: 0.24, tall: 0.75, eye: 0.55, step: 0.3, guns: Object.keys(world.guns).slice(0, 1), ammo: {}, most: {}, ...world.player }
+  const need = (ok: unknown, what: string) => { if (!ok) throw Error('Bad FPS data: ' + what) }
+  need(world.map.things.filter(t => t.kind === 'start').length === 1, 'a map needs one start')
+  need(player.guns.length && player.guns.every(g => Object.hasOwn(world.guns, g)), 'unknown starting gun')
+  for (const [name, g] of Object.entries(world.guns)) need(g.damage > 0 && g.wait > 0 && !g.clip === !g.reload && !(g.splash && !g.speed), 'gun ' + name)
+  for (const [name, f] of Object.entries(world.foes)) {
+    need(f.hp > 0 && f.speed >= 0 && f.radius > 0 && f.radius < 0.5 && f.tall > 0 && f.windup > 0, 'foe ' + name)
+    for (const p of [f, ...(f.phases ?? []).map(p => ({ ...f, ...p }))]) need(p.role === 'rush' || (p.role === 'lob' ? p.area! > 0 && p.flight! > 0 : p.shotSpeed! > 0) && (p.role !== 'brute' || p.area! > 0), 'foe ' + name)
+  }
+  for (const [name, i] of Object.entries(world.items)) need(!i.gun || Object.hasOwn(world.guns, i.gun), 'item ' + name)
+  return { ...world, player }
+}
+
+// ---- The state: plain JSON ----
+
+export type Player = {
+  x: number; y: number; z: number; vx: number; vy: number; vz: number
+  yaw: number; pitch: number
+  hp: number; keys: string[]; guns: string[]; gun: string
+  ammo: Record<string, number>
+  /** Pulls left in each clip. */
+  clip: Record<string, number>
+  /** The tick the gun can fire again, and the tick a reload ends (0 when there is none). */
+  ready: number; reload: number
+  /** Extra spread from firing without a break. */
+  kick: number
+  /** Aim help in radians: a shot this close to a foe is turned to it. */
+  aid: number
+}
+export type FoeMode = 'asleep' | 'walk' | 'windup' | 'charge' | 'broken'
+export type Foe = {
+  id: number; kind: string; x: number; y: number; z: number; yaw: number; hp: number
+  mode: FoeMode
+  /** When this mode ends, for windup and charge. */
+  until: number
+  /** The first tick it may attack again. */
+  ready: number
+  sees: boolean; phase: number
+}
+export type Shot = { x: number; y: number; z: number; vx: number; vy: number; vz: number; by: string; mine: boolean; damage: number; splash: number; life: number }
+/** A place on the floor that is about to hurt. A `lane` runs from x, y to x2, y2. Draw it with radius `r`: nobody
+ *  whose middle is outside is ever hit. `from` is where it was thrown, so an arc can be drawn. */
+export type FloorMark = { kind: 'burst' | 'lane'; x: number; y: number; z: number; x2: number; y2: number; r: number; born: number; due: number; damage: number; foe: number; hit: boolean; from: { x: number; y: number; z: number } }
+export type FpsEvent = {
+  type: 'shot' | 'hit' | 'break' | 'hurt' | 'pick' | 'door' | 'locked' | 'empty' | 'reload' | 'wake' | 'windup' | 'attack' | 'burst' | 'phase' | 'spark' | 'die'
+  kind?: string; x: number; y: number; z: number; amount?: number; foe?: number
+}
+export type FpsState = {
+  t: number; rng: number
+  player: Player
+  foes: Foe[]; shots: Shot[]; marks: FloorMark[]
+  items: Thing[]
+  /** Per door: 0 is shut, 1 is open. It blocks until it is fully open, and then it stays open. */
+  doors: number[]
+  /** The automap: one letter per cell, 1 for a cell the player has seen. */
+  seen: string
+  nextId: number
+  /** What happened in the last step only. */
+  events: FpsEvent[]
+}
+/** One tick of play. x is right and y is forward, each -1 to 1. `turn` and `look` are radians, right and up. */
+export type FpsInput = { x?: number; y?: number; turn?: number; look?: number; fire?: boolean; reload?: boolean; gun?: string }
+
+const cellAt = (map: FpsMap, x: number, y: number) => Math.floor(y) * map.width + Math.floor(x)
+const floorAt = (map: FpsMap, x: number, y: number) => map.floors[cellAt(map, x, y)]
+// Doors by cell. A map never changes, so this is worked out once.
+const doorCells = new WeakMap<FpsMap, Map<number, number>>()
+function doorAt(map: FpsMap, cell: number) {
+  let doors = doorCells.get(map)
+  if (!doors) doorCells.set(map, doors = new Map(map.doors.map((d, i) => [d.cell, i])))
+  return doors.get(cell) ?? -1
+}
+/** True when a wall or a door that is not fully open fills the cell. */
+export function solid(world: World, s: { doors: number[] }, cell: number) {
+  if (world.map.walls[cell]) return true
+  const door = doorAt(world.map, cell)
+  return door >= 0 && s.doors[door] < 1
+}
+
+/** A new game on a map. `carry` brings health, tools and stores from the last level. Keys never carry over. */
+export function createState(world: World, seed: number, carry: Partial<Pick<Player, 'hp' | 'guns' | 'gun' | 'ammo' | 'clip' | 'aid' | 'yaw'>> = {}): FpsState {
+  const { map, player: stats } = world, start = map.things.find(t => t.kind === 'start')!
+  const s: FpsState = {
+    t: 0, rng: seed >>> 0,
+    player: {
+      x: start.x, y: start.y, z: floorAt(map, start.x, start.y), vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
+      hp: stats.hp, keys: [], guns: [...stats.guns], gun: stats.guns[0], ammo: { ...stats.ammo },
+      clip: {}, ready: 0, reload: 0, kick: 0, aid: 0, ...structuredClone(carry),
+    },
+    foes: [], shots: [], marks: [], items: [], doors: map.doors.map(() => 0), seen: '0'.repeat(map.walls.length), nextId: 1, events: [],
+  }
+  for (const [name, gun] of Object.entries(world.guns)) if (gun.clip) s.player.clip[name] ??= gun.clip
+  for (const t of map.things) {
+    if (Object.hasOwn(world.foes, t.kind)) addFoe(world, s, t.kind, t.x, t.y)
+    if (Object.hasOwn(world.items, t.kind)) s.items.push({ kind: t.kind, x: t.x, y: t.y })
+  }
+  return s
+}
+
+/** Puts a foe on the map and returns it. It sleeps until it notices the player, unless `awake`. */
+export function addFoe(world: World, s: FpsState, kind: string, x: number, y: number, awake = false): Foe {
+  const foe: Foe = { id: s.nextId++, kind, x, y, z: floorAt(world.map, x, y), yaw: bearing(s.player.x - x, s.player.y - y),
+    hp: world.foes[kind].hp, mode: awake ? 'walk' : 'asleep', until: 0, ready: s.t + 30, sees: false, phase: 0 }
+  s.foes.push(foe)
+  return foe
+}
+
+/** Clears what is already on its way: bolts, floor marks and started attacks, and holds every foe's next attack for `rest`
+ * ticks. Call it on a copy from a checkpoint, or a retry replays the attack that was in the air when it was taken. */
+export function calm(s: FpsState, rest = 60): FpsState {
+  s.shots = []; s.marks = []
+  for (const f of s.foes) {
+    if (f.mode === 'windup' || f.mode === 'charge') f.mode = 'walk'
+    f.ready = Math.max(f.ready, s.t + rest)
+  }
+  return s
+}
+
+/** What a foe can do right now, with its phase applied. */
+export function foeKind(world: World, foe: Foe): FoeKind {
+  const kind = world.foes[foe.kind]
+  return foe.phase && kind.phases ? { ...kind, ...kind.phases[foe.phase - 1] } : kind
+}
+
+// ---- Sight and shots ----
+
+export type Point = { x: number; y: number; z: number }
+export type Hit = Point & {
+  /** Share of the way from start to end, 1 when nothing was in the way. */
+  at: number
+  what: 'wall' | 'door' | 'floor' | null
+  cell: number
+}
+/** Follows a straight line through walls, shut doors and floors, and says where it stops. There are no ceilings. */
+export function trace(world: World, s: { doors: number[] }, from: Point, to: Point): Hit {
+  const { map } = world, dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z
+  const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1
+  let x = Math.floor(from.x), y = Math.floor(from.y), at = 0
+  let nextX = dx ? (x + (dx > 0 ? 1 : 0) - from.x) / dx : Infinity, nextY = dy ? (y + (dy > 0 ? 1 : 0) - from.y) / dy : Infinity
+  const stop = (at: number, what: Hit['what'], cell: number): Hit => ({ x: from.x + dx * at, y: from.y + dy * at, z: from.z + dz * at, at, what, cell })
+  for (;;) {
+    const cell = y * map.width + x
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return stop(at, 'wall', -1)
+    if (solid(world, s, cell)) return stop(at, map.walls[cell] ? 'wall' : 'door', cell)
+    const floor = map.floors[cell], leave = Math.min(1, nextX, nextY)
+    if (from.z + dz * at < floor - EPS) return stop(at, 'floor', cell)
+    if (from.z + dz * leave < floor - EPS) return stop((floor - from.z) / dz, 'floor', cell)
+    if (leave >= 1) return stop(1, null, cell)
+    at = leave
+    if (nextX < nextY) { x += sx; nextX += sx / dx } else { y += sy; nextY += sy / dy }
+  }
+}
+/** True when nothing solid is between two points. This is the test for sight, for shots and for bursts. */
+export const clearLine = (world: World, s: { doors: number[] }, from: Point, to: Point) => trace(world, s, from, to).what === null
+/** Where the player's eyes are. */
+export const eyes = (world: World, p: Player): Point => ({ x: p.x, y: p.y, z: p.z + world.player.eye })
+const middle = (world: World, f: Foe): Point => ({ x: f.x, y: f.y, z: f.z + world.foes[f.kind].tall / 2 })
+
+/** The direction a shot takes after aim help. With `aid` 0, or when already on a foe, it is the player's own aim. */
+export function aimHelp(world: World, s: FpsState, aid = s.player.aid): { yaw: number; pitch: number; foe: number } {
+  const p = s.player, eye = eyes(world, p)
+  let best = { yaw: p.yaw, pitch: p.pitch, foe: 0 }, least = Math.max(aid, 0) + EPS
+  for (const f of s.foes) {
+    if (f.mode === 'broken') continue
+    const kind = world.foes[f.kind], to = middle(world, f), away = length(to.x - eye.x, to.y - eye.y)
+    if (away < EPS) continue
+    // How far the aim is outside the foe's outline, sideways and up or down.
+    const yaw = bearing(to.x - eye.x, to.y - eye.y), side = Math.max(0, Math.abs(turnTo(p.yaw, yaw)) - bearing(away, kind.radius))
+    if (side > least) continue
+    const high = bearing(away, f.z + kind.tall - eye.z), low = bearing(away, f.z - eye.z)
+    const off = length(side, Math.max(0, p.pitch - high, low - p.pitch))
+    if (off < least && clearLine(world, s, eye, to)) {
+      least = off
+      best = off ? { yaw, pitch: clamp(p.pitch, low + (high - low) * 0.25, low + (high - low) * 0.75), foe: f.id } : { yaw: p.yaw, pitch: p.pitch, foe: f.id }
+    }
+  }
+  return best
+}
+
+/** True when the middle of a body is inside a floor mark, at about its height, with no wall between. */
+export function inMark(world: World, s: { doors: number[] }, mark: Pick<FloorMark, 'x' | 'y' | 'z' | 'x2' | 'y2' | 'r'>, body: Point) {
+  const dx = mark.x2 - mark.x, dy = mark.y2 - mark.y, span = dx * dx + dy * dy
+  const at = span ? clamp(((body.x - mark.x) * dx + (body.y - mark.y) * dy) / span, 0, 1) : 0
+  const x = mark.x + dx * at, y = mark.y + dy * at
+  if (length(body.x - x, body.y - y) > mark.r || Math.abs(body.z - mark.z) > 1) return false
+  return clearLine(world, s, { x, y, z: mark.z + 0.3 }, { x: body.x, y: body.y, z: body.z + 0.3 })
+}
+
+// ---- Walking ----
+
+type Mover = { x: number; y: number; z: number }
+function fits(world: World, s: { doors: number[] }, x: number, y: number, z: number, radius: number) {
+  const { map, player } = world
+  for (let cy = Math.floor(y - radius); cy <= Math.floor(y + radius); cy++)
+    for (let cx = Math.floor(x - radius); cx <= Math.floor(x + radius); cx++) {
+      const cell = cy * map.width + cx
+      if (solid(world, s, cell) || map.floors[cell] > z + player.step + EPS) return false
+    }
+  return true
+}
+function ground(world: World, b: Mover, radius: number) {
+  const { map } = world
+  let high = -Infinity
+  for (let cy = Math.floor(b.y - radius); cy <= Math.floor(b.y + radius); cy++)
+    for (let cx = Math.floor(b.x - radius); cx <= Math.floor(b.x + radius); cx++) high = Math.max(high, map.floors[cy * map.width + cx])
+  return high
+}
+/** Moves a body and slides it along whatever it meets. Steps up to `world.player.step` are walked up. */
+export function slide(world: World, s: { doors: number[] }, b: Mover, dx: number, dy: number, radius: number) {
+  const parts = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / (radius * 0.9)))
+  for (let i = 0; i < parts; i++) {
+    if (dx && fits(world, s, b.x + dx / parts, b.y, b.z, radius)) b.x += dx / parts
+    if (dy && fits(world, s, b.x, b.y + dy / parts, b.z, radius)) b.y += dy / parts
+    b.z = Math.max(b.z, ground(world, b, radius))
+  }
+}
+
+const fields = new WeakMap<World, { key: string; field: number[] }[]>()
+/** Steps from every cell to the one at x, y, going round walls, shut doors and floors too high to climb. -1 means no way.
+ *  Walk to the neighbour with the lowest number to get there. */
+export function walkField(world: World, s: { doors: number[] }, x: number, y: number): readonly number[] {
+  const { map, player } = world, goal = cellAt(map, x, y)
+  // Only a memory of earlier answers: it can never change one.
+  const known = fields.get(world) ?? []
+  const key = goal + ':' + s.doors.map(d => +(d >= 1)).join('')
+  const old = known.find(k => k.key === key)
+  if (old) return old.field
+  const field = Array<number>(map.walls.length).fill(-1), queue = [goal]
+  field[goal] = 0
+  for (let i = 0; i < queue.length; i++) {
+    const cell = queue[i]
+    for (const next of [cell - 1, cell + 1, cell - map.width, cell + map.width])
+      if (field[next] === -1 && !solid(world, s, next) && map.floors[cell] - map.floors[next] <= player.step + EPS) { field[next] = field[cell] + 1; queue.push(next) }
+  }
+  fields.set(world, [{ key, field }, ...known.slice(0, 7)])
+  return field
+}
+/** The direction to walk from x, y down a `walkField`, or null when it is reached or there is no way. */
+export function walkStep(world: World, s: { doors: number[] }, field: readonly number[], x: number, y: number) {
+  const { map, player } = world, cx = Math.floor(x), cy = Math.floor(y), here = cy * map.width + cx
+  let best = here
+  if (field[here] <= 0) return null
+  const open = (cell: number, from: number) => field[cell] >= 0 && !solid(world, s, cell) && map.floors[cell] - map.floors[from] <= player.step + EPS
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const cell = here + dx + dy * map.width
+    if (field[cell] >= field[best] || !open(cell, here)) continue
+    if (dx && dy && !(open(here + dx, here) && open(here + dy * map.width, here) && open(cell, here + dx) && open(cell, here + dy * map.width))) continue
+    best = cell
+  }
+  const dx = best % map.width + 0.5 - x, dy = Math.floor(best / map.width) + 0.5 - y, far = length(dx, dy) || 1
+  return best === here ? null : { x: dx / far, y: dy / far }
+}
+
+/** A free spot from `min` to `max` steps of walking away that the player cannot see, or null. For foes that arrive late:
+ *  near enough to matter, never popping up in view. Uses the seeded luck of the state. */
+export function hiddenSpot(world: World, s: FpsState, min = 4, max = 9): { x: number; y: number } | null {
+  const p = s.player, field = walkField(world, s, p.x, p.y), spots: { x: number; y: number }[] = []
+  field.forEach((steps, cell) => {
+    if (steps < min || steps > max) return
+    const x = cell % world.map.width + 0.5, y = Math.floor(cell / world.map.width) + 0.5, z = world.map.floors[cell]
+    if (s.foes.some(f => f.mode !== 'broken' && length(f.x - x, f.y - y) < 0.8)) return
+    if (![0.1, 1].some(h => clearLine(world, s, eyes(world, p), { x, y, z: z + h }))) spots.push({ x, y })
+  })
+  return spots.length ? spots[Math.floor(draw(s) * spots.length)] : null
+}
+
+/** Walks a whole map the way a player can: through open floor, up steps, and through locked doors once their key is
+ *  reached. `cells` says which cells can be stood on, `keys` the order keys come in, and `missed` lists things out of reach. */
+export function explore(world: World): { cells: boolean[]; keys: string[]; missed: Thing[] } {
+  const { map } = world, start = map.things.find(t => t.kind === 'start')!, keys: string[] = []
+  let cells: boolean[] = []
+  for (;;) {
+    const s = { doors: map.doors.map(d => (!d.key || keys.includes(d.key) ? 1 : 0)) }, queue = [cellAt(map, start.x, start.y)]
+    cells = map.walls.map(() => false)
+    cells[queue[0]] = true
+    for (let i = 0; i < queue.length; i++) for (const next of [queue[i] - 1, queue[i] + 1, queue[i] - map.width, queue[i] + map.width])
+      if (!cells[next] && !solid(world, s, next) && map.floors[next] - map.floors[queue[i]] <= world.player.step + EPS) { cells[next] = true; queue.push(next) }
+    const found = map.things.filter(t => cells[cellAt(map, t.x, t.y)] && Object.hasOwn(world.items, t.kind)).map(t => world.items[t.kind].key)
+      .find(key => key && !keys.includes(key))
+    if (!found) return { cells, keys, missed: map.things.filter(t => !cells[cellAt(map, t.x, t.y)]) }
+    keys.push(found)
+  }
+}
+
+// ---- One tick ----
+
+function draw(s: FpsState) {
+  const rng = makeRng(s.rng), n = rng()
+  s.rng = rng.state()
+  return n
+}
+const note = (s: FpsState, type: FpsEvent['type'], at: Point, more: Partial<FpsEvent> = {}) => { s.events.push({ type, x: at.x, y: at.y, z: at.z, ...more }) }
+
+function hurtPlayer(s: FpsState, amount: number, from: Point, kind: string) {
+  const p = s.player
+  if (p.hp <= 0) return
+  p.hp = Math.max(0, p.hp - amount)
+  note(s, 'hurt', from, { amount, kind })
+  if (!p.hp) note(s, 'die', p, { kind })
+}
+function hurtFoe(world: World, s: FpsState, f: Foe, amount: number) {
+  if (f.mode === 'broken') return
+  const kind = world.foes[f.kind], at = middle(world, f)
+  f.hp = Math.max(0, f.hp - amount)
+  note(s, 'hit', at, { kind: f.kind, amount, foe: f.id })
+  if (!f.hp) {
+    f.mode = 'broken'
+    // Its lane goes with it. A burst already in the air still lands.
+    s.marks = s.marks.filter(m => m.kind !== 'lane' || m.foe !== f.id)
+    note(s, 'break', at, { kind: f.kind, foe: f.id })
+    return
+  }
+  wake(s, f)
+  const phase = (kind.phases ?? []).filter(p => f.hp / kind.hp <= p.below).length
+  if (phase > f.phase) {
+    f.phase = phase
+    note(s, 'phase', at, { kind: f.kind, amount: phase, foe: f.id })
+  }
+}
+function wake(s: FpsState, f: Foe) {
+  if (f.mode !== 'asleep') return
+  f.mode = 'walk'
+  f.ready = Math.max(f.ready, s.t + 20)
+  note(s, 'wake', f, { kind: f.kind, foe: f.id })
+}
+function burst(world: World, s: FpsState, at: Point, r: number, damage: number, mine: boolean, by: string) {
+  const area = { ...at, x2: at.x, y2: at.y, r }
+  note(s, 'burst', at, { kind: by, amount: r })
+  if (mine) for (const f of s.foes) if (f.mode !== 'broken' && inMark(world, s, area, f)) hurtFoe(world, s, f, damage)
+  if (inMark(world, s, area, s.player)) hurtPlayer(s, mine ? Math.ceil(damage / 3) : damage, at, by)
+}
+
+function control(world: World, s: FpsState, input: FpsInput) {
+  const p = s.player, stats = world.player, { map } = world
+  p.yaw = turnTo(0, p.yaw + (input.turn ?? 0))
+  p.pitch = clamp(p.pitch + (input.look ?? 0), -0.7, 0.7)
+  let x = clamp(input.x ?? 0, -1, 1), y = clamp(input.y ?? 0, -1, 1)
+  const size = Math.max(1, length(x, y)), ahead = facing(p.yaw)
+  x /= size; y /= size
+  // `+ 0` turns -0 into 0, which JSON cannot hold.
+  p.vx += ((ahead.x * y - ahead.y * x) * stats.speed - p.vx) * 0.25
+  p.vy += ((ahead.y * y + ahead.x * x) * stats.speed - p.vy) * 0.25
+  p.vx = (Math.abs(p.vx) < 1e-5 ? 0 : p.vx) + 0
+  p.vy = (Math.abs(p.vy) < 1e-5 ? 0 : p.vy) + 0
+  const bumps = (dx: number, dy: number) => s.foes.some(f => {
+    const near = world.foes[f.kind].radius + stats.radius, now = length(f.x - p.x, f.y - p.y), then = length(f.x - p.x - dx, f.y - p.y - dy)
+    return f.mode !== 'broken' && then < near && then < now && Math.abs(f.z - p.z) < 1
+  })
+  const oldX = p.x, oldY = p.y
+  if (!bumps(p.vx, 0)) slide(world, s, p, p.vx, 0, stats.radius)
+  if (!bumps(0, p.vy)) slide(world, s, p, 0, p.vy, stats.radius)
+  if (p.x === oldX) p.vx = 0
+  if (p.y === oldY) p.vy = 0
+  const floor = ground(world, p, stats.radius)
+  p.vz = p.z > floor ? p.vz - 0.01 : 0
+  p.z = Math.max(floor, p.z + p.vz)
+  if (p.z === floor) p.vz = 0
+
+  map.doors.forEach((door, i) => {
+    if (s.doors[i] >= 1) return
+    if (s.doors[i] > 0) { s.doors[i] = Math.min(1, s.doors[i] + 1 / 24); return }
+    const dx = door.cell % map.width + 0.5, dy = Math.floor(door.cell / map.width) + 0.5
+    if (length(dx - p.x, dy - p.y) > 1.15) return
+    const at = { x: dx, y: dy, z: map.floors[door.cell] }
+    if (door.key && !p.keys.includes(door.key)) { if (s.t % 60 === 0) note(s, 'locked', at, { kind: door.key }); return }
+    s.doors[i] = 1 / 24
+    note(s, 'door', at, { kind: door.kind })
+  })
+
+  s.items = s.items.filter(item => {
+    const z = floorAt(map, item.x, item.y), what = world.items[item.kind]
+    if (length(item.x - p.x, item.y - p.y) > 0.6 || Math.abs(z - p.z) > 1) return true
+    let used = false
+    if (what.heal && p.hp < stats.hp) { p.hp = Math.min(stats.hp, p.hp + what.heal); used = true }
+    for (const [name, n] of Object.entries(what.ammo ?? {})) {
+      const have = p.ammo[name] ?? 0, most = stats.most[name] ?? Infinity
+      if (have < most) { p.ammo[name] = Math.min(most, have + n); used = true }
+    }
+    if (what.key && !p.keys.includes(what.key)) { p.keys.push(what.key); used = true }
+    if (what.gun && !p.guns.includes(what.gun)) { p.guns.push(what.gun); p.gun = what.gun; p.reload = 0; p.ready = s.t + 15; used = true }
+    if (used) note(s, 'pick', { x: item.x, y: item.y, z }, { kind: item.kind })
+    // What cannot be used stays for later.
+    return !used
+  })
+}
+
+const canFire = (world: World, p: Player, name: string) => {
+  const gun = world.guns[name]
+  return (gun.clip && p.clip[name] > 0) || !gun.ammo || (p.ammo[gun.ammo] ?? 0) > 0
+}
+function shoot(world: World, s: FpsState, input: FpsInput) {
+  const p = s.player
+  if (input.gun && input.gun !== p.gun && p.guns.includes(input.gun)) { p.gun = input.gun; p.reload = 0; p.ready = Math.max(p.ready, s.t + 15); p.kick = 0 }
+  const name = p.gun, gun = world.guns[name]
+  if (!input.fire || s.t > p.ready + 2) p.kick = Math.max(0, p.kick - (gun.kick ?? 0) / 6)
+  if (p.reload && s.t >= p.reload) {
+    const want = gun.clip! - p.clip[name], got = gun.ammo ? Math.min(want, p.ammo[gun.ammo] ?? 0) : want
+    p.clip[name] += got
+    if (gun.ammo) p.ammo[gun.ammo] -= got
+    p.reload = 0
+  }
+  if (p.reload) return
+  const spare = !gun.ammo || (p.ammo[gun.ammo] ?? 0) > 0
+  if (gun.clip && spare && (p.clip[name] <= 0 || (input.reload && p.clip[name] < gun.clip)) && s.t >= p.ready) {
+    p.reload = s.t + gun.reload!
+    note(s, 'reload', p, { kind: name })
+    return
+  }
+  if (!input.fire || s.t < p.ready) return
+  if (!canFire(world, p, name)) {
+    note(s, 'empty', p, { kind: name })
+    p.ready = s.t + 20
+    p.gun = p.guns.find(g => canFire(world, p, g)) ?? name
+    return
+  }
+  p.ready = s.t + gun.wait
+  if (gun.clip) p.clip[name]--
+  else if (gun.ammo) p.ammo[gun.ammo]--
+  note(s, 'shot', p, { kind: name })
+  const aim = aimHelp(world, s), eye = eyes(world, p), spread = (gun.spread ?? 0) + p.kick
+  if (gun.kick) p.kick = Math.min(gun.kick * 6, p.kick + gun.kick)
+  if (!gun.speed) {
+    // Pellets that land on one foe are added up, so it takes one hit.
+    const total = new Map<Foe, number>()
+    for (let i = 0; i < (gun.pellets ?? 1); i++) {
+      const yaw = aim.yaw + (draw(s) * 2 - 1) * spread, rise = aim.pitch + (draw(s) * 2 - 1) * spread * 0.5
+      const way = facing(yaw), tilt = facing(rise), far = gun.range ?? 40
+      const hit = trace(world, s, eye, { x: eye.x + way.x * far, y: eye.y + way.y * far, z: eye.z + tilt.y / tilt.x * far })
+      const foe = foeOnLine(world, s, eye, hit)
+      if (foe) total.set(foe, (total.get(foe) ?? 0) + gun.damage)
+      else if (hit.what) note(s, 'spark', hit, { kind: name })
+    }
+    for (const [foe, damage] of total) hurtFoe(world, s, foe, damage)
+  } else {
+    const way = facing(aim.yaw + (draw(s) * 2 - 1) * spread), tilt = facing(aim.pitch)
+    s.shots.push({ x: eye.x + way.x * 0.2, y: eye.y + way.y * 0.2, z: eye.z - 0.08, vx: way.x * tilt.x * gun.speed, vy: way.y * tilt.x * gun.speed, vz: tilt.y * gun.speed,
+      by: name, mine: true, damage: gun.damage, splash: gun.splash ?? 0, life: Math.ceil((gun.range ?? 40) / gun.speed) })
+  }
+  // Foes hear it as far as sound can walk. A shut door keeps it in.
+  const steps = walkField(world, s, p.x, p.y)
+  for (const f of s.foes) if (f.mode === 'asleep') { const n = steps[cellAt(world.map, f.x, f.y)]; if (n >= 0 && n <= 9) wake(s, f) }
+}
+/** The nearest foe a line passes through before it ends, checking height too. */
+function foeOnLine(world: World, s: FpsState, from: Point, to: Point): Foe | null {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, span = dx * dx + dy * dy
+  let best: Foe | null = null, first = Infinity
+  if (span < EPS * EPS) return null
+  for (const f of s.foes) {
+    if (f.mode === 'broken') continue
+    const { radius, tall } = world.foes[f.kind], fx = from.x - f.x, fy = from.y - f.y
+    const b = fx * dx + fy * dy, inside = b * b - span * (fx * fx + fy * fy - radius * radius)
+    if (inside < 0) continue
+    const at = Math.max(0, (-b - Math.sqrt(inside)) / span), out = Math.min(1, (-b + Math.sqrt(inside)) / span)
+    if (at > 1 || out < 0 || at >= first) continue
+    // The whole way through the foe counts, so a steep shot can come down on its top.
+    const z1 = from.z + dz * at, z2 = from.z + dz * out
+    if (Math.max(z1, z2) < f.z || Math.min(z1, z2) > f.z + tall) continue
+    first = at
+    best = f
+  }
+  return best
+}
+
+function act(world: World, s: FpsState, f: Foe) {
+  const p = s.player
+  if (f.mode === 'broken') return
+  const kind = foeKind(world, f), at = middle(world, f), chest = { x: p.x, y: p.y, z: p.z + world.player.tall * 0.6 }
+  const dx = p.x - f.x, dy = p.y - f.y, far = length(dx, dy)
+  // Looking is the costly part, so foes take turns.
+  if ((s.t + f.id) % 4 === 0) f.sees = far <= (kind.sight ?? 12) && clearLine(world, s, at, chest)
+  if (f.mode === 'asleep') { if (f.sees) wake(s, f); return }
+  if (f.mode === 'windup') {
+    if (kind.role !== 'brute') f.yaw = bearing(dx, dy)
+    if (s.t >= f.until) strike(world, s, f, kind, far)
+    return
+  }
+  if (f.mode === 'charge') {
+    const lane = s.marks.find(m => m.kind === 'lane' && m.foe === f.id)
+    const left = lane ? length(lane.x2 - f.x, lane.y2 - f.y) : 0
+    if (!lane || left < 0.05 || s.t >= f.until) { f.mode = 'walk'; f.ready = s.t + kind.rest; s.marks = s.marks.filter(m => m !== lane); return }
+    const go = Math.min(kind.shotSpeed!, left), was = { x: f.x, y: f.y, z: f.z }, room = kind.radius + world.player.radius
+    slide(world, s, f, (lane.x2 - f.x) / left * go, (lane.y2 - f.y) / left * go, kind.radius)
+    const near = length(p.x - f.x, p.y - f.y)
+    if (!lane.hit && near <= Math.max(lane.r, room) && inMark(world, s, lane, p)) { lane.hit = true; hurtPlayer(s, lane.damage, f, f.kind) }
+    // It stops at the player's body. Coming to rest inside it would pin a player who stands in a corner.
+    if (near < room && near < far && Math.abs(f.z - p.z) < 1) Object.assign(f, was)
+    return
+  }
+  // A foe on a ledge a whole cell higher or lower cannot strike or charge. It has to come down first.
+  const reach = kind.role === 'shoot' || kind.role === 'lob' || Math.abs(f.z - p.z) < 1
+  if (f.sees && far <= kind.range && s.t >= f.ready && reach) {
+    f.mode = 'windup'
+    f.until = s.t + kind.windup
+    f.yaw = bearing(dx, dy)
+    note(s, 'windup', at, { kind: f.kind, foe: f.id })
+    if (kind.role === 'brute') {
+      // The lane ends at a wall, so it never charges past what is drawn. It is traced with half the body, because the
+      // whole body would stop short of a player who hugs the wall. The charge itself then slides along.
+      const end = { x: f.x, y: f.y, z: f.z }, way = facing(f.yaw), parts = Math.ceil(kind.range / 0.1)
+      for (let i = 0; i < parts; i++) {
+        const x = end.x + way.x * 0.1, y = end.y + way.y * 0.1
+        if (!fits(world, s, x, y, end.z, kind.radius / 2)) break
+        end.x = x; end.y = y
+        end.z = ground(world, end, kind.radius)
+      }
+      s.marks.push({ kind: 'lane', x: f.x, y: f.y, z: f.z, x2: end.x, y2: end.y, r: kind.area!, born: s.t, due: f.until, damage: kind.damage, foe: f.id, hit: false, from: { ...at } })
+    }
+    return
+  }
+  // Make room for each other first.
+  for (const other of s.foes) {
+    if (other === f || other.mode === 'broken') continue
+    const ox = f.x - other.x, oy = f.y - other.y, near = length(ox, oy), room = kind.radius + world.foes[other.kind].radius
+    if (near < room) slide(world, s, f, (near ? ox / near : 1) * 0.03, (near ? oy / near : 0) * 0.03, kind.radius)
+  }
+  // Walk: straight at a player it can see, else round the walls. Shooters keep their distance and sidestep.
+  const room = kind.radius + world.player.radius
+  const keep = !reach ? 0 : kind.role === 'shoot' || kind.role === 'lob' ? kind.keep ?? kind.range * 0.6 : kind.role === 'rush' ? kind.range * 0.7 : 0.9
+  let way: { x: number; y: number } | null = null, pace = kind.speed
+  if (f.sees && far <= keep) {
+    // A brute that charged up close, or a foe that dropped onto the player, steps back. Else it would pin a player in a corner.
+    const tight = far < room + (kind.role === 'brute' ? 0.3 : 0)
+    if ((kind.role === 'rush' || kind.role === 'brute') && !tight) { f.yaw = bearing(dx, dy); return }
+    const side = (f.id + Math.floor(s.t / 100)) % 2 ? 1 : -1, back = tight || far < keep * 0.6 ? 1 : 0
+    way = { x: (-dy * side * (1 - back) - dx * back) / (far || 1), y: (dx * side * (1 - back) - dy * back) / (far || 1) }
+    pace *= 0.6
+  } else if (!reach && f.z > p.z && far < 1) {
+    // The middle of the player's cell is clear of the ledge. Right above the player, the body would still rest on it.
+    const cx = Math.floor(p.x) + 0.5 - f.x, cy = Math.floor(p.y) + 0.5 - f.y, off = length(cx, cy) || 1
+    way = { x: cx / off, y: cy / off }
+  } else if (f.sees) way = { x: dx / far, y: dy / far }
+  const oldX = f.x, oldY = f.y, field = walkField(world, s, p.x, p.y)
+  if (way) slide(world, s, f, way.x * pace, way.y * pace, kind.radius)
+  if ((!f.sees || far > keep) && length(f.x - oldX, f.y - oldY) < pace * 0.4) {
+    way = walkStep(world, s, field, f.x, f.y)
+    if (way) slide(world, s, f, way.x * pace, way.y * pace, kind.radius)
+  }
+  // Never stand inside the player. From a ledge above it may drop down close by.
+  if (Math.abs(f.z - p.z) < 1 && length(f.x - p.x, f.y - p.y) < room && length(f.x - p.x, f.y - p.y) < far) { f.x = oldX; f.y = oldY }
+  f.z = fall(f.z, ground(world, f, kind.radius))
+  f.yaw = f.sees ? bearing(dx, dy) : way ? bearing(way.x, way.y) : f.yaw
+}
+const fall = (z: number, floor: number) => (z > floor ? Math.max(floor, z - 0.12) : floor)
+
+function strike(world: World, s: FpsState, f: Foe, kind: FoeKind, far: number) {
+  const p = s.player, at = middle(world, f), count = kind.count ?? 1
+  f.mode = 'walk'
+  f.ready = s.t + kind.rest
+  note(s, 'attack', at, { kind: f.kind, foe: f.id })
+  if (kind.role === 'rush') { if (far <= kind.range + 0.15 && clearLine(world, s, at, eyes(world, p)) && Math.abs(f.z - p.z) < 1) hurtPlayer(s, kind.damage, f, f.kind) }
+  if (kind.role === 'brute') { f.mode = 'charge'; f.until = s.t + Math.ceil(kind.range / kind.shotSpeed!) + 5 }
+  if (kind.role === 'shoot') for (let i = 0; i < count; i++) {
+    const way = facing(bearing(p.x - f.x, p.y - f.y) + (i - (count - 1) / 2) * 0.22), chest = p.z + world.player.tall * 0.6, speed = kind.shotSpeed!
+    s.shots.push({ x: f.x, y: f.y, z: at.z, vx: way.x * speed, vy: way.y * speed, vz: (chest - at.z) / Math.max(0.5, far) * speed, by: f.kind, mine: false, damage: kind.damage, splash: 0, life: Math.ceil(16 / speed) })
+  }
+  if (kind.role === 'lob') for (let i = 0; i < count; i++) {
+    // The first goes where the player stands. Others land around it.
+    const way = facing(draw(s) * TAU), off = i ? 1 + draw(s) * 1.6 : 0
+    const reach = off * trace(world, s, eyes(world, p), { x: p.x + way.x * off, y: p.y + way.y * off, z: p.z + world.player.eye }).at * 0.9
+    const x = p.x + way.x * reach, y = p.y + way.y * reach
+    s.marks.push({ kind: 'burst', x, y, z: floorAt(world.map, x, y), x2: x, y2: y, r: kind.area!, born: s.t, due: s.t + kind.flight! + i * 6, damage: kind.damage, foe: f.id, hit: false, from: { ...at } })
+  }
+}
+
+function fly(world: World, s: FpsState) {
+  const p = s.player, { radius, tall } = world.player
+  s.shots = s.shots.filter(shot => {
+    const from = { x: shot.x, y: shot.y, z: shot.z }, way = trace(world, s, from, { x: shot.x + shot.vx, y: shot.y + shot.vy, z: shot.z + shot.vz })
+    let end: Point = way, gone = way.what !== null || --shot.life <= 0, hit: Foe | null = null, me = false
+    if (shot.mine) hit = foeOnLine(world, s, from, way)
+    else {
+      const at = clamp(((p.x - from.x) * shot.vx + (p.y - from.y) * shot.vy) / (shot.vx * shot.vx + shot.vy * shot.vy || 1), 0, way.at)
+      const near = { x: from.x + shot.vx * at, y: from.y + shot.vy * at, z: from.z + shot.vz * at }
+      if (length(near.x - p.x, near.y - p.y) <= radius && near.z >= p.z && near.z <= p.z + tall) { me = true; end = near }
+    }
+    if (hit) { const back = length(shot.vx, shot.vy) || 1; end = { x: hit.x - shot.vx / back * 0.1, y: hit.y - shot.vy / back * 0.1, z: shot.z } }
+    if (hit || me) gone = true
+    shot.x = end.x; shot.y = end.y; shot.z = end.z
+    if (!gone) return true
+    if (shot.splash) {
+      // Step back from what it struck, so the wall it hit does not shield everyone.
+      const back = way.what && !hit ? 0.1 / (length(shot.vx, shot.vy) || 1) : 0, x = end.x - shot.vx * back, y = end.y - shot.vy * back
+      burst(world, s, { x, y, z: floorAt(world.map, x, y) }, shot.splash, shot.damage, shot.mine, shot.by)
+    } else if (hit) hurtFoe(world, s, hit, shot.damage)
+    else if (me) hurtPlayer(s, shot.damage, { x: shot.x - shot.vx * 5, y: shot.y - shot.vy * 5, z: shot.z }, shot.by)
+    else note(s, 'spark', end, { kind: shot.by })
+    return false
+  })
+  s.marks = s.marks.filter(m => {
+    if (m.kind === 'lane' || s.t < m.due) return true
+    burst(world, s, m, m.r, m.damage, false, s.foes.find(f => f.id === m.foe)?.kind ?? '')
+    return false
+  })
+}
+
+function look(world: World, s: FpsState) {
+  const { map } = world, p = s.player, eye = eyes(world, p), found: number[] = []
+  // A few lines per tick sweep the view about eight times a second.
+  for (let i = 0; i < 4; i++) {
+    const way = facing(p.yaw + (((s.t * 4 + i) * 5) % 32 / 32 - 0.5) * 1.6)
+    let x = eye.x, y = eye.y
+    for (let d = 0; d < 14; d += 0.4) {
+      x = eye.x + way.x * d; y = eye.y + way.y * d
+      const cell = cellAt(map, x, y)
+      found.push(cell)
+      if (solid(world, s, cell)) break
+    }
+  }
+  for (const cell of found) if (s.seen[cell] === '0') s.seen = s.seen.slice(0, cell) + '1' + s.seen.slice(cell + 1)
+}
+
+/** Moves the game on by one tick. Changes `s` and returns it. Nothing happens once the player is out of health. */
+export function step(world: World, s: FpsState, input: FpsInput = {}): FpsState {
+  s.events = []
+  if (s.player.hp <= 0) return s
+  control(world, s, input)
+  shoot(world, s, input)
+  for (const f of [...s.foes]) act(world, s, f)
+  fly(world, s)
+  look(world, s)
+  s.t++
+  return s
+}
+
+/** Checks a saved state against the world it belongs to and returns it. Throws when anything is off. */
+export function checkState(world: World, value: unknown): FpsState {
+  const s = value as FpsState, { map } = world
+  const need = (ok: unknown, what: string) => { if (!ok) throw Error('Broken save: ' + what) }
+  const real = (...list: unknown[]) => list.every(n => Number.isFinite(n)), count = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+  const inside = (b: { x: number; y: number }) => real(b.x, b.y) && b.x > 0 && b.y > 0 && b.x < map.width && b.y < map.height
+  const has = (o: object, k: unknown) => typeof k === 'string' && Object.hasOwn(o, k)
+  need(s && count(s.t) && count(s.rng) && count(s.nextId) && s.player, 'state')
+  const p = s.player
+  need(inside(p) && real(p.z, p.vx, p.vy, p.vz, p.yaw, p.pitch, p.hp, p.ready, p.reload, p.kick, p.aid) && p.hp >= 0 && p.hp <= world.player.hp, 'player')
+  need(Array.isArray(p.guns) && p.guns.length && p.guns.every(g => has(world.guns, g)) && p.guns.includes(p.gun), 'guns')
+  need(Array.isArray(p.keys) && p.keys.every(k => typeof k === 'string') && p.ammo && p.clip && [...Object.values(p.ammo), ...Object.values(p.clip)].every(count), 'stores')
+  need(p.guns.every(g => !world.guns[g].clip || count(p.clip[g])), 'clips')
+  const gun = world.guns[p.gun], waits = Object.values(world.guns).flatMap(g => [g.wait, g.reload ?? 0])
+  need(p.reload === 0 || (gun.clip && p.reload > 0 && p.reload <= s.t + gun.reload!), 'reload')
+  need(p.ready <= s.t + Math.max(20, ...waits), 'gun wait')
+  need(Array.isArray(s.doors) && s.doors.length === map.doors.length && s.doors.every(d => real(d) && d >= 0 && d <= 1), 'doors')
+  need(fits(world, s, p.x, p.y, p.z, world.player.radius), 'player in a wall')
+  need(typeof s.seen === 'string' && s.seen.length === map.walls.length && !/[^01]/.test(s.seen), 'automap')
+  need([s.foes, s.shots, s.marks, s.items, s.events].every(Array.isArray), 'lists')
+  for (const f of s.foes) need(f && has(world.foes, f.kind) && inside(f) && count(f.id) && real(f.z, f.yaw, f.hp, f.until, f.ready) && f.hp <= world.foes[f.kind].hp && (f.hp > 0) === (f.mode !== 'broken')
+    && ['asleep', 'walk', 'windup', 'charge', 'broken'].includes(f.mode) && count(f.phase) && f.phase <= (world.foes[f.kind].phases?.length ?? 0), 'foes')
+  for (const b of s.shots) need(b && inside(b) && real(b.z, b.vx, b.vy, b.vz, b.damage, b.splash, b.life) && has(b.mine ? world.guns : world.foes, b.by), 'shots')
+  for (const m of s.marks) need(m && inside(m) && real(m.z, m.x2, m.y2, m.r, m.born, m.due, m.damage, m.foe) && ['burst', 'lane'].includes(m.kind) && m.from && real(m.from.x, m.from.y, m.from.z), 'marks')
+  for (const i of s.items) need(i && inside(i) && has(world.items, i.kind), 'items')
+  return s
+}

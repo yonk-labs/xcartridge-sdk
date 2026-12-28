@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xcartridge · Sample library</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;background:#0f1623;color:#f6f5ef;font:16px system-ui,sans-serif}
+body{margin:0}
+main{max-width:1180px;margin:auto;padding:clamp(16px,4vw,56px)}
+header{border-top:6px solid #80e8cd;padding-top:22px}
+small{font:700 12px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.09em;color:#80e8cd}
+h1{letter-spacing:-.055em;font-size:clamp(36px,7vw,68px);line-height:1.04;margin:14px 0}
+p{color:#bacadb;line-height:1.5}
+form{display:flex;gap:10px;margin:22px 0 12px;flex-wrap:wrap}
+input,select{border-radius:7px;min-height:48px;border:1px solid #4c6075;font:inherit;background:#162338;color:white;padding:10px 14px;min-width:0}
+input{flex:1 1 290px}select{flex:0 1 240px}
+section{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px}
+article{background:linear-gradient(135deg,#243750,#192839);padding:20px;border-radius:10px;border:1px solid #344861;display:flex;flex-direction:column;align-items:start}
+h2{margin:10px 0 0;letter-spacing:-.03em;font-size:24px}
+article p{margin:8px 0 18px}
+a{background:#84f1cd;color:#102832;font-weight:750;padding:12px 16px;border-radius:7px;text-decoration:none}
+a:hover{background:#fbd593}
+code{font-size:13px;color:#f9d89a;margin:auto 0 18px;overflow-wrap:anywhere}
+aside{margin-top:28px;color:#b8cfdf;font-size:14px}
+</style>
+</head>
+<body><main>
+<header><small>Xcartridge &nbsp; / &nbsp; Developer library</small>
+<h1>Game development library</h1>
+<p id="intro"></p></header>
+<form onsubmit="return false">
+<input type="search" placeholder="Search for a game or mechanic" id="query" aria-label="Search for a game or mechanic">
+<select id="fit" aria-label="Show"><option value="all">Playable samples</option><option value="components">Reusable packages</option></select>
+</form>
+<p id="total" role="status"></p>
+<section id="cards"></section>
+</main>
+<script type="module">
+const el=id=>document.getElementById(id)
+const load=async name=>(await fetch('./'+name+'.json')).json()
+const [starters,api]=await Promise.all([load('starters'),load('components')])
+const title=id=>id.split('-').map(s=>s[0].toUpperCase()+s.slice(1)).join(' ')
+el('intro').textContent='Play a sample or find an SDK component. The menu switches between games and reusable packages.'
+function text(tag,value){
+  const e=document.createElement(tag)
+  e.textContent=value
+  return e
+}
+function refresh(){
+  const search=el('query').value.toLowerCase().trim()
+  const mode=el('fit').value
+  const match=str=>str.toLowerCase().includes(search)
+  const root=el('cards')
+  root.replaceChildren()
+  if(mode==='components'){
+    for(const [key,pkg] of Object.entries(api.packages)){
+      if(!match([key,...pkg.exports].join(' ')))continue
+      const card=document.createElement('article')
+      card.append(text('small',pkg.exports.length+' runtime exports'),text('h2','@xcartridge/'+key))
+      const members=text('p',pkg.exports.join(' · '))
+      members.style.overflowWrap='anywhere'
+      card.append(members,text('code','npx xcartridge bundle '+key+'.mjs '+key))
+      root.append(card)
+    }
+    el('total').textContent=root.children.length+' packages · Use package.export to take a single component.'
+    return
+  }
+  for(const [key,s] of Object.entries(starters)){
+    if(!match([key,s.id,title(s.id),s.description,...s.modules].join(' ')))continue
+    const card=document.createElement('article')
+    card.append(text('small',key),text('h2',title(s.id)),text('p',s.description),text('code','npx xcartridge new '+s.id+' --starter '+key))
+    const link=text('a','Play sample →')
+    link.href='./'+s.id+'/'
+    card.append(link)
+    root.append(card)
+  }
+  el('total').textContent=root.children.length?root.children.length+(search?' results':' samples'):'No matches. Try a shorter search.'
+}
+function sync(){
+  const mode=location.hash.slice(1)
+  el('fit').value=mode==='components'?mode:'all'
+  el('query').value=''
+  refresh()
+}
+el('fit').onchange=()=>{
+  const mode=el('fit').value
+  history.replaceState(null,'',mode==='all'?location.pathname:'#'+mode)
+  refresh()
+}
+el('query').oninput=refresh
+window.addEventListener('hashchange',sync)
+sync()
+</script>
+</body></html>

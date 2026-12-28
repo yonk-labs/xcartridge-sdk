@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tidepool · Xcartridge</title><link rel="stylesheet" href="style.css">
+</head><body>
+<main>
+<header><h1>Tidepool</h1><nav aria-label="Choose a scene">
+<a href="?scene=dive">Dive</a><a href="?scene=reef">Reef</a><a href="?scene=port">Port</a></nav></header>
+<section id="stage">
+<canvas width="900" height="420" aria-label="Underwater field"></canvas>
+<div id="overlay" hidden><strong>Paused</strong><button id="resume">Resume</button><button id="update" hidden>Update ready</button></div>
+</section>
+<div id="hud"><output id="status"></output><button id="pause">Pause</button></div>
+<footer><div id="actions"></div><button id="save">Save</button><button id="sound" aria-pressed="false">Sound</button></footer>
+<div id="note" role="status">Opening logbook…</div>
+</main>
+<script type="module" src="game.js"></script>
+</body></html>

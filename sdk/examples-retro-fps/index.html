@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a110d">
+<title>Clockwork Cellar</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body data-screen="title">
+<canvas id="view" aria-hidden="true"></canvas>
+<canvas id="front" aria-hidden="true"></canvas>
+
+<div id="hud">
+  <div id="body"><b id="hp" role="img"></b><span id="kit"></span></div>
+  <div id="tops"><button id="chart-open" type="button">Map</button><button id="pause" type="button">Pause</button></div>
+  <div id="boss" hidden><span>Master Clock</span><i></i></div>
+  <p id="hint"></p>
+</div>
+<canvas id="chart" aria-label="Map of what you have seen" hidden></canvas>
+<div id="stick" hidden><i></i></div>
+<div id="hands">
+  <div id="tools" aria-label="Tools"></div>
+  <button id="fire" type="button" aria-label="Fire">Fire</button>
+</div>
+
+<main>
+<section id="title">
+  <h1>Clockwork Cellar</h1>
+  <p id="story">The wind-up staff of the old clock factory has gone wrong. Go down and stop the Master Clock.</p>
+  <button id="play" class="big" type="button" disabled>Loading…</button>
+  <button id="floors-open" type="button" hidden>Pick a floor</button>
+  <button id="settings-open" type="button">Settings</button>
+  <button id="fresh" type="button" hidden>Start again</button>
+</section>
+
+<section id="floors" aria-labelledby="floors-title">
+  <h2 id="floors-title">Pick a floor</h2>
+  <div id="modes" role="group" aria-label="How hard"></div>
+  <p id="mode-note"></p>
+  <ol id="cards"></ol>
+  <div class="row"><button id="floors-back" type="button">Back</button><button id="erase" class="quiet" type="button">Erase my progress</button></div>
+</section>
+
+<section id="settings" class="card" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <div id="options"></div>
+  <p id="keys">Mouse to look and fire. W A S D to walk. Or arrows to walk and turn, Space to fire. 1 2 3 or Q E for tools, R to reload, M for the map, Escape to pause.</p>
+  <button id="settings-back" class="big" type="button">Done</button>
+</section>
+
+<section id="paused" class="card" role="dialog" aria-labelledby="paused-title">
+  <h2 id="paused-title">Paused</h2>
+  <canvas id="plan" aria-label="Map of what you have seen"></canvas>
+  <p id="paused-note"></p>
+  <button id="resume" class="big" type="button">Resume</button>
+  <button id="paused-settings" type="button">Settings</button>
+  <button id="again" type="button">Restart floor</button>
+  <button id="leave" type="button">Leave</button>
+</section>
+
+<section id="result" class="card" role="dialog" aria-labelledby="result-title">
+  <h2 id="result-title"></h2>
+  <ul id="tally"></ul>
+  <p id="note"></p>
+  <button id="next" class="big" type="button">Next floor</button>
+  <button id="replay" type="button">Play it again</button>
+  <button id="back" type="button">All floors</button>
+</section>
+</main>
+
+<small id="save" role="status"></small>
+<p id="status" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>

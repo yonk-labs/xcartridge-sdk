@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16243b">
+<title>Sky Post</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body data-screen="title">
+<canvas id="view" aria-hidden="true"></canvas>
+
+<header id="hud">
+  <div id="tally"><b id="stamps" aria-label="Stamps">0 / 3</b><span id="time">0:00.0</span></div>
+  <p id="hint"></p>
+  <button id="pause" type="button">Pause</button>
+</header>
+<div id="pad" aria-label="Controls">
+  <div><button type="button" data-action="L" aria-label="Left">◀</button><button type="button" data-action="R" aria-label="Right">▶</button></div>
+  <button type="button" data-action="J" aria-label="Jump">Jump</button>
+</div>
+
+<main>
+<section id="title">
+  <h1>Sky Post</h1>
+  <p>Eight islands. One satchel. Get the mail through.</p>
+  <button id="play" class="big" type="button" disabled>Loading…</button>
+  <button id="fresh" type="button" hidden>Start again</button>
+  <p class="keys">Arrows to run, Space to jump, Escape to pause</p>
+</section>
+
+<section id="routes" aria-labelledby="routes-title">
+  <h2 id="routes-title">Pick a route</h2>
+  <p id="total"></p>
+  <ol id="cards"></ol>
+  <button id="erase" class="quiet" type="button">Erase my progress</button>
+</section>
+
+<section id="paused" class="card" role="dialog" aria-labelledby="paused-title">
+  <h2 id="paused-title">Paused</h2>
+  <button id="resume" class="big" type="button">Resume</button>
+  <button id="again" type="button">Restart this route</button>
+  <button id="leave" type="button">All routes</button>
+</section>
+
+<section id="result" class="card" role="dialog" aria-labelledby="result-title">
+  <h2 id="result-title"></h2>
+  <ul id="earned"></ul>
+  <p id="note"></p>
+  <button id="next" class="big" type="button">Next route</button>
+  <button id="replay" type="button">Run it again</button>
+  <button id="back" type="button">All routes</button>
+</section>
+</main>
+
+<footer>
+  <button id="sound" type="button" aria-pressed="true">Sound on</button>
+  <button id="music" type="button" aria-pressed="true">Music on</button>
+  <small id="save" role="status"></small>
+</footer>
+<p id="status" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Catch</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body><main>
+<header><h1>Night Catch</h1><button id="pause" type="button">Pause</button></header>
+<dl>
+  <div><dt>Stowed</dt><dd id="stowed"></dd></div>
+  <div><dt>In the net</dt><dd id="hold"></dd></div>
+  <div><dt>Hours left</dt><dd id="hours"></dd></div>
+</dl>
+<meter id="progress" min="0" max="20" aria-label="Fish stowed toward the goal"></meter>
+<p id="net" aria-hidden="true"></p>
+<div id="paused" hidden><span>Paused</span><button id="resume" type="button">Resume</button></div>
+<p id="status" aria-live="polite"></p>
+<nav>
+  <button id="cast" type="button">Cast the net (C)</button>
+  <button id="stow" type="button">Stow the catch (S)</button>
+</nav>
+<footer><button id="again" type="button">New night</button><small id="save" role="status"></small></footer>
+</main><script type="module" src="./main.js"></script></body></html>

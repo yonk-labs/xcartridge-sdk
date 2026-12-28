@@ -1,0 +1,33 @@
+{
+  "name": "xcartridge-sdk",
+  "version": "2.0.0-alpha.26",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Browser game SDK: deterministic runtime, safe saves, puzzle, tycoon, RPG and action systems, and playable samples.",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "xcartridge": "sdk/cli/bin.mjs"
+  },
+  "scripts": {
+    "xcartridge": "node sdk/cli/bin.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "node tools/sdk/build.mjs",
+    "samples": "node tools/sdk/starters.mjs",
+    "docs:api": "node tools/sdk/api-docs.mjs"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^28.0.3",
+    "@types/node": "^26.0.1",
+    "esbuild": "0.28.1",
+    "fake-indexeddb": "6.2.9",
+    "jsdom": "^29.1.1",
+    "playwright-core": "1.60.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.9"
+  }
+}

@@ -1,0 +1,87 @@
+:root { --ink: #14213a; --cream: #fff4dc; --red: #d8432f; --gold: #f3b53c; font: 17px/1.4 ui-rounded, "Avenir Next", "Trebuchet MS", system-ui, sans-serif; color: var(--ink) }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: #16243b; overscroll-behavior: none; -webkit-tap-highlight-color: transparent }
+body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+h1, h2, p, ol, ul { margin: 0; padding: 0; list-style: none }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+button { font: inherit; font-weight: 700; color: var(--ink); background: var(--cream); border: 3px solid var(--ink); border-radius: 14px; min-height: 48px; min-width: 48px; padding: 8px 18px; cursor: pointer; touch-action: manipulation }
+button:hover { background: #fff }
+button:active { transform: translateY(2px) }
+button:focus-visible { outline: 4px solid var(--gold); outline-offset: 2px }
+button:disabled { opacity: .6; cursor: default }
+button.big { background: var(--red); color: #fff; font-size: 1.25rem; min-height: 58px; padding: 10px 34px }
+button.big:hover { background: #e8523d }
+button.quiet { background: none; border-color: transparent; color: var(--cream); font-weight: 500; text-decoration: underline }
+
+/* One screen at a time. */
+main > section, #hud, #pad, footer { display: none }
+[data-screen=title] #title, [data-screen=routes] #routes { display: flex }
+[data-screen=play] #hud { display: flex }
+[data-screen=play] #pad { display: flex }
+[data-screen=paused] #paused, [data-screen=result] #result { display: flex }
+[data-screen=title] footer, [data-screen=paused] footer, [data-screen=routes] footer { display: flex }
+
+#title { position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 24px 22vh; text-align: center }
+h1 { font-size: clamp(3.4rem, 15vw, 7rem); line-height: .95; color: var(--cream); letter-spacing: -.03em; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 var(--ink) }
+#title p { font-weight: 700; background: rgb(255 244 220 / .88); border-radius: 12px; padding: 6px 14px }
+#title .keys { font-size: .85rem; font-weight: 500 }
+@media (hover: none) { .keys { display: none } }
+
+#hud { position: fixed; inset: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: 10px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); pointer-events: none }
+#hud button { pointer-events: auto; flex: none }
+#tally { background: rgb(20 33 58 / .82); color: var(--cream); border-radius: 14px; padding: 6px 14px; min-width: 92px; font-variant-numeric: tabular-nums; line-height: 1.25 }
+#tally b { display: block; color: var(--gold) }
+#tally b::before { content: "★ " }
+#hint { flex: 0 1 26em; text-align: center; background: var(--cream); border: 3px solid var(--ink); border-radius: 14px; padding: 6px 12px; font-weight: 700; font-size: .95rem }
+#hint:empty { visibility: hidden }
+
+#pad { position: fixed; inset: auto 0 0; justify-content: space-between; align-items: flex-end; padding: 0 max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none }
+#pad div { display: flex; gap: 12px }
+#pad button { pointer-events: auto; touch-action: none; width: 76px; height: 76px; padding: 0; border-radius: 24px; font-size: 1.3rem; background: rgb(255 244 220 / .8) }
+#pad > button { width: 104px; height: 92px; border-radius: 40px; background: rgb(216 67 47 / .86); color: #fff }
+@media (any-pointer: fine) and (hover: hover) { [data-screen=play] #pad { display: none } }
+
+.card { position: fixed; inset: 0; margin: auto; width: min(92vw, 380px); height: fit-content; max-height: calc(100dvh - 24px); overflow: auto; flex-direction: column; gap: 10px; padding: 20px; background: var(--cream); border: 4px solid var(--ink); border-radius: 24px; text-align: center; box-shadow: 0 10px 0 rgb(20 33 58 / .45) }
+h2 { font-size: 1.7rem; line-height: 1.1 }
+.card button:not(.big) { background: #ffe6b3 }
+#earned { display: grid; gap: 6px; text-align: left }
+#earned li { display: flex; gap: 10px; align-items: center; font-weight: 700; background: rgb(20 33 58 / .07); border-radius: 10px; padding: 6px 12px }
+#earned li::before { content: "☆"; font-size: 1.5rem; line-height: 1; color: rgb(20 33 58 / .4) }
+#earned li.won::before { content: "★"; color: #d98a00 }
+
+#routes { position: fixed; inset: 0; overflow: auto; flex-direction: column; align-items: center; gap: 10px; padding: max(18px, env(safe-area-inset-top)) 16px 84px; background: rgb(22 36 59 / .74); color: var(--cream) }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; width: min(100%, 780px) }
+#cards button { width: 100%; height: 128px; padding: 10px 12px; text-align: left; color: #fff; background: #35507a center / cover; display: flex; flex-direction: column; justify-content: space-between; text-shadow: 0 1px 3px #000, 0 0 10px #14213a; line-height: 1.2 }
+#cards button { --shade: linear-gradient(rgb(20 33 58 / .72), rgb(20 33 58 / .3)) }
+#cards button.night { background-image: var(--shade), url(art/night.webp) }
+#cards button.dusk { background-image: var(--shade), url(art/dusk.webp) }
+#cards button.morning { background-image: var(--shade), url(art/morning.webp) }
+#cards button:disabled { filter: grayscale(1) brightness(.6); opacity: 1 }
+#cards .stars { color: #ffd257; font-size: 1.15rem; letter-spacing: 2px }
+#cards span { display: block }
+
+footer { position: fixed; inset: auto 0 0; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 12px max(10px, env(safe-area-inset-bottom)) }
+footer button { min-height: 44px; padding: 4px 14px; font-size: .9rem }
+footer button[aria-pressed=false] { background: #b9bccb }
+footer small:empty { display: none }
+footer small { color: var(--cream); background: rgb(20 33 58 / .8); border-radius: 8px; padding: 3px 9px }
+[data-screen=routes] footer { background: #16243b }
+/* The ?log panel sits in the corner, so the sound buttons move up. */
+[data-screen=paused]:has([data-recorder]) footer { bottom: 56px }
+
+/* A phone on its side: less height, so two columns and smaller gaps. */
+@media (max-height: 480px) {
+  #title { padding-bottom: 60px; gap: 8px }
+  h1 { font-size: 4.2rem }
+  .card { width: min(94vw, 560px); padding: 12px 16px; gap: 8px; margin-top: 8px }
+  h2 { font-size: 1.35rem }
+  #paused, #result { display: none; grid-template-columns: 1fr 1fr }
+  [data-screen=paused] #paused, [data-screen=result] #result { display: grid }
+  .card h2, #note, #earned { grid-column: 1 / -1 }
+  .card .big { grid-column: 1 / -1; min-height: 48px }
+  #earned { grid-template-columns: repeat(3, 1fr); font-size: .82rem }
+  #earned li { padding: 4px 8px }
+}
+@media (max-width: 480px) { #hint { font-size: .85rem } }

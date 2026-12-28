@@ -1,0 +1,24 @@
+{
+  "name": "night-catch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/rules.check.ts",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@xcartridge/contracts": "2.0.0-alpha.26",
+    "@xcartridge/runtime": "2.0.0-alpha.26",
+    "@xcartridge/storage": "2.0.0-alpha.26",
+    "@xcartridge/testkit": "2.0.0-alpha.26",
+    "@xcartridge/ui": "2.0.0-alpha.26"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.1",
+    "esbuild": "0.28.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { expect, test } from 'vitest'
+import { mapPointer } from '../input/index.js'
+
+type Send = (type: string, x: number, y: number, id?: number, extra?: object) => boolean
+const first = (send: Send, x: number, y: number, id: number) => send('pointerdown', x, y, id, { isPrimary: true })
+function setup(options: { grab?: boolean } = {}) {
+  const el = document.createElement('canvas')
+  el.setPointerCapture = () => {}
+  const log: string[] = []
+  const n = (p: { x: number; y: number }) => `${p.x},${p.y}`
+  const dispose = mapPointer(el, {
+    tap: p => log.push('tap ' + n(p)), pan: (x, y) => log.push(`pan ${x},${y}`),
+    zoom: (f, p) => log.push(`zoom ${f.toFixed(2)} ${n(p)}`), hover: p => log.push('hover ' + (p ? n(p) : 'out')),
+    grab: options.grab ? from => { log.push('grab ' + n(from)); return (p, state) => log.push(state + ' ' + n(p)) } : undefined,
+  })
+  const send = (type: string, x: number, y: number, id = 1, extra: object = {}) =>
+    el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, cancelable: true, ...extra }), { pointerId: id, pointerType: 'mouse', isPrimary: !!(extra as { isPrimary?: boolean }).isPrimary }))
+  return { el, log, send, dispose }
+}
+
+test('a click that slips a little is a tap, and a longer drag moves the view without a jump', () => {
+  const { log, send } = setup()
+  send('pointerdown', 50, 50); send('pointermove', 56, 53); send('pointerup', 56, 53)
+  expect(log.splice(0)).toEqual(['tap 56,53'])
+  send('pointerdown', 50, 50); send('pointermove', 62, 50); send('pointermove', 70, 55); send('pointerup', 70, 55)
+  expect(log).toEqual(['pan 8,5'])
+})
+
+test('a finger whose end was never reported does not block later taps', () => {
+  const { log, send } = setup({ grab: true })
+  send('pointerdown', 10, 10, 1); send('pointermove', 40, 10, 1)
+  expect(log.splice(0)).toEqual(['grab 10,10', 'move 40,10'])
+  // The canvas left the page here, so finger 1 never came up.
+  first(send, 50, 50, 7); send('pointerup', 50, 50, 7)
+  expect(log.splice(0)).toEqual(['cancel 40,10', 'tap 50,50'])
+  first(send, 100, 100, 8); send('pointerdown', 200, 100, 9); send('pointermove', 300, 100, 9)
+  expect(log).toEqual(['pan 50,0', 'zoom 2.00 200,100'])
+})
+
+test('a pinch zooms about its middle, and the finger left behind carries on from where it is', () => {
+  const { log, send } = setup()
+  send('pointerdown', 100, 100, 1); send('pointerdown', 200, 100, 2)
+  send('pointermove', 300, 100, 2)
+  expect(log.splice(0)).toEqual(['pan 50,0', 'zoom 2.00 200,100'])
+  send('pointerup', 100, 100, 1)
+  send('pointermove', 303, 104, 2); send('pointerup', 303, 104, 2)
+  expect(log).toEqual(['pan 3,4'])
+})
+
+test('a drag the game takes over never moves the view, and a second finger cancels it', () => {
+  const { log, send } = setup({ grab: true })
+  send('pointerdown', 10, 10); send('pointermove', 40, 10); send('pointerup', 45, 12); send('lostpointercapture', 45, 12)
+  expect(log.splice(0)).toEqual(['grab 10,10', 'move 40,10', 'drop 45,12'])
+  send('pointerdown', 10, 10, 1); send('pointermove', 40, 10, 1); send('pointerdown', 90, 10, 2)
+  expect(log.splice(0)).toEqual(['grab 10,10', 'move 40,10', 'cancel 40,10'])
+  send('pointerup', 90, 10, 2); send('pointerup', 40, 10, 1)
+  expect(log).toEqual([])
+})
+
+test('right-drag moves the view, a right click is not a tap, and a lost pointer is not a tap', () => {
+  const { log, send } = setup({ grab: true })
+  send('pointerdown', 10, 10, 1, { button: 2 }); send('pointermove', 30, 10); send('pointermove', 35, 10); send('pointerup', 35, 10, 1, { button: 2 })
+  expect(log.splice(0)).toEqual(['pan 5,0'])
+  send('pointerdown', 10, 10, 1, { button: 2 }); send('pointerup', 10, 10, 1, { button: 2 })
+  send('pointerdown', 10, 10); send('pointercancel', 10, 10)
+  expect(log).toEqual([])
+})
+
+test('the wheel zooms at the pointer, hover follows the mouse, and dispose removes everything', () => {
+  const { el, log, send, dispose } = setup({ grab: true })
+  const wheel = (deltaY: number, deltaMode = 0) => {
+    const e = new WheelEvent('wheel', { deltaY, deltaMode, clientX: 5, clientY: 6, cancelable: true })
+    el.dispatchEvent(e); return e.defaultPrevented
+  }
+  expect(wheel(-100)).toBe(true); wheel(3, 1); wheel(100000)
+  expect(log.splice(0)).toEqual(['zoom 1.16 5,6', 'zoom 0.86 5,6', 'zoom 0.70 5,6'])
+  send('pointermove', 7, 8); send('pointerleave', 0, 0)
+  expect(log.splice(0)).toEqual(['hover 7,8', 'hover out'])
+  expect(el.style.touchAction).toBe('none')
+  send('pointerdown', 10, 10); send('pointermove', 40, 10); log.length = 0
+  dispose(); dispose()
+  expect(log.splice(0)).toEqual(['cancel 40,10'])
+  send('pointerdown', 1, 1); send('pointerup', 1, 1)
+  expect([wheel(5), log, el.style.touchAction]).toEqual([false, [], ''])
+})

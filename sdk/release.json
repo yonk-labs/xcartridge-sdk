@@ -1,0 +1,228 @@
+{
+  "version": "2.0.0-alpha.26",
+  "modules": {
+    "contracts": {},
+    "opponents": {},
+    "onboarding": {},
+    "analytics": {},
+    "feedback": {},
+    "achievements": {},
+    "liveops": {},
+    "release": {},
+    "runtime": {
+      "dependencies": [
+        "contracts"
+      ],
+      "seeds": [
+        "common/src/rng",
+        "worker-jobs/src/index"
+      ]
+    },
+    "storage": {
+      "dependencies": [
+        "contracts"
+      ]
+    },
+    "input": {
+      "seeds": [
+        "input-latch/src/input-latch"
+      ]
+    },
+    "render-canvas": {},
+    "diagnostics": {},
+    "debug": {
+      "dependencies": [
+        "contracts",
+        "diagnostics",
+        "runtime"
+      ]
+    },
+    "ui": {
+      "dependencies": [
+        "runtime"
+      ]
+    },
+    "audio": {
+      "seeds": [
+        "audio-mix/src/audio-mix"
+      ]
+    },
+    "economy": {},
+    "puzzle-board": {},
+    "progression": {
+      "dependencies": [
+        "contracts"
+      ],
+      "seeds": [
+        "meta-economy/src/settlement",
+        "progression/src/develop",
+        "progression/src/earned",
+        "progression/src/index",
+        "progression/src/types"
+      ]
+    },
+    "testkit": {
+      "dependencies": [
+        "contracts",
+        "runtime"
+      ]
+    },
+    "inventory": {},
+    "equipment": {
+      "seeds": [
+        "equipment/src/equipment",
+        "mounts/src/mounts"
+      ]
+    },
+    "characters": {
+      "seeds": [
+        "builds/src/build",
+        "builds/src/index",
+        "builds/src/offer",
+        "builds/src/synergy",
+        "builds/src/types",
+        "strategy-core/src/effects",
+        "common/src/rng"
+      ]
+    },
+    "loot": {
+      "seeds": [
+        "loot/src/loot"
+      ]
+    },
+    "combat": {
+      "seeds": [
+        "abilities/src/abilities",
+        "abilities/src/index",
+        "abilities/src/types",
+        "status-effects/src/index",
+        "status-effects/src/status",
+        "status-effects/src/types",
+        "strategy-core/src/combat",
+        "strategy-core/src/effects",
+        "combat-feel/src/combat-feel",
+        "party-battle/src/index",
+        "party-battle/src/party-battle"
+      ]
+    },
+    "quests": {
+      "seeds": [
+        "missions/src/claim",
+        "missions/src/config",
+        "missions/src/index",
+        "missions/src/progress",
+        "missions/src/requirement",
+        "missions/src/types",
+        "objectives/src/objectives",
+        "quest-graph/src/index",
+        "quest-graph/src/check",
+        "quest-graph/src/quest-graph"
+      ]
+    },
+    "rpg-ui": {},
+    "tactics": {
+      "seeds": [
+        "strategy-core/src/grid",
+        "strategy-core/src/pathfind"
+      ]
+    },
+    "platformer": {
+      "seeds": [
+        "platformer-core/src/platformer"
+      ]
+    },
+    "fps": {
+      "seeds": [
+        "fps-core/src/fps",
+        "common/src/rng"
+      ]
+    },
+    "tower-defense": {
+      "seeds": [
+        "tower-defense/src/index"
+      ]
+    },
+    "match3": {
+      "seeds": [
+        "match3/src/match3",
+        "common/src/rng"
+      ]
+    },
+    "sports": {
+      "seeds": [
+        "common/src/rng",
+        "season-schedule/src/bracket",
+        "season-schedule/src/dated",
+        "season-schedule/src/index",
+        "season-schedule/src/meetings",
+        "season-schedule/src/round-robin",
+        "season-schedule/src/schedule",
+        "season-schedule/src/series",
+        "season-schedule/src/types",
+        "sports-economy/src/contracts",
+        "sports-economy/src/draft",
+        "sports-economy/src/draft-room",
+        "sports-economy/src/health",
+        "sports-economy/src/index",
+        "sports-economy/src/morale",
+        "sports-economy/src/roster",
+        "sports-economy/src/scouting",
+        "sports-economy/src/season",
+        "sports-economy/src/stats",
+        "sports-economy/src/trades",
+        "sports-economy/src/types",
+        "standings/src/index",
+        "standings/src/standings"
+      ]
+    },
+    "world": {
+      "seeds": [
+        "world-sim/src/driver",
+        "world-sim/src/factions",
+        "world-sim/src/index",
+        "world-sim/src/nations",
+        "world-sim/src/reference",
+        "strategy-core/src/build-queue",
+        "story-map/src/index",
+        "story-map/src/story-map",
+        "quest-graph/src/quest-graph",
+        "missions/src/requirement",
+        "strategy-core/src/pathfind"
+      ]
+    },
+    "city": {
+      "seeds": [
+        "city/src/access",
+        "city/src/components",
+        "city/src/demand",
+        "city/src/index",
+        "city/src/needs",
+        "city/src/networks",
+        "city/src/placement",
+        "city/src/services",
+        "strategy-core/src/grid"
+      ]
+    },
+    "deck": {
+      "seeds": [
+        "deck/src/index",
+        "deck/src/legality",
+        "deck/src/piles",
+        "deck/src/types"
+      ]
+    },
+    "waves": {
+      "seeds": [
+        "wave-director/src/wave-director"
+      ]
+    },
+    "logistics": {
+      "seeds": [
+        "convoy/src/convoy"
+      ],
+      "dependencies": [
+        "economy"
+      ]
+    }
+  }
+}

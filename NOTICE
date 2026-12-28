@@ -1,0 +1,10 @@
+Xcartridge SDK
+Copyright 2026 The Yonk
+
+The audio mixer (packages/audio-mix) adapts the design and pitfall list of the
+audio-design skill in awesome-gamedev-agent-skills, licensed under Apache-2.0.
+Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors.
+It is a new implementation: a pure state machine with its own tests.
+
+The game guide (sdk/guide) adapts the phased interview of specy, and its story page adapts Dialogue Coach,
+both by the same owner.

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1c2e">
+<title>Storm Deck</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body>
+<main id="app" data-screen="title">
+  <header id="top" hidden>
+    <button id="pause" type="button">Menu</button>
+    <div id="purse"></div>
+  </header>
+  <!-- Every screen but the fight. screens.js writes these. -->
+  <section id="page"></section>
+  <section id="fight" hidden>
+    <div id="scene">
+      <div id="foes"></div>
+      <div id="waves" aria-hidden="true"></div>
+      <div id="say"></div>
+      <div id="fx" aria-hidden="true"></div>
+    </div>
+    <div id="ship"></div>
+    <div id="hand" role="group" aria-label="Your hand"></div>
+    <div id="foot"></div>
+  </section>
+  <small id="save" role="status">Opening your save</small>
+</main>
+<div id="paused" role="dialog" aria-label="Menu" hidden>
+  <div class="sheet">
+    <header><h2>Menu</h2><button id="resume" type="button" class="main">Back to the game</button></header>
+    <div id="menu"></div>
+  </div>
+</div>
+<dialog id="pick" aria-label="Look closer"></dialog>
+<p id="live" class="unseen" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>
