@@ -8,6 +8,7 @@ Fixed:
 
 - The packed `@xcartridge/progression` module left out its pacing code and could not be imported. `npm run build`
   failed in alpha.24 and alpha.25.
+- Reed Watch, Storm Deck and Cobble Row cut off a few button labels on devices with a wide default font.
 
 Also: the README says how the sample art was made.
 

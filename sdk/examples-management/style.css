@@ -61,7 +61,7 @@ button.on{background:#fff;border-color:var(--red);box-shadow:inset 0 0 0 1px var
 #clock{display:flex;gap:6px;padding:5px 9px calc(7px + env(safe-area-inset-bottom));background:var(--cream)}
 #clock button{flex:1 1 auto;min-height:48px;padding:3px 8px}
 #clock .main{flex:2 1 40%}
-#clock .speed{flex:0 0 84px;white-space:nowrap;padding:3px}
+#clock .speed{flex:0 0 auto;min-width:84px;white-space:nowrap;padding:3px}
 .head{display:flex;align-items:center;gap:4px 10px;min-height:32px;flex:none}
 .head h3{font-size:19px;white-space:nowrap}
 .head p{font-size:14px;line-height:1.15;color:var(--dim);flex:1}
@@ -77,7 +77,7 @@ button.on{background:#fff;border-color:var(--red);box-shadow:inset 0 0 0 1px var
 .seg{margin:0}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;flex:1;min-height:0}
 .grid button{display:flex;align-items:center;justify-content:center;gap:4px;padding:2px 3px;font-size:14px;text-align:left;flex-direction:column;gap:0}
-.grid button span{text-align:center;display:flex;gap:4px;align-items:baseline}
+.grid button span{text-align:center;display:flex;flex-wrap:wrap;justify-content:center;gap:0 4px;align-items:baseline}
 .grid small{display:inline;font-size:14px}
 .grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .grid.low{flex:0 0 56px}
@@ -133,7 +133,7 @@ dialog>.main{position:sticky;bottom:0;box-shadow:0 16px 0 var(--cream)}
   #market>header{gap:3px;padding:3px 4px}#ledger{gap:3px}#ledger b{font-size:14px}#ledger small{font-size:12px}#pause{font-size:14px;padding:2px 5px}
   .say{font-size:14px}.head h3{font-size:17px}.head p{font-size:13px}
   .grid button{font-size:13px}.grid button small{font-size:13px}.grid button .thumb{width:26px;height:26px}.grid button span{display:block}.grid small{display:block}
-  #clock button{min-height:44px;font-size:14px}#clock .speed{flex-basis:72px}
+  #clock button{min-height:44px;font-size:14px}#clock .speed{min-width:72px}
   .foot button,.seg button{font-size:13.5px;padding:3px 1px}
   .cover .table{grid-template-columns:1fr 1fr;max-width:700px}.cover.solid{padding-top:14px;gap:9px}
   .cover h1{font-size:40px}.cover.solid h1{font-size:30px}.cover p{font-size:16px}

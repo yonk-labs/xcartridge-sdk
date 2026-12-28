@@ -114,7 +114,7 @@ dialog button{width:100%}
 .say{font-size:16px;line-height:1.3}
 .row.aims{display:flex}
 .aims span{font-size:14px;color:var(--dim)}
-.aims button{flex:1;padding:4px 6px;font-size:15px}
+.aims button{flex:1 0 auto;padding:4px 3px;font-size:15px}
 .coming{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .coming button{display:flex;gap:8px;align-items:center;text-align:left;padding:2px 8px;font-weight:500;height:44px}
 
