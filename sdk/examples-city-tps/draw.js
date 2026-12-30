@@ -179,7 +179,7 @@ export async function painter(host, sight, rim, look, quality) {
       person.root.scale.setScalar(look.size ?? 1)
       person.tint(1, 1, 0.999) // A coat of paint of their own from the start, or the first picture has to wait for one.
       actors.add(person.root)
-      crew.set(id, c = { person, look, x, y, ...still() })
+      crew.set(id, c = { person, look, x, y, foe: id[0] === 'f', ...still() })
     }
     return c
   }
@@ -209,7 +209,7 @@ export async function painter(host, sight, rim, look, quality) {
     twist(c)
     // A little brighter than the room, so that people stand out from it.
     const lit = now - c.hit < 90 || now - c.shot < 55 ? 1.9 : 1
-    person.tint(...view.lightAt(x, y).map(v => (actors.scale.x < 1 ? 1.5 : Math.max(0.8, v) * 1.3) * lit))
+    person.tint(...view.inked(view.lightAt(x, y).map(v => (actors.scale.x < 1 ? 1.5 : Math.max(0.8, v) * 1.3) * lit), c.foe && lit === 1))
     if (!c.fell && !more.down) put(shade, x, z + 0.03, y, 0, 0.36 * (look.size ?? 1))
   }
   /** Turns everything over the hips back to where they look. The gun stays on its mark, as the library aims it straight ahead. */

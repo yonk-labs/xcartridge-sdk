@@ -2,7 +2,7 @@
 // A square is about 1.2 m everywhere, the scale of the interiors. The town generator works in squares twice that size,
 // so `region.map` is its town with every square split in four. Every position below is in small squares.
 import { CIVIC, ERAS as TOWN_ERAS, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, generate, lineOfSight } from './town.js'
-import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior } from './interior.js'
+import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior, sees } from './interior.js'
 import { MILITARY, MOTORED, PROPS, SERVICE, SHAPE, VEHICLES } from './vehicles.js'
 
 /** The last seven are drawn, not painted: `comic` is a city of the 1970s in ink and `cel` the same city as a cartoon of the 1980s, `toon` is the
@@ -13,8 +13,9 @@ export type Era = 'medieval' | 'castle' | 'japan' | 'west' | 'victorian' | 'fift
 export type PlaceArt = 'comic' | 'cel' | 'toon'
 /** The era of a room. Behind the doors of a `comic` or `cel` town it is the seventies. */
 export type PlaceEra = Exclude<Era, 'comic' | 'comicmedieval' | 'comicjapan' | 'comicfuture' | 'cel' | 'toon'> | 'seventies'
-/** `military` is a supply room, a command HQ, a missile silo or a hospital, by `name`. It is modern in every town. */
-export type PlaceKind = 'shop' | 'restaurant' | 'home' | 'hotel' | 'office' | 'library' | 'lab' | 'prison' | 'dungeon' | 'sewer' | 'cave' | 'military'
+/** `military` is a supply room, a command HQ, a missile silo or a hospital, by `name`. It is modern in every town.
+ *  `factory` is one tall hall with machines, low rooms at the back, and a catwalk over it. Only the FACTORY_ERAS have them. */
+export type PlaceKind = 'shop' | 'restaurant' | 'home' | 'hotel' | 'office' | 'library' | 'lab' | 'prison' | 'dungeon' | 'sewer' | 'cave' | 'military' | 'factory'
 export type PlaceSize = 'small' | 'medium' | 'large'
 /** What to build behind a door. The same ask always gives the same place. */
 export type PlaceAsk = {
@@ -43,7 +44,9 @@ export type Town = { seed: number; era: Era; setting: string; size: string; cond
   /** What stands in a camp or base, a harbor, or a factory district. The view draws from it. */
   military?: { gate: [number, number]; motor: boolean; vehicles: { name: string; x: number; y: number }[]; [more: string]: unknown }
   industrial?: { modern: boolean; vehicles: { name: string; x: number; y: number }[]; [more: string]: unknown }
-  harbor?: { shore: number; road: number; modern: boolean; piers: { x: number; y: number; w: number; h: number }[]; [more: string]: unknown } }
+  harbor?: { shore: number; road: number; modern: boolean; piers: { x: number; y: number; w: number; h: number }[]; [more: string]: unknown }
+  /** One large hall with a loading bay at each end, for the setting `factory`. The catwalk in it is only there to be seen. */
+  factory?: { left: number; right: number; front: number; back: number; bay: number; opening: number; [more: string]: unknown } }
 /** Any map a player walks on. `tiles[y][x]` is one of `TILE`. */
 export type PlayMap = { width: number; height: number; tiles: number[][] }
 /** The inside of a place, one floor of it. */
@@ -57,6 +60,9 @@ export type PlaceMap = PlayMap & {
   start: { x: number; y: number; turn: Turn }
   /** Where players start, the first on `start`. `playerStarts` gives them as spots. */
   players: [number, number][]
+  /** The catwalk of a factory: a second floor over `tiles`, `height` squares up. A game that only knows one floor can leave it out,
+   *  because the ground is a whole map without it. `floorAt` and `canSee` know both. */
+  deck?: { height: number; tiles: number[][]; stairs: { x: number; y: number; w: number; h: number; turn: Turn }[]; props: { piece: string; x: number; y: number; w: number; h: number; turn: Turn }[]; spots: { type: string; x: number; y: number }[] }
 }
 export type Door = {
   id: string; name: string
@@ -78,6 +84,8 @@ export type RegionOptions = {
   setting?: 'rural' | 'town' | 'downtown' | 'city' | 'street' | 'alley'
     /** A harbor with piers and ships, a factory district with stacked containers, an army camp with tents, or a walled army base. */
     | 'harbor' | 'industrial' | 'camp' | 'base'
+    /** The hall of a factory as a map of its own, with two open loading bays to come in by. It has no doors. For the FACTORY_ERAS. */
+    | 'factory'
   /** The ground around a harbor, a factory district, a camp or a base. It changes the picture and how thick the trees stand. */
   terrain?: 'woodland' | 'desert' | 'jungle'
   size?: 'small' | 'standard' | 'large' | 'huge'
@@ -120,12 +128,33 @@ const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const
 const SEWERS: PlaceEra[] = ['victorian', 'fifties', 'mainstreet', 'seventies', 'nineties', 'modern', 'future']
 /** The era behind the doors of a town. */
 const roomEra = (era: Era): PlaceEra => (drawnEra(era)?.[0] ?? era) as PlaceEra
+/** The eras that have factories: as a `setting` of a town, and as a kind of place. The others are too old, or have only shops. */
+export const FACTORY_ERAS = ERAS.filter(era => NAMES.factory?.[roomEra(era)])
+const needsFactories = (era: Era) => { if (!FACTORY_ERAS.includes(era)) throw Error(`The era ${era} has no factories. Pick one of ${FACTORY_ERAS.join(', ')}`) }
 
 /** True when someone can stand on the square at x, y. */
 export const walkable = (map: PlayMap, x: number, y: number): boolean => WALKABLE.has(map.tiles[Math.floor(y)]?.[Math.floor(x)])
-/** True when nothing between two squares blocks the view. It reads the same both ways. A shut door blocks it. */
-export const canSee = (map: PlayMap, a: { x: number; y: number }, b: { x: number; y: number }): boolean =>
-  lineOfSight(map, Math.floor(a.x), Math.floor(a.y), Math.floor(b.x), Math.floor(b.y))
+/** True when nothing between two squares blocks the view. It reads the same both ways. A shut door blocks it. `z` is how high somebody
+ *  stands, for a map with a catwalk. */
+export const canSee = (map: PlayMap, a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }): boolean => {
+  const [p, q] = [a, b].map(({ x, y, z = 0 }) => [Math.floor(x), Math.floor(y), 'deck' in map && !!map.deck && z > 1] as const)
+  return p[2] || q[2] ? sees(map, p, q) : lineOfSight(map, p[0], p[1], q[0], q[1])
+}
+/** How high the floor is for somebody at x, y who stands at height z now: the ground, a step of the stairs to a catwalk, or the catwalk.
+ *  Null when they do not fit there. Everything is in squares, and `radius` is how wide they are. Try a step with it, and keep the height:
+ *  `const next = floorAt(map, x, y, me.z); if (next !== null) Object.assign(me, { x, y, z: next })`. */
+export function floorAt(map: PlayMap, x: number, y: number, z = 0, radius = 0.27): number | null {
+  const { deck } = map as PlaceMap
+  const at = (px: number, py: number) => {
+    const s = deck?.stairs.find(s => px >= s.x && px < s.x + s.w && py >= s.y && py < s.y + s.h)
+    if (!deck || !s) return deck && z >= 1 ? z > deck.height - 1 && walkable({ ...map, tiles: deck.tiles }, px, py) ? deck.height : null : walkable(map, px, py) ? 0 : null
+    // `turn` is the way the lowest step faces. Between the handrails there is room for one who stays off the edge.
+    const [a, b] = DIRS[s.turn], along = (u: number, v: number) => (u - s.x - s.w / 2) * a + (v - s.y - s.h / 2) * b, up = (0.5 - along(px, py) / Math.max(s.w, s.h)) * deck.height
+    const aside = Math.abs((x - s.x - s.w / 2) * b - (y - s.y - s.h / 2) * a)
+    return Math.abs(up - z) < 1 && aside <= Math.min(s.w, s.h) / 2 - radius + 1e-6 ? up : null
+  }
+  return [-radius, radius].every(i => [-radius, radius].every(j => at(x + i, y + j) !== null)) ? at(x, y) : null
+}
 
 /** Every square that can be walked to from x, y, as `y * width + x`. With `inside` it keeps off the outermost squares, which `shooterMap` closes. */
 export function reachable(map: PlayMap, x: number, y: number, inside = false): Set<number> {
@@ -209,7 +238,7 @@ export function vehicleAt(town: Town, x: number, y: number): Vehicle | null {
     const own = OWN[parked.name], [length, , width] = own ?? (SHAPE as Record<string, number[]>)[parked.name], times = own ? 2 : (PROPS as Record<string, number[]>)[parked.name][0] / (SHAPE as Record<string, number[]>)[parked.name][1] * 2
     return { name: parked.name, tile: [x, y], x: x * 2 + 1, y: y * 2 + 1, long: length * times, wide: width * times, turn: -Math.PI / 2 }
   }
-  if (at(x, y) !== T.COVER || town.military || town.industrial || town.harbor) return null // the rest there is crates and sandbags
+  if (at(x, y) !== T.COVER || town.military || town.industrial || town.harbor || town.factory) return null // the rest there is crates, sandbags and stairs
   const noise = (n: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7 + town.seed) * 43758.5453; return v - Math.floor(v) }
   const station = town.buildings.find(b => b.parking?.[0] === x && b.parking[1] === y)
   if (!station && (town.setting === 'alley' || !motors && noise(3) >= 0.45)) return null // an alley has bins and crates
@@ -232,7 +261,9 @@ const WORK: Record<string, PlaceKind> = { HQ: 'office', Command: 'office', 'Harb
 const OPEN_LOTS = new Set(['Skyview Drive-In', 'Wonder Wheel'])
 /** What a building most likely holds, from its name, its job and its footprint. */
 function guess(town: Town, b: Building, seed: number): PlaceAsk | null {
-  const named = PLACE_KINDS.find(k => NAMES[k]?.[roomEra(town.era)]?.includes(b.name))
+  // The town calls its halls factories, also a shipyard. A 'Foundry' among the shops is a shop.
+  const plant = b.kind === 'factory' && FACTORY_ERAS.includes(town.era) ? 'factory' as const : undefined
+  const named = plant ?? PLACE_KINDS.find(k => NAMES[k]?.[roomEra(town.era)]?.includes(b.name))
   const kind = named ?? (b.name === 'House' ? 'home' : b.civic === 'police' || b.name === 'Sheriff' ? 'prison' : b.civic === 'court' || /\b(Hall|Council)$/.test(b.name) && b.civic !== 'fire' ? 'office' : (town.military || town.harbor || town.industrial) && Object.hasOwn(WORK, b.name) ? WORK[b.name] : null)
   if (town.military && ['modern', 'nineties', 'future'].includes(roomEra(town.era)) && Object.hasOwn(ARMY, b.name)) return { kind: 'military', size: b.w * b.h < 60 ? 'small' : 'medium', seed, name: ARMY[b.name] }
   if (!kind) return null
@@ -245,6 +276,7 @@ export function makeRegion(options: RegionOptions = {}): Region {
   for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', TOWN_SHAPES.sizes], ['terrain', TOWN_SHAPES.terrains]] as [keyof RegionOptions, string[]][])
     if (options[name] !== undefined && !list.includes(options[name] as string)) throw Error(`Unknown ${name}: ${options[name]}. Pick one of ${list.join(', ')}`)
   const town = lay({ civic: 'auto', ...ask })
+  if (options.setting === 'factory') needsFactories(town.era)
   const shut = town.tiles.map(row => [...row])
   for (const b of town.buildings) if (!b.ruined) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) shut[y][x] = town.era === 'mainstreet' && OPEN_LOTS.has(b.name) ? T.FENCE : T.WALL
   const coarse = { width: town.width, height: town.height, tiles: shut }
@@ -329,6 +361,7 @@ export function placeAt(region: Region, doorId: string, level = 0): PlaceMap {
   if (!map) {
     const place = doorOf(region, doorId)?.place
     if (!place) throw Error(`Nothing is behind door ${doorId}`)
+    if (place.kind === 'factory') needsFactories(region.town.era)
     map = { ...build({ ...place, era: region.town.era, level }), look: place.look, light: place.light } as PlaceMap
     if (place.clear) map = cleared(map, place.clear)
     known.set(key, map)
@@ -350,6 +383,7 @@ export function withPlace(region: Region, extra: { id: string; name: string; pla
   if (doorOf(region, id)) throw Error(`This region already has a door ${id}`)
   for (const [what, value, all] of [['place', place.kind, KINDS], ['look', place.look, PLACE_LOOKS], ['light', place.light, PLACE_LIGHTS], ['art', place.art, PLACE_ARTS]] as [string, string | undefined, string[]][])
     if (value !== undefined && !all.includes(value)) throw Error(`Unknown ${what}: ${value}. Pick one of ${all.join(', ')}`)
+  if (place.kind === 'factory') needsFactories(region.town.era)
   return { ...region, doors: [...region.doors, { id, name, spot: { ...spot }, place: { ...place, name: place.name ?? name }, hatch, tile: [Math.floor(spot.x / 2), Math.floor(spot.y / 2)] }] }
 }
 /** Squares to put foes, guards or prizes on, the nearest to `from` first. Each has open floor all around, stands at least

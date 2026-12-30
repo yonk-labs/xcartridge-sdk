@@ -43,14 +43,13 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
     return game.legal ? batch.filter(c => game.legal!(current, c)) : batch
   }
   function advance() {
-    const commands = batchAt(tick + 1, state)
-    if ((mode === 'move' || mode === 'turn') && !commands.length) {
-      pending.delete(tick + 1)
-      return false
-    }
+    let commands: Command[]
+    // Off the queue before the rules see them. If they throw, the game goes on without these commands, now and after a reload.
+    try { commands = batchAt(tick + 1, state) } finally { pending.delete(tick + 1) }
+    if ((mode === 'move' || mode === 'turn') && !commands.length) return false
     watcher?.(tick + 1, commands)
     state = game.step(state, commands, stepMs / 1000)
-    pending.delete(++tick)
+    tick++
     return true
   }
   function pause(reason: PauseReason = 'user') {

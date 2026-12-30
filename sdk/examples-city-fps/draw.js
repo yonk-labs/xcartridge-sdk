@@ -139,7 +139,7 @@ export async function painter(host, sight, rim, look, quality) {
       person.root.scale.setScalar(look.size ?? 1)
       if (id[0] === 'f') person.tint(1, 1, 0.999) // A coat of paint of their own from the start, or the first hit has to wait for one.
       actors.add(person.root)
-      crew.set(id, c = { person, look, x, y, walked: Math.random(), pace: 0, aim: 0, hit: -1e9, struck: -1e9, shot: -1e9, fell: 0, born: now, seed: Math.random() * 9 })
+      crew.set(id, c = { person, look, x, y, foe: id[0] === 'f', walked: Math.random(), pace: 0, aim: 0, hit: -1e9, struck: -1e9, shot: -1e9, fell: 0, born: now, seed: Math.random() * 9 })
     }
     return c
   }
@@ -161,7 +161,7 @@ export async function painter(host, sight, rim, look, quality) {
     person.root.rotation.y = HALF - yaw
     person.move({ time: now / 1000 + c.seed, walked: c.walked, pace: c.pace, ...more, aim: c.aim, hurt: since < 1 ? 1 - since : 0 })
     const [r, g, b] = view.lightAt(x, y), lit = now - c.hit < 90 || now - c.shot < 55 ? 1.8 : 1
-    person.tint(r * lit, g * lit, b * lit)
+    person.tint(...view.inked([r * lit, g * lit, b * lit], c.foe && lit === 1))
     if (!c.fell) put(shade, x, z + 0.03, y, 0, 0.36 * (look.size ?? 1))
   }
   /** From the map to the scene: the third number of the map is the height. */
@@ -302,11 +302,11 @@ export async function painter(host, sight, rim, look, quality) {
     if (boot < 1) {
       leg.root.position.set(x + Math.cos(yaw) * 0.16, eyeZ - 1.08, y + Math.sin(yaw) * 0.16); leg.root.rotation.y = HALF - yaw
       leg.move({ time: now / 1000, act: 'kick', at: boot < 0.23 ? 0.12 + boot / 0.23 * 0.26 : 0.38 + (boot - 0.23) / 0.77 * 0.5 })
-      const [r, g, b] = view.lightAt(x, y); leg.tint(Math.max(0.3, r), Math.max(0.3, g), Math.max(0.3, b))
+      const [r, g, b] = view.lightAt(x, y); leg.tint(...view.inked([Math.max(0.3, r), Math.max(0.3, g), Math.max(0.3, b)]))
     }
     const [r, g, b] = view.lightAt(x, y), lit = now - shot < 55 ? 1.7 : 1, mine = hand[p.gun].me
     // Nobody can see what is in the hand in a dark room, so it keeps a little light of its own.
-    mine.tint(Math.max(0.3, r) * lit, Math.max(0.3, g) * lit, Math.max(0.3, b) * lit)
+    mine.tint(...view.inked([Math.max(0.3, r) * lit, Math.max(0.3, g) * lit, Math.max(0.3, b) * lit]))
     const since = (now - shot) / 420
     mine.move({ time: now / 1000, aim: 1, up: 0, ...p.gun === 'dynamite' && { act: 'overhead', at: since < 1 ? 0.36 + since * 0.4 : 0.1 } })
     if (only) return

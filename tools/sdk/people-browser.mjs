@@ -115,6 +115,28 @@ try {
       check('things in hand and on the head go where those go', r.held < 0.2 && r.worn < 0.05, `${r.held.toFixed(2)}, ${r.worn.toFixed(2)}`)
     }),
     part(async () => {
+      // How a weapon is kept out of its owner takes a search, so a move is there at once and gets better between frames, for those who stand there too.
+      const lib = await t.load(), who = { look: 'west-sheriff', seed: 3, weapon: 'knife' }, body = await lib.figure(who), clip = await body.fitted('overhead'), hand = body.bones.hand_r.name
+      const right = new t.THREE.Quaternion().fromArray(clip.tracks.find(k => k.name === hand + '.quaternion').createInterpolant().evaluate(0.4 * clip.duration)), off = p => { p.move({ time: 1, act: 'overhead', at: 0.4 }); let bone; p.root.traverse(o => { if (o.isBone && o.name === hand) bone = o }); return bone.quaternion.angleTo(right) }
+      const first = lib.make(who, { moves: ['overhead'] }); await first.ready; const out = [off(first)]
+      for (let i = 0; i < 100 && off(first) > 1e-3; i++) await new Promise(go => setTimeout(go, 100))
+      const next = lib.make(who, { moves: ['overhead'] }); await next.ready; return [...out, off(first), off(next)]
+    }).then(r => check('a weapon clears its owner a moment later, on who stands there and on who comes next', r[0] > 0.02 && r[1] < 1e-3 && r[2] < 1e-3, r.map(x => x.toFixed(4)).join())),
+    part(async () => {
+      // Hats and extras on somebody, a goose too, what a weapon does, random fighters, and noir.
+      const lib = await t.load(), out = {}, size = p => { t.draw(); const b = new t.THREE.Box3(); p.root.traverse(o => { if (o.isMesh) b.expandByObject(o) }); return b.max.y }
+      const p = lib.make({ look: 'west-sheriff', seed: 3 }), bird = lib.make({ ready: 'goose', wears: ['hat-magician'] }), bare = lib.make({ ready: 'goose' }); await Promise.all([p, bird, bare].map(q => q.ready)); for (const q of [p, bird, bare]) q.move({ time: 1 })
+      out.goose = size(bird) - size(bare); bird.dispose(); bare.dispose(); t.scene.add(p.root); const meshes = () => { let n = 0; p.root.traverse(o => { if (o.isMesh) n++ }); return n }, alone = meshes(); await p.dress(['hat-pirate', 'addon-tesla']); out.on = meshes() - alone; out.save = JSON.parse(JSON.stringify(p.who)).wears; await p.dress([]); out.off = meshes() - alone
+      out.wrong = await p.dress(['hat-nobody']).then(() => '', e => e.message); await p.arm('knife'); const reach = m => { p.move(m); return t.bones(p).hand_r }, stab = reach({ time: 90, swing: 0.35 }).clone(); await p.arm('war-hammer'); out.apart = stab.distanceTo(reach({ time: 180, swing: 0.35 })); await p.arm(null)
+      out.attacks = [await lib.attacks('knife'), await lib.attacks('war-hammer')].map(l => l[0]); const gang = await lib.fighters({ count: 10, seed: 3 }); out.gang = [JSON.stringify(gang) === JSON.stringify(await lib.fighters({ count: 10, seed: 3 })), new Set(gang.flatMap(w => [w.ready, w.weapon, ...w.wears])).size]
+      p.move({ time: 200 }); const inks = () => { const gl = t.renderer.getContext(), d = new Uint8Array(400 * 400 * 4), seen = {}; t.draw(); gl.readPixels(0, 0, 400, 400, gl.RGBA, gl.UNSIGNED_BYTE, d); for (const c of new Uint32Array(d.buffer)) seen[c] = (seen[c] ?? 0) + 1; return Object.values(seen).filter(n => n > 20).length }
+      out.inks = [inks()]; lib.restyle('comic', 'steel'); out.inks.push(inks()); lib.restyle('regular', null); out.inks.push(inks()); return out
+    }).then(r => {
+      check('hats and extras go on and off, and a save keeps them', r.on === 2 && r.off === 0 && r.save.join() === 'hat-pirate,addon-tesla' && /hat-nobody/.test(r.wrong), JSON.stringify([r.on, r.off, r.wrong])); check('a hat sits on top of a goose too', r.goose > 0.05 && r.goose < 0.6, r.goose.toFixed(2))
+      check('a knife stabs and a hammer comes down', r.attacks.join() === 'dagger-stab,overhead' && r.apart > 0.15, `${r.attacks}, ${r.apart.toFixed(2)}`); check('ten random fighters share nothing, and are the same every time', r.gang[0] && r.gang[1] === 40, r.gang.join())
+      check('noir prints somebody in a few inks, and colour comes back', r.inks[1] < r.inks[0] / 3 && r.inks[2] === r.inks[0], r.inks.join())
+    }),
+    part(async () => {
       // A slow line, so that files asked for together are seen together.
       const real = window.fetch; let now = 0, most = 0, all = 0
       window.fetch = async (...ask) => { const body = String(ask[0]?.url ?? ask[0]).endsWith('.glb'); if (body) { all++; most = Math.max(most, ++now); await new Promise(done => setTimeout(done, 60)) } try { return await real(...ask) } finally { if (body) now-- } }

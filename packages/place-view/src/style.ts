@@ -35,6 +35,8 @@ export type RoomStyle = {
   /** Light where no lamp reaches, 0 to 1. Homes have 0.5, caves 0.3. */
   ambient?: number
 }
+/** The inks beside black, white and crimson. `classic` has none, `steel` a grey blue, `neon` a bright blue and `pulp` a yellow. */
+export type NoirInk = 'classic' | 'steel' | 'neon' | 'pulp'
 export type PlaceStyle = {
   /** The top of the sky and the horizon. Haze takes the colour of the horizon. */
   sky?: [top: string, horizon: string]
@@ -47,6 +49,10 @@ export type PlaceStyle = {
   /** Draws streets and rooms, in any era: `comic` with ink and printed dots, `cel` as a television cartoon of the 1980s, `toon` as a soft modern one. The drawn
    *  eras need no style for it. Copy the art with `xcartridge art <era> <folder> comic`, or the other name. */
   art?: PlaceArt
+  /** Prints the whole picture in black, white and crimson, streets and rooms, over any art. The people in it are printed too, and what is
+   *  red stays red: give a foe, a door mark or a pickup a red tint to make it stand out. It needs no art of its own. `ink` is one more ink,
+   *  by name or as your own '#rrggbb'. `dots` (on) shades with printed dots, `grain` (off) is rough paper. */
+  noir?: NoirInk | { ink?: NoirInk | `#${string}`; dots?: boolean; grain?: boolean }
   /** Cartoon houses: bellies, leans, twists and tall crooked roofs. Walls stay straight to head height, so doors, walking and the rules do not change.
    *  `true` is all the way, a number from 0 to 1 is part of it. From above, 0.5 keeps roofs from hiding the street. */
   exaggerate?: boolean | number
@@ -65,6 +71,7 @@ export const STYLES: Record<string, PlaceStyle> = {
   comic: { art: 'comic' },
   cel: { art: 'cel' },
   toon: { art: 'toon' },
+  noir: { noir: 'classic' },
   snow: {
     sky: ['#8fa6bf', '#dfe7ee'], haze: [60, 300], sun: { color: '#fff1dc', power: 0.75, height: 22 }, shade: { sky: '#dce9ff', ground: '#a8b4c4', power: 1.5 },
     surfaces: { ...Object.fromEntries(['grass', 'dirt', 'soil', 'thatch', 'slate', 'tile'].map(n => [n, { use: 'snow', paint: false }])), leaf: { tint: '#e6eef6', paint: false }, cobble: '#d4dfec', asphalt: '#c8d4e2', paving: '#d8e2ee', water: '#c0e4f4' },
@@ -90,7 +97,7 @@ export const STYLES: Record<string, PlaceStyle> = {
   },
 }
 
-const COLOUR = /^#[0-9a-f]{6}$/i
+const COLOUR = /^#[0-9a-f]{6}$/i, INKS: NoirInk[] = ['classic', 'steel', 'neon', 'pulp']
 /** Throws when something in a style has no meaning, and says where. Use it on a style that came from a file. */
 export function checkStyle(style: PlaceStyle, { looks = [], lights = [], kinds = [] }: { looks?: string[]; lights?: string[]; kinds?: string[] } = {}): PlaceStyle {
   const bad = (where: string, why: string) => { throw Error(`Style: ${where} ${why}`) }
@@ -103,8 +110,14 @@ export function checkStyle(style: PlaceStyle, { looks = [], lights = [], kinds =
   const number = (where: string, it: unknown, low: number, high: number) => { if (it !== undefined && !(typeof it === 'number' && it >= low && it <= high)) bad(where, `must be a number from ${low} to ${high}, not ${JSON.stringify(it)}`) }
   const oneOf = (where: string, it: unknown, list: string[]) => { if (it !== undefined && list.length && !list.includes(it as string)) bad(where, `cannot be ${JSON.stringify(it)}. Pick one of ${list.join(', ')}`) }
   const pair = (where: string, it: unknown) => { if (it !== undefined && !(Array.isArray(it) && it.length === 2)) bad(where, 'must be a pair') }
-  keys('it', style, ['sky', 'haze', 'sun', 'shade', 'brightness', 'art', 'exaggerate', 'surfaces', 'rooms', 'models'])
+  keys('it', style, ['sky', 'haze', 'sun', 'shade', 'brightness', 'art', 'noir', 'exaggerate', 'surfaces', 'rooms', 'models'])
   oneOf('art', style.art, ['comic', 'cel', 'toon'])
+  if (typeof style.noir === 'string') oneOf('noir', style.noir, INKS)
+  else if (style.noir !== undefined) {
+    keys('noir', style.noir, ['ink', 'dots', 'grain'])
+    if (style.noir.ink?.[0] === '#') colour('noir.ink', style.noir.ink); else oneOf('noir.ink', style.noir.ink, INKS)
+    for (const part of ['dots', 'grain'] as const) if (style.noir[part] !== undefined && typeof style.noir[part] !== 'boolean') bad('noir.' + part, 'must be true or false')
+  }
   if (style.exaggerate !== undefined && typeof style.exaggerate !== 'boolean' && !(typeof style.exaggerate === 'number' && style.exaggerate >= 0 && style.exaggerate <= 1)) bad('exaggerate', 'must be true, false or a number from 0 to 1')
   pair('sky', style.sky); style.sky?.forEach((c, i) => colour(`sky[${i}]`, c))
   pair('haze', style.haze)
@@ -156,6 +169,12 @@ export function roomStyle(style: PlaceStyle, place: { kind: string; name: string
     Object.assign(room, r, { lamp: { ...room.lamp, ...r?.lamp } })
   }
   return room
+}
+/** The noir of a style in the words of the drawing code. */
+export function noirParts({ noir }: PlaceStyle): { name?: string; accent?: string; dots?: boolean; grain?: boolean } {
+  if (!noir) return {}
+  const { ink = 'classic', dots = true, grain = false } = typeof noir === 'string' ? { ink: noir } : noir
+  return { name: ink[0] === '#' ? 'custom' : ink, accent: ink, dots, grain }
 }
 /** The same in the words of the drawing code. `base` is the look it starts from. */
 export function roomParts(room: RoomStyle, base: any): Record<string, unknown> {

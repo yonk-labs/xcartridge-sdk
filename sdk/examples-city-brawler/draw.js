@@ -212,7 +212,7 @@ export async function painter(host, look, quality) {
     person.root.position.x += shaky
     person.move({ time: now / 1000 + c.seed, walked: c.walked, pace: Math.max(c.pace, rush), ...act })
     const [r, g, b] = view.lightAt(x, y), flash = now - c.hit < 70 ? 2.6 : 1, up = run.inside ? 1.05 : LIGHT[alleyOf(run).light], blink = f.invuln > 0 && f.id === 'dee' && !low && Math.sin(now / 24) > 0.3 ? 1.6 : 1, tired = f.tired ? 0.8 : 1, red = f.angry ? 1.25 : 1
-    person.tint(Math.max(0.8, r) * up * flash * blink * tired * red, Math.max(0.8, g) * up * flash * blink * tired, Math.max(0.8, b) * up * flash * blink * tired)
+    person.tint(...view.inked([Math.max(0.8, r) * up * flash * blink * tired * red, Math.max(0.8, g) * up * flash * blink * tired, Math.max(0.8, b) * up * flash * blink * tired], f.id !== 'dee' && flash === 1))
     put(shade, x, y, 0.03, { sx: 0.4 * c.size * (1 - Math.min(0.5, z * 0.2)) * (low ? 1.7 : 1), sz: 0.26 * c.size })
     return c
   }

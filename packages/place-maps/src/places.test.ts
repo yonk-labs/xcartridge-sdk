@@ -3,7 +3,7 @@ import { createState, explore, makeWorld, step, walkField, walkStep, bearing, ty
 import { readFileSync } from 'node:fs'
 import { interior } from './interior.js'
 import { T } from './town.js'
-import { PLACE_ARTS, TURN_YAW, beltOf, ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot } from './places.js'
+import { PLACE_ARTS, TURN_YAW, beltOf, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot } from './places.js'
 
 const gun = { pop: { damage: 10, wait: 20 } }
 const shooter = (map: Parameters<typeof shooterMap>[0], at: { x: number; y: number }) => makeWorld({ map: shooterMap(map, [{ kind: 'start', x: at.x, y: at.y }]), guns: gun, foes: {}, items: {}, player: { ...PERSON, guns: ['pop'] } })
@@ -18,7 +18,7 @@ function walkTo(world: World, s: FpsState, to: { x: number; y: number }, most = 
   return -1
 }
 
-const YARDS = ['harbor', 'industrial', 'camp', 'base']
+const YARDS = ['harbor', 'industrial', 'camp', 'base', 'factory']
 describe('a region', () => {
   it('is the same every time for the same seed, and another place for another seed', () => {
     const a = makeRegion({ seed: 5, era: 'west' })
@@ -28,6 +28,7 @@ describe('a region', () => {
   })
   it.each(ERAS)('has doors that work, in every %s town', era => {
     TOWN_SHAPES.settings.forEach((setting, i) => {
+      if (setting === 'factory' && !FACTORY_ERAS.includes(era)) return
       const r = makeRegion({ seed: 11 + i, era, setting: setting as RegionOptions['setting'], water: TOWN_SHAPES.waters[i + 1] as RegionOptions['water'], size: i % 2 ? 'small' : 'standard' })
       expect(checkRegion(r)).toEqual([])
       expect(r.doors.length).toBeGreaterThanOrEqual(r.town.buildings.length + 2)
@@ -38,17 +39,17 @@ describe('a region', () => {
   it.each(YARDS)('builds a %s that works, whatever is asked of it', setting => {
     const { types, terrains, sizes } = TOWN_SHAPES, rooms = new Set<string>()
     let n = YARDS.indexOf(setting) * 40
-    for (const era of ERAS) for (const condition of ['intact', 'wartorn'] as const) {
+    for (const era of setting === 'factory' ? FACTORY_ERAS : ERAS) for (const condition of ['intact', 'wartorn'] as const) {
       n++
       const r = makeRegion({ seed: 40 + n, era, setting: setting as RegionOptions['setting'], condition, type: types[n % types.length] as RegionOptions['type'], terrain: terrains[n % 3] as RegionOptions['terrain'], size: sizes[n % 3] as RegionOptions['size'], density: (['low', 'medium', 'high'] as const)[n % 3] })
       expect(checkRegion(r), `${era} ${setting} ${40 + n}`).toEqual([])
-      expect(r.town.terrain).toBe(terrains[n % 3])
+      if (setting !== 'factory') expect(r.town.terrain).toBe(terrains[n % 3]) // the land outside a hall is a yard
       for (const d of r.doors) if (d.place) rooms.add(d.place.kind)
       // Whoever fights here starts on free ground, and the army's trucks are in the way.
       for (const s of playerStarts(r, r.start)) expect(walkable(r.map, s.x, s.y)).toBe(true)
       for (const v of r.vehicles) expect(walkable(r.map, v.x, v.y), `${era} ${setting} ${v.name}`).toBe(false)
     }
-    expect([...rooms]).toEqual(expect.arrayContaining({ harbor: ['office', 'shop'], industrial: ['office'], camp: ['military', 'office'], base: ['military', 'office', 'restaurant'] }[setting]!))
+    expect([...rooms]).toEqual(expect.arrayContaining({ harbor: ['office', 'shop'], industrial: ['office', 'factory'], factory: ['dungeon'], camp: ['military', 'office'], base: ['military', 'office', 'restaurant'] }[setting]!))
   }, 120000)
   it('gives an army the rooms of its time', () => {
     const base = makeRegion({ seed: 7, era: 'modern', setting: 'base', terrain: 'desert' }), hq = base.doors.find(d => d.name === 'HQ')!
@@ -223,6 +224,7 @@ describe('player starts', () => {
   const apart = (l: { x: number; y: number }[]) => Math.min(...l.flatMap((a, i) => l.slice(0, i).map(b => Math.hypot(a.x - b.x, a.y - b.y))))
   it('are 16 free squares in a town that anybody can walk between', () => {
     ERAS.forEach((era, i) => TOWN_SHAPES.settings.forEach((setting, k) => {
+      if (setting === 'factory' && !FACTORY_ERAS.includes(era)) return
       const r = makeRegion({ seed: i * 7 + k, era, setting: setting as RegionOptions['setting'], size: 'small', condition: k % 2 ? 'wartorn' : 'intact' }), starts = playerStarts(r, r.start), seen = reachable(r.map, r.start.x, r.start.y)
       expect(starts.length).toBe(16)
       expect(new Set(starts.map(s => s.x + ' ' + s.y)).size, era + setting).toBe(16)
@@ -314,6 +316,39 @@ describe('the same map in other rules', () => {
   it('sees over a table and not through a wall', () => {
     const map = { width: 5, height: 1, tiles: [[TILE.FLOOR, TILE.COVER, TILE.FLOOR, TILE.WALL, TILE.FLOOR]] }
     expect([canSee(map, { x: 0, y: 0 }, { x: 2, y: 0 }), canSee(map, { x: 0, y: 0 }, { x: 4, y: 0 })]).toEqual([true, false])
+  })
+})
+
+describe('the catwalk of a factory', () => {
+  it('stands only in the eras that have factories, and says so', () => {
+    const west = makeRegion({ seed: 3, era: 'west' })
+    expect(() => withPlace(west, { id: 'works', name: 'Works', place: { kind: 'factory', size: 'small', seed: 1 } })).toThrow('west has no factories')
+    expect(() => makeRegion({ era: 'japan', setting: 'factory' })).toThrow('japan has no factories')
+  })
+  const r = withPlace(makeRegion({ seed: 3, era: 'nineties' }), { id: 'works', name: 'Works', place: { kind: 'factory', size: 'medium', seed: 4 } }), map = placeAt(r, 'works'), deck = map.deck!
+  /** Every spot somebody can get to from the way in, in quarter steps, with the height they stand at. */
+  const roam = () => {
+    const seen = new Map<string, { x: number; y: number; z: number }>(), open = [{ x: map.start.x + 0.5, y: map.start.y + 0.5, z: 0 }]
+    for (const at of open) for (const [dx, dy] of [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) {
+      const x = at.x + dx, y = at.y + dy, z = floorAt(map, x, y, at.z), key = [x, y, z! > 1].join()
+      if (z !== null && !seen.has(key)) { const next = { x, y, z }; seen.set(key, next); open.push(next) }
+    }
+    return [...seen.values()]
+  }
+  it('is reached by its stairs and by nothing else, and holds whoever is on it', () => {
+    const all = roam(), up = all.filter(s => s.z === deck.height), on = (s: { x: number; y: number }) => deck.stairs.some(t => s.x >= t.x && s.x < t.x + t.w && s.y >= t.y && s.y < t.y + t.h)
+    for (const s of deck.spots) expect(up.some(u => Math.floor(u.x) === s.x && Math.floor(u.y) === s.y), `${s.type} ${s.x},${s.y}`).toBe(true)
+    // Between the floor and the catwalk there are only steps, and nobody leaves the edge of the catwalk.
+    expect(all.filter(s => s.z > 0 && s.z < deck.height).every(on)).toBe(true)
+    expect(up.every(s => on(s) || walkable({ ...map, tiles: deck.tiles }, s.x, s.y))).toBe(true)
+    // A room without one has only its ground.
+    expect(floorAt(placeAt(r, 'u0'), placeAt(r, 'u0').start.x + 0.5, placeAt(r, 'u0').start.y + 0.5, 4)).toBe(0)
+  })
+  it('sees the floor of the hall, and hides nobody who is seen from there', () => {
+    const guard = deck.spots.find(s => s.type === 'guard')!, a = { x: guard.x + 0.5, y: guard.y + 0.5, z: deck.height }, floor = thingsIn(r, enterPlace(r, 'works')!)
+    const seen = floor.filter(t => canSee(map, a, t))
+    expect(seen.length).toBeGreaterThan(0)
+    for (const t of floor) expect(canSee(map, t, a)).toBe(seen.includes(t))
   })
 })
 

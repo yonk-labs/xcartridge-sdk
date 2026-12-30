@@ -79,6 +79,25 @@ test.each(['turn','move'] as const)('%s advances only on legal input', scheduler
   expect(r.step()).toBe(false)
   expect(r.tick).toBe(1)
 })
+test('a command that breaks the rules is told once and is not saved with the game', () => {
+  const fragile: GameModule<State,State> = { ...game,
+    legal: (_, c) => { if (c.type === 'odd') throw Error('No such type'); return true },
+    step(s, commands) { if (commands.some(c => c.type === 'bad')) throw Error('No such door'); s.n++; return s } }
+  for (const clock of [{ tickHz: 60 as const }, { scheduler: 'move' as const }, { scheduler: 'calendar' as const }]) for (const type of ['bad', 'odd']) {
+    const manifest = { ...common, ...clock } as Manifest, run = (r: ReturnType<typeof createRuntime<State,State>>) => clock.scheduler === 'calendar' ? r.drain(1) : r.step()
+    const first = createRuntime(manifest, fragile, 7)
+    if (clock.scheduler === 'calendar') first.schedule(3)
+    first.enqueue({ tick: 1, seq: 0, type, args: null }); first.enqueue({ tick: 2, seq: 0, type: 'move', args: 1 })
+    const stuck = first.snapshot(0)
+    expect(() => run(first)).toThrow(/No such/)
+    expect(first.snapshot(0).pending?.map(c => c.type)).toEqual(['move'])
+    // A save from before this rule still has it. It is told once more, and then the game goes on.
+    const again = createRuntime(manifest, fragile, 7, stuck); again.resume()
+    expect(() => run(again)).toThrow(/No such/)
+    if (clock.scheduler === 'move') again.enqueue({ tick: 1, seq: 0, type: 'move', args: 1 })
+    run(again); expect([again.tick, again.view()?.n]).toEqual([1, 8])
+  }
+})
 test('calendar preserves all queued periods through a mid-batch checkpoint', () => {
   const cal: Manifest = {...common,scheduler:'calendar'}
   const r = createRuntime(cal,game,0)

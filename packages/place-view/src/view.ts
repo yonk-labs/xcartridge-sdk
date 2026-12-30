@@ -3,10 +3,12 @@
 import { makeEngine } from './engine.js'
 import { mapAt, placeAt, walkable, PLACE_KINDS, PLACE_LIGHTS, PLACE_LOOKS, type Building, type PlaceMap, type Region, type Spot } from '../../place-maps/src/places.js'
 import { makeFollow, type FollowOptions } from './follow.js'
-import { checkStyle, ROOM_SURFACES, roomParts, roomStyle, type PlaceStyle, type SurfaceStyle } from './style.js'
+import { checkStyle, noirParts, ROOM_SURFACES, roomParts, roomStyle, type PlaceStyle, type SurfaceStyle } from './style.js'
 
 export type PlaceQuality = 'high' | 'medium' | 'low'
 export type PlacePlants = 'lush' | 'simple' | 'off'
+/** The light over the streets. `storm` has dark clouds of its own. */
+export type PlaceSky = 'day' | 'sunset' | 'night' | 'storm'
 /** The parts of three.js the view needs. Pass the whole library, or a cut-down copy that has them. */
 export type ViewOptions = {
   THREE: any; GLTFLoader: any
@@ -18,10 +20,14 @@ export type ViewOptions = {
   /** Grass and flowers on the street. `lush` has curved blades and flowers, and needs `lush` or `high` art. Left out, it follows the
    *  quality: lush on high, simple on medium, off on low and in drawn towns. */
   plants?: PlacePlants
-  light?: 'day' | 'sunset' | 'night'
+  light?: PlaceSky
+  /** Lightning now and then in a storm. It is off unless you ask, because bright flashes hurt some players, so give it a switch in the
+   *  menu. It also stays off for whoever asked their device for less motion. */
+  lightning?: boolean
   /** Your own look: sky, haze, colours, surfaces, lamps and models. Start from one of STYLES. */
   style?: PlaceStyle
-  /** Leaves houses out of the picture, for a camera from the side or from above. The rules still have them. Their size is in small squares. */
+  /** Leaves houses out of the picture, for a camera from the side or from above. The rules still have them. Their size is in small squares.
+   *  In the setting `factory` it is asked about the hall, and leaves out its roof and upper walls. */
   open?: (house: Building, region: Region) => boolean
 }
 /** Where the camera is, in small squares and radians. A yaw of 0 looks right along the map, a quarter turn looks down it. */
@@ -36,8 +42,8 @@ export type PlaceView = {
   restyle(style: PlaceStyle): Promise<void>
   /** Changes the quality, for a settings menu, and draws the place again. Without `plants` those follow the quality. */
   setQuality(quality: PlaceQuality, plants?: PlacePlants): Promise<void>
-  /** Changes the time of day over the streets, and draws the place again. Rooms have a light of their own. */
-  setLight(light: 'day' | 'sunset' | 'night'): Promise<void>
+  /** Changes the light over the streets, and draws the place again. Rooms have a light of their own. `lightning` alone changes at once. */
+  setLight(light: PlaceSky, lightning?: boolean): Promise<void>
   /** The names of the surfaces in the picture, for a style. */
   surfaces(): string[]
   /** Puts the camera at an eye. */
@@ -47,6 +53,9 @@ export type PlaceView = {
   follow(who: { x: number; y: number; z?: number }, yaw: number, options?: FollowOptions): Eye & { back: number }
   /** The light at a point as red, green and blue, for the colour of whoever stands there. */
   lightAt(x: number, y: number): [number, number, number]
+  /** A colour for `person.tint` that tells friend from foe in a noir place too: a foe is printed in crimson, and nobody else is. In every
+   *  other style it is the colour you gave. */
+  inked(tint: readonly [number, number, number], foe?: boolean): [number, number, number]
   /** Says which doors inside stand open, 0 to 1, by square. Without it a door opens for whoever is near the camera. */
   doors(open: ((x: number, y: number) => number) | null): void
   draw(): void
@@ -57,11 +66,12 @@ export type PlaceView = {
 }
 
 /** Makes the view inside `host`, an element with a size. */
-export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, art = './art/', quality = 'medium', plants, light = 'day', style: first = {}, open: leaveOut }: ViewOptions): Promise<PlaceView> {
+export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, art = './art/', quality = 'medium', plants, light = 'day', lightning = false, style: first = {}, open: leaveOut }: ViewOptions): Promise<PlaceView> {
   const valid = (s: PlaceStyle) => checkStyle(s, { looks: PLACE_LOOKS, lights: PLACE_LIGHTS, kinds: PLACE_KINDS })
   let style = valid(first)
   const mine: Record<string, string> = { ...style.models }
   const engine: any = makeEngine({ THREE, GLTFLoader, art, mine }), world = await engine.setup(host)
+  engine.noir(noirParts(style))
   const { scene, camera, renderer, sun, hemi } = world, actors = new THREE.Group()
   scene.add(actors, camera)
   camera.fov = 70
@@ -72,6 +82,8 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
   let last: Pick<Spot, 'door' | 'level'> | null = null, here = '', of: Region | null = null, map: PlaceMap | null = null, region: Region, street: any = null, open: ((x: number, y: number) => number) | null = null
   const trail = makeFollow({ THREE, camera, renderer, look: eye => view.look(eye) })
   const scale = () => map ? 1 : 0.5 // the town is drawn in squares twice the size
+
+  const flashes = (on: boolean) => engine.lightning(on && lightning && light === 'storm' && !matchMedia('(prefers-reduced-motion: reduce)').matches)
 
   // Going inside keeps the town in memory, so stepping back out costs nothing.
   const keep = () => ({ group: world.group, size: world.size, background: scene.background, environment: scene.environment, comic: world.comic, drawing: world.look, glow: scene.environmentIntensity,
@@ -92,6 +104,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     hemi.color.copy(s.hemi[0]); hemi.groundColor.copy(s.hemi[1]); hemi.intensity = s.hemi[2]
     camera.far = s.far
     street = null
+    flashes(true)
   }
   // ---- The style ----
   // A surface's own colour and picture, to go back to. Rooms copy the street's surfaces, so those are bare while a room is made.
@@ -217,11 +230,13 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       else {
         // Another town, or the room a game was opened in. The engine's own cleaning knows neither rooms nor hatches.
         drop(world.group); world.group = null
+        const hall = next.town.factory, roofless = !!hall && !!leaveOut?.({ name: 'Factory', kind: 'factory', landmark: true, floors: 1, x: hall.left * 2, y: hall.front * 2, w: (hall.right - hall.left + 1) * 2, h: (hall.back - hall.front + 1) * 2, door: [hall.left * 2, hall.bay * 2] }, next)
         const drawing = { ...next.town, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
-        await engine.show3d(host, drawing, true, light, quality, plants ?? (engine.artOf(drawing) ? 'off' : { high: 'lush', medium: 'simple', low: 'off' }[quality]), 0, Number(style.exaggerate ?? 0))
+        await engine.show3d(host, drawing, !roofless, light, quality, plants ?? (engine.artOf(drawing) ? 'off' : { high: 'lush', medium: 'simple', low: 'off' }[quality]), 0, Number(style.exaggerate ?? 0))
         land()
         hatches()
         daylight()
+        flashes(true)
         sun.castShadow = quality !== 'low'
         // A shadow needs an offset of a little more than one dot of its picture, or flat ground gets stripes. Dots grow with the map.
         sun.shadow.normalBias = 1.2 * 2 * sun.shadow.camera.right / sun.shadow.mapSize.x
@@ -230,6 +245,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       engine.freeRoom()
     } else {
       const inside = placeAt(next, spot.door, spot.level)
+      flashes(false)
       if (!map && !fresh && was) { street = keep(); scene.remove(world.group); world.group = null }
       const room = roomStyle(style, inside), surface = inside.look ?? room.look, lamps = inside.light ?? room.light
       await engine.show(host, { ...inside, surface, light: lamps, ...(style.art && { art: style.art }) }, { quality, ...roomParts(room, engine.look(inside.kind, inside.era, { surface, light: lamps, name: inside.name })) })
@@ -238,7 +254,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       hemi.color.set('#ffffff'); hemi.groundColor.set('#6a625c'); hemi.intensity = 2.4
       engine.stage({ x: map.start.x + 0.5, z: map.start.y + 0.5 })
     }
-    if (!world.comic) engine.freeStreet()
+    if (!world.comic && !style.noir) engine.freeStreet()
     dress()
     trail.reset()
     of = next; here = key
@@ -255,6 +271,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       style = valid(next)
       for (const name of Object.keys(mine)) delete mine[name]
       Object.assign(mine, style.models)
+      engine.noir(noirParts(style))
       stale = true
       await queue()
     },
@@ -262,8 +279,9 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       quality = next; plants = growth; stale = true
       await queue()
     },
-    async setLight(next) {
-      if (next === light) return
+    async setLight(next, flash = lightning) {
+      lightning = flash
+      if (next === light) { if (!map && here) flashes(true); return }
       light = next; stale = true
       await queue()
     },
@@ -274,9 +292,10 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       camera.position.set(x * s, z * s, y * s)
       camera.lookAt((x + Math.cos(yaw) * flat) * s, (z + Math.sin(pitch)) * s, (y + Math.sin(yaw) * flat) * s)
       camera.updateProjectionMatrix()
-      if (map) engine.swing({ x, z: y, open })
+      if (map) engine.swing({ x, z: y, y: map.deck && z > map.deck.height ? z : 0, open }) // nobody on a catwalk opens the doors under it
     },
     follow: (who, yaw, options) => trail.follow(region, last!, who, yaw, options),
+    inked: ([r, g, b], foe = false) => !style.noir ? [r, g, b] : foe ? [r * 1.7, g * 0.3, b * 0.3] : [r * 0.6, g, b],
     lightAt(x, y) {
       if (!map) return [1, 1, 1]
       const out = [0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -287,21 +306,22 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     // A drawn look takes several passes. `renderer.info` adds them up, so it tells what the whole frame cost.
     async prepare() {
       // The drawn looks draw into a picture of their own first, and what goes there is made ready in another way. On a street that is
-      // everything. Indoors it is the room alone, and everybody in it is drawn straight onto the screen afterwards.
+      // everything. Indoors it is the room alone, and everybody in it is drawn straight onto the screen afterwards. Noir prints them all.
       const all = scene.children, inside = !!map && !!(style.art ?? map.art), lights = (o: any) => o.isLight
       const ready = (what: any[], off: boolean) => {
         scene.children = what
         if (off) renderer.setRenderTarget(stage ??= new THREE.WebGLRenderTarget(1, 1))
         try { return renderer.compileAsync(scene, camera) } finally { scene.children = all; if (off) renderer.setRenderTarget(null) }
       }
-      if (inside) await Promise.all([ready(all.filter((o: any) => o === world.group || lights(o)), true), ready(all.filter((o: any) => o !== world.group), false)])
+      if (style.noir) await ready(all, true)
+      else if (inside) await Promise.all([ready(all.filter((o: any) => o === world.group || lights(o)), true), ready(all.filter((o: any) => o !== world.group), false)])
       else await ready(all, !map && world.comic)
       view.draw() // The passes have a few programs of their own, and pictures go to the chip when they are first drawn.
       // Touches made while the page was busy arrive all at once afterwards. They belong to what was there before, so they come in behind the curtain.
       await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     },
     draw() { renderer.info.autoReset = false; renderer.info.reset(); if (map) renderer.render(scene, camera); else world.paint() },
-    dispose() { drop(world.group); if (street) drop(street.group); stage?.dispose(); world.unwatch(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove() },
+    dispose() { flashes(false); drop(world.group); if (street) drop(street.group); stage?.dispose(); world.unwatch(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove() },
   }
   return view
 }

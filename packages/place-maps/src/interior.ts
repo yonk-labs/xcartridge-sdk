@@ -1,10 +1,10 @@
 // @ts-nocheck
 // Copied by tools/sdk/import-maps.mjs. Do not edit: change the original and copy it again.
-// Seeded interiors: shops, restaurants, homes, hotels, offices, libraries, science labs, prisons, military facilities, dungeons, sewers and caves.
+// Seeded interiors: shops, restaurants, homes, hotels, offices, libraries, science labs, prisons, military facilities, factories, dungeons, sewers and caves.
 // Same map format and tile ids as the town generator, so its line of sight works in here too:
 //   floor FLOOR · wall and rock WALL · door DOOR · low furniture COVER · tall furniture TREE
 //   prison bars FENCE · water WATER · planks over it BRIDGE. `props` says what each piece is.
-import { T as t, WALKABLE as walkable } from './town.js';
+import { T as t, WALKABLE as walkable, lineOfSight as sight } from './town.js';
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // turn 0..3: which way the front of a piece faces
 
 // name: [width, depth, class]. low blocks walking, tall blocks walking and sight, the rest block nothing.
@@ -26,19 +26,22 @@ const PIECES = {
   hazdrum: [1, 1, 'low'], teslacoil: [1, 1, 'tall'], roboarm: [1, 1, 'tall'], cryopod: [2, 1, 'low'], generator: [2, 1, 'low'],
   kitrack: [2, 1, 'tall'], fieldcase: [1, 1, 'low'], opsdisplay: [5, 1, 'tall'], maptable: [3, 2, 'low'],
   silo: [5, 5, 'tall'], hospitalbed: [1, 2, 'low'], medcart: [1, 1, 'low'], aisleline: [1, 1, 'flat'],
+  press: [2, 2, 'tall'], vat: [2, 2, 'tall'], boiler: [3, 2, 'tall'], post: [1, 1, 'tall'], conveyor: [2, 1, 'low'], lathe: [2, 1, 'low'], pallet: [1, 1, 'low'], forklift: [1, 2, 'tall'],
   moviescreen: [5, 1, 'tall'], cinemaseat: [1, 1, 'low'],
   lane: [1, 1, 'low'], target: [1, 1, 'low'], lumber: [2, 1, 'low'], ladder: [1, 1, 'tall'],
   stalagmite: [1, 1, 'tall'], boulder: [1, 1, 'low'], crystal: [1, 1, 'low'], valve: [1, 1, 'low'],
-  stairsup: [1, 2, 'stairs'], stairsdown: [1, 2, 'stairs'],
+  stairsup: [1, 2, 'stairs'], stairsdown: [1, 2, 'stairs'], catstairs: [2, 5, 'stairs'],
   rug: [3, 2, 'flat'], mat: [1, 1, 'flat'], cushion: [1, 1, 'flat'], bones: [1, 1, 'flat'], rubble: [1, 1, 'flat'], mushrooms: [1, 1, 'flat'], drain: [1, 1, 'flat'],
   sconce: [1, 1, 'wall'], banner: [1, 1, 'wall'], picture: [1, 1, 'wall'], 'window': [1, 1, 'wall'], mirror: [1, 1, 'wall'], neon: [1, 1, 'wall'], pipe: [1, 1, 'wall'], board: [1, 1, 'wall'],
-  dishes: [1, 1, 'wall'], velvetrope: [2, 1, 'low'],
-  lamp: [1, 1, 'ceiling'],
+  dishes: [1, 1, 'wall'], highwindow: [1, 1, 'wall'], rollerdoor: [1, 1, 'wall'], velvetrope: [2, 1, 'low'],
+  lamp: [1, 1, 'ceiling'], highbay: [1, 1, 'ceiling'], crane: [1, 1, 'ceiling'],
 };
 const TILE = { low: t.COVER, tall: t.TREE };
 
 // Building names per era, so random shops are a smithy in one town and a video rental in another.
+const PLANTS = ['Foundry', 'Assembly', 'Workshop'];
 const NAMES = {
+  factory: { victorian: ['Ironworks', 'Workshop', 'Foundry'], fifties: ['Ironworks', ...PLANTS], seventies: PLANTS, nineties: PLANTS, modern: PLANTS, future: PLANTS }, // the town's names for its halls
   military: { modern: ['Military Supply Room', 'Command HQ', 'Missile Launch Facility', 'Military Hospital'] },
   shop: { medieval: ['Market', 'Smithy', 'General Store', 'Tailor'], castle: ['Market', 'Armory', 'Tailor'], japan: ['Market', 'Forge', 'General Store', 'Tailor'], west: ['General Store', 'Blacksmith', 'Barber', 'Outfitter'], victorian: ['Shop', 'Grocery', 'Foundry', 'Tailor'],
     modern: ['Market', 'Grocery', 'Garage', 'Weapons Shop', 'Hardware Store', 'Gun Range', 'Clothing Store'], fifties: ['Grocery', 'General Store', 'Barber', 'Gas Station', 'Clothing Store'], seventies: ['Grocery', 'Pharmacy', 'Pawn Shop', 'Record Store', 'Gas Station', 'Clothing Store'], nineties: ['Video Rental', 'Arcade', 'Mall', 'Grocery', 'Clothing Store'], future: ['Depot', 'Fabricator', 'Market', 'Outfitter'] },
@@ -67,11 +70,12 @@ const TRADES = {
 };
 const trade = (era, name) => era === 'mainstreet' && Object.hasOwn(TRADES, name) ? TRADES[name] : name;
 const period = era => era === 'mainstreet' ? 'fifties' : era;
-const KINDS = ['shop', 'restaurant', 'home', 'hotel', 'office', 'library', 'lab', 'prison', 'dungeon', 'sewer', 'cave', 'military'];
+const KINDS = ['shop', 'restaurant', 'home', 'hotel', 'office', 'library', 'lab', 'prison', 'dungeon', 'sewer', 'cave', 'military', 'factory'];
 const ERA_LIST = ['castle', 'medieval', 'japan', 'west', 'victorian', 'fifties', 'mainstreet', 'seventies', 'nineties', 'modern', 'future'];
 // Width from-to, height from-to, floors from-to. (A prison's height follows from its cells.) A standard town map is 72x52,
 // and one of its squares is two of these across: a large dungeon covers as much ground as a whole town.
 const SIZES = {
+  factory: { small: [23, 27, 19, 22], medium: [35, 42, 26, 31], large: [52, 62, 38, 45] },
   military: { small: [21, 23, 17, 19], medium: [29, 31, 23, 25], large: [39, 43, 29, 33] },
   shop: { small: [10, 13, 10, 12], medium: [17, 22, 14, 18], large: [30, 40, 24, 31] },
   restaurant: { small: [12, 14, 13, 14], medium: [18, 23, 16, 20], large: [30, 38, 24, 30] },
@@ -301,10 +305,11 @@ function litFrom(tiles, a, b, x, y) {
 function light(p, o, underground) {
   if (!underground)
     for (const r of p.rooms) {
-      const nx = Math.max(1, Math.round(r.w / 5)), ny = Math.max(1, Math.round(r.h / 5));
+      const high = r.type === 'factory floor', piece = high ? 'highbay' : 'lamp', apart = high ? 7 : 5; // lamps high up light more floor
+      const nx = Math.max(1, Math.round(r.w / apart)), ny = Math.max(1, Math.round(r.h / apart));
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
         const x = Math.floor(r.x + (i + 0.5) * r.w / nx), y = Math.floor(r.y + (j + 0.5) * r.h / ny);
-        if (p.at(x, y) !== t.WALL && !p.props.some(q => q.piece === 'lamp' && q.x === x && q.y === y)) p.props.push({ piece: 'lamp', x, y, w: 1, h: 1, turn: 0 });
+        if (p.at(x, y) !== t.WALL && !p.props.some(q => q.piece === piece && q.x === x && q.y === y)) p.props.push({ piece, x, y, w: 1, h: 1, turn: 0 });
       }
     }
   else {
@@ -458,8 +463,107 @@ function military(o) {
   return p;
 }
 
+// A factory: one tall hall with a row of low rooms along the back. Their roof is a mezzanine, and catwalks run from it out over the floor.
+// `p.deck` is that second layer. Its tiles are a map of their own: FLOOR on the mezzanine, BRIDGE on the catwalks, FENCE for the open air past the rail.
+const RISE = 4, CLIMB = PIECES.catstairs[1]; // how high the deck is, and how many squares the stairs take to get there
+const WORK = { Assembly: ['line', 'line', 'store', 'tools'], Workshop: ['tools', 'tools', 'line', 'store'], other: ['cast', 'cast', 'power', 'store', 'tools'] };
+function factory(o) {
+  const [W, H] = area(o), p = plan(W, H), scale = SIZE_LIST.indexOf(o.size), wall = scale ? 5 : 4, old = o.era === 'victorian';
+  const hall = p.room('factory floor', 1, wall + 1, W - 2, H - wall - 2), types = o.shuffle(['works office', 'store room', 'break room', 'tool room'].slice(0, 2 + scale));
+  types.forEach((type, i) => {
+    const x = 1 + Math.floor(i * (W - 1) / types.length), end = Math.floor((i + 1) * (W - 1) / types.length), r = p.room(type, x, 1, end - x, wall - 1);
+    p.door(o.int(r.x + 1, r.x + r.w - 2), wall);
+  });
+  // A wide aisle from the way in to the back, one along the rooms, and one across bigger halls. They stay clear.
+  const aisle = o.int(Math.floor(W * 0.4), Math.floor(W * 0.6)), across = scale ? wall + 2 + Math.round((H - wall) * 0.45) : 0;
+  p.wayOut(aisle, H - 1, 2);
+  for (let y = wall + 1; y <= H - 2; y++) for (let x = aisle - 1; x <= aisle + 1; x++) { p.keep(x, y); if (x !== aisle && y > wall + 2) p.put('aisleline', x, y); }
+  for (let x = 1; x <= W - 2; x++) { p.keep(x, wall + 1); if (across) p.keep(x, across); }
+  const dock = aisle + (aisle < W / 2 ? 1 : -1) * o.int(5, Math.floor(W * 0.28)); // the loading door, with room in front
+  for (let y = H - 4; y < H - 1; y++) for (let x = dock - 1; x < dock + 2; x++) p.keep(x, y);
+
+  // The deck.
+  const inside = (x, y) => x > 0 && y > 0 && x < W - 1 && y < H - 1, tiles = p.tiles.map((row, y) => row.map((_, x) => !inside(x, y) ? t.WALL : y <= wall ? t.FLOOR : t.FENCE)), over = (x, y) => walkable.has(tiles[y]?.[x]);
+  const run = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tiles[y][x] === t.FENCE) tiles[y][x] = t.BRIDGE; };
+  const south = H - 2, east = W - 2, bridge = o.int(Math.round(H * 0.5), Math.round(H * 0.66)), spine = aisle < W / 2 ? o.int(aisle + 4, W - 9) : o.int(7, aisle - 5), shape = o.pick(scale ? ['ring', 'bridge', 'spine'] : ['bridge', 'corner']);
+  if (shape === 'ring') { run(1, wall + 1, 2, south); run(east - 1, wall + 1, east, south); run(1, south - 1, east, south); if (scale > 1) run(1, bridge, east, bridge + 1); }
+  if (shape === 'bridge') { run(1, wall + 1, 2, scale ? south - 4 : bridge + 1); run(east - 1, wall + 1, east, scale ? south - 4 : bridge + 1); run(1, bridge, east, bridge + 1); }
+  if (shape === 'spine') { run(spine, wall + 1, spine + 1, south - 6); run(1, bridge, east, bridge + 1); if (scale > 1) run(1, bridge, 2, south); }
+  if (shape === 'corner') { const x = o.chance(0.5) ? 1 : east - 1; run(x, wall + 1, x + 1, bridge + 1); run(1, bridge, east, bridge + 1); }
+
+  // Two or more stairs, as far apart as they go, each straight out from an edge of a catwalk. Placed before the machines, and like furniture they may not cut anything off.
+  const stairs = [], ways = [];
+  for (let y = wall + 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) for (let turn = 0; turn < 4; turn++) {
+    const [i, j] = DIRS[turn], lanes = [[x, y], [x + Math.abs(j), y + Math.abs(i)]];
+    if (lanes.every(([a, b]) => over(a, b) && [1, 2, 3, 4, 5, 6, 7].every(n => { const c = a + i * n, d = b + j * n; return p.at(c, d) === t.FLOOR && (n > CLIMB || (tiles[d][c] === t.FENCE && !p.kept(c, d))); })))
+      ways.push({ x: Math.min(...lanes.map(l => l[0] + (i < 0 ? -CLIMB : i))), y: Math.min(...lanes.map(l => l[1] + (j < 0 ? -CLIMB : j))), w: i ? CLIMB : 2, h: i ? 2 : CLIMB, turn, foot: { x: x + i * (CLIMB + 1), y: y + j * (CLIMB + 1) }, head: { x, y } });
+  }
+  const far = s => Math.min(...stairs.map(q => Math.hypot(q.foot.x - s.foot.x, q.foot.y - s.foot.y))), mixed = o.shuffle(ways);
+  while (stairs.length < 2 + (scale > 1)) {
+    if (stairs.length) mixed.sort((a, b) => far(b) - far(a));
+    const s = mixed.find(s => p.block(s.x, s.y, s.w, s.h, t.COVER)); if (!s || far(s) < 5) break;
+    const [i, j] = DIRS[s.turn]; for (const n of [0, 1]) for (const k of [0, 1]) p.keep(s.foot.x + i * n + Math.abs(j) * k, s.foot.y + j * n + Math.abs(i) * k);
+    p.props.push({ piece: 'catstairs', x: s.x, y: s.y, w: s.w, h: s.h, turn: s.turn }); stairs.push(s);
+  }
+  if (stairs.length < 2) return null;
+  const seen = new Set(), line = stairs.map(s => [s.head.x, s.head.y]);
+  for (const [x, y] of line) if (over(x, y) && !seen.has(y * W + x)) { seen.add(y * W + x); for (const [i, j] of DIRS) line.push([x + i, y + j]); }
+  if (tiles.some((row, y) => row.some((_, x) => over(x, y) && !seen.has(y * W + x)))) return null;
+  for (let y = wall + 2; y < H - 1; y++) for (let x = 1; x < W - 1; x++) // posts under the open edges
+    if (tiles[y][x] === t.BRIDGE && (x + y) % 5 === 0 && DIRS.some(([i, j]) => tiles[y + j][x + i] === t.FENCE)) p.put('post', x, y);
+
+  // The control desk looks out over the hall. Stock and guards are up here too.
+  const deck = p.deck = { height: RISE, tiles, stairs, props: [], spots: [] };
+  const up = (piece, x, y, turn = 0) => { const [w, h, kind] = PIECES[piece]; for (let a = x; a < x + w; a++) tiles[y][a] = TILE[kind]; deck.props.push({ piece, x, y, w, h, turn }); };
+  const desk = o.int(4, W - 7); up('console', desk, wall - 1); deck.spots.push({ type: 'guard', x: desk, y: wall - 2 });
+  for (let x = 1 + o.int(0, 2); x < W - 2; x += o.int(1, 4)) up(o.pick(['cratestack', 'crate', 'crate', 'barrel', 'cabinet']), x, 1);
+  const spare = o.shuffle([...seen].filter(n => tiles[Math.floor(n / W)][n % W] === t.BRIDGE)), top = tiles[1].findIndex(v => v === t.FLOOR);
+  for (const n of spare) { if (deck.spots.length > 1 + scale) break; const x = n % W, y = Math.floor(n / W); if (deck.spots.every(s => Math.hypot(s.x - x, s.y - y) > 8)) deck.spots.push({ type: 'guard', x, y }); }
+  deck.spots.push({ type: 'loot', x: Math.max(1, top), y: top < 0 ? 2 : 1 });
+
+  // The work, in blocks between the aisles.
+  const worker = (x, y) => { if (p.at(x, y) === t.FLOOR && !p.kept(x, y)) { p.keep(x, y); p.spot('worker', x, y); } };
+  const does = {
+    line(z) { // a belt with machines along the back and people along the front
+      for (let y = z.y + 2; y < z.y + z.h - 1; y += 5) for (let x = z.x + 1; x + 1 < z.x + z.w - 1; x += 2) {
+        if ((x - z.x) % 12 > 9 || !p.put('conveyor', x, y)) continue;
+        if ((x - z.x) % 4 === 1) p.put(o.pick(['press', 'press', old ? 'boiler' : 'roboarm', 'machine']), x, y - 2) || p.put(['nineties', 'modern', 'future'].includes(o.era) ? 'roboarm' : 'machine', x, y - 1);
+        else worker(x, y + 1);
+      }
+    },
+    cast(z) { for (let y = z.y + 1; y < z.y + z.h - 1; y += 5) for (let x = z.x + 1; x < z.x + z.w - 1; x += 5) { p.put('vat', x, y); worker(x + o.int(0, 1), y + 2); for (const [a, b] of [[2, 0], [3, 0], [3, 1], [2, 3]]) if (o.chance(0.45)) p.put(o.pick(['pallet', 'pallet', 'anvil', 'barrel']), x + a, y + b); } },
+    power(z) { for (let y = z.y + 1; y < z.y + z.h - 1; y += 4) for (let x = z.x + 1; x < z.x + z.w - 2; x += 5) { p.put(old || o.chance(0.5) ? 'boiler' : 'generator', x, y); if (o.chance(0.6)) p.put(o.pick(['valve', old ? 'barrel' : 'hazdrum', 'pallet']), x + 3, y + o.int(0, 1)); worker(x + 1, y + 2); } },
+    tools(z) { for (let y = z.y + 1; y < z.y + z.h - 1; y += 3) for (let x = z.x + 1; x < z.x + z.w - 1; x += 3) { const made = p.put(o.pick(['lathe', 'lathe', 'workbench']), x, y); if (made && o.chance(0.5)) worker(x + o.int(0, 1), y + 1); else if (o.chance(0.3)) p.put('machine', x, y); } },
+    store(z) { for (let y = z.y + 1; y < z.y + z.h - 1; y += 3) for (let x = z.x + 1; x < z.x + z.w - 1; x++) if ((x - z.x) % 6 && o.chance(0.85)) p.put(o.pick(['pallet', 'pallet', 'cratestack', 'crate']), x, y + (o.chance(0.15) ? 1 : 0)); if (!old) p.put('forklift', z.x + o.int(1, z.w - 2), z.y + o.int(1, z.h - 3), o.pick([0, 2])); },
+  };
+  const rows = across ? [[wall + 2, across - 1], [across + 1, H - 2]] : [[wall + 2, H - 2]], work = WORK[o.name] || WORK.other, zones = [];
+  for (const [y0, y1] of rows) for (const [x0, x1] of [[1, aisle - 2], [aisle + 2, W - 2]]) {
+    const n = Math.max(1, Math.round((x1 - x0) / 14)); // wide blocks are split, with a way through between
+    for (let k = 0; k < n; k++) { const a = x0 + Math.round(k * (x1 - x0 + 1) / n), b = x0 + Math.round((k + 1) * (x1 - x0 + 1) / n); zones.push({ x: a, y: y0, w: b - a, h: y1 - y0 + 1 }); }
+  }
+  const jobs = [work[0], ...o.shuffle(work.slice(1))];
+  o.shuffle(zones).forEach((z, i) => does[jobs[i % jobs.length]](z));
+  for (let n = 0; n < 5 + scale * 6; n++) p.against(o, hall, o.pick(['workbench', 'cabinet', 'crate', old ? 'barrel' : 'hazdrum', 'pallet', 'valve', 'machine']));
+  for (const r of p.rooms.slice(1)) {
+    const list = { 'works office': ['desk', 'cabinet', 'cabinet', 'board', 'plant'], 'store room': ['cratestack', 'cratestack', 'crate', 'pallet', 'cabinet'], 'break room': ['sink', 'bench', 'cabinet', 'bench'], 'tool room': ['workbench', 'workbench', 'cabinet', 'machine', 'crate'] }[r.type];
+    for (const piece of list) p.against(o, r, piece);
+    if (r.type === 'works office') { const d = p.props.find(q => q.piece === 'desk'); if (d) for (const [i, j] of DIRS) if (p.put('chair', d.x + i, d.y + j, DIRS.findIndex(([a, b]) => a === -i && b === -j))) { p.spot('boss', d.x + i, d.y + j); break; } }
+    if (r.type === 'break room') p.dine(o, 'table', 'chair', r.x + (r.w >> 1), r.y + 1);
+    if (r.type === 'store room') p.spot('loot', r.x + (r.w >> 1), r.y + 1);
+    decorate(p, o, r);
+  }
+  // Tall windows high on the outside walls, a loading door, pipes, and a crane that travels the length of the hall.
+  for (const [i, turn, n0, n1] of [[1, 1, wall + 3, H - 3], [W - 2, 3, wall + 3, H - 3], [H - 2, 2, 3, W - 4]]) for (let n = n0; n <= n1; n += 3) p.props.push({ piece: 'highwindow', ...(turn === 2 ? { x: n, y: i } : { x: i, y: n }), w: 1, h: 1, turn });
+  for (let n = 0; n < 2 + scale; n++) p.against(o, hall, 'pipe', 'WES');
+  p.put('rollerdoor', dock, H - 2, 2);
+  p.props.push({ piece: 'crane', x: 1, y: o.int(wall + 5, H - 6), w: W - 2, h: 1, turn: 0 });
+  p.spot('guard', aisle, H - 4);
+  return p;
+}
+
 const LAYOUTS = {
   military,
+  factory,
   shop(o) {
     const [W, H] = area(o), p = plan(W, H), stock = byName(STOCK, o) || GOODS, big = o.size === 'large', more = big ? 3 : 1;
     const shop = p.room('shop', 1, 1, W - 2, H - 2), rear = o.size !== 'small' && o.chance(0.4);
@@ -1306,6 +1410,7 @@ const NEEDS = {
   dungeon: [[['chest'], 1], [['loot'], 1]],
   sewer: [[['valve'], 1], [['boss'], 1]],
   cave: [[['chest'], 1], [['campfire'], 1]],
+  factory: [[['conveyor', 'press', 'vat', 'boiler', 'lathe', 'generator'], 4], [['worker'], 2], [['desk'], 1]],
 };
 
 // Player starts, the way the town lists them: player 1 at the way in, and each after that as far as possible from the
@@ -1380,12 +1485,13 @@ function interior({ kind, era, size, seed = 1, level = 0, name, art } = {}) {
   if (drawnEra(era)) [era, art] = drawnEra(era);
   art = known(art, ARTS); // Drawing never changes the layout.
   const top = dice(seed, 'place'); // anything not asked for is picked from the seed
-  const sold = Object.keys(NAMES).filter(k => Object.values(NAMES[k]).flat().includes(trade(era, name))); // a name alone is enough to say what kind of place it is
+  const works = !era || Object.hasOwn(NAMES.factory, era), plant = works && Object.values(NAMES.factory).flat().includes(name); // there were no factories in the older eras
+  const sold = Object.keys(NAMES).filter(k => k !== 'factory' && Object.values(NAMES[k]).flat().includes(trade(era, name))); // a name alone is enough to say what kind of place it is
   // Keep existing random seeds stable unless the caller specifically requests a modern place.
-  kind = known(kind, KINDS) || top.pick(sold.length ? sold : era === 'modern' ? KINDS : KINDS.filter(k => k !== 'military'));
+  kind = known(kind, KINDS) || (plant ? 'factory' : top.pick(sold.length ? sold : KINDS.filter(k => k === 'military' ? era === 'modern' : k !== 'factory' || (works && !name))));
   if (kind === 'military') era = 'modern';
-  const eras = ERA_LIST.filter(e => NAMES[kind]?.[e]?.includes(name)); // a named place belongs to its own eras
-  era = known(era, ERA_LIST) || top.pick(eras.length ? eras : ERA_LIST);
+  const all = kind === 'factory' ? ERA_LIST.filter(e => NAMES.factory[e]) : ERA_LIST, eras = all.filter(e => NAMES[kind]?.[e]?.includes(name)); // a named place belongs to its own eras
+  era = known(era, all) || top.pick(eras.length ? eras : all);
   size = known(size, SIZE_LIST) || (kind === 'prison' && era === 'west' ? 'small' : top.pick(SIZE_LIST)); // a frontier jail is a small one
   if (era === 'mainstreet') art ||= 'comic';
   const base = period(era), b = dice(seed, kind, base, size), names = NAMES[kind]?.[era];
@@ -1426,9 +1532,23 @@ function interior({ kind, era, size, seed = 1, level = 0, name, art } = {}) {
     const taken = new Set(p.spots.map(s => s.y * W + s.x));
     for (const q of p.props) if (!['flat', 'wall', 'ceiling'].includes(PIECES[q.piece][2])) for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) taken.add(y * W + x);
     return { seed, era, kind, size, name, level, levels, attempt, underground: UNDERGROUND.includes(kind), width: W, height: p.H, tiles: p.tiles, buildings: [], rooms: p.rooms, props: p.props, exits: p.exits, spots: p.spots, start: p.start,
-      spawns: { A: near(p.start, 4), B: near(far, 4) }, players: starts(p, clear.filter(c => !taken.has(c.y * W + c.x)), PLAYERS[size]), ...(ARTS.indexOf(art) > 0 && { art }) };
+      spawns: { A: near(p.start, 4), B: near(far, 4) }, players: starts(p, clear.filter(c => !taken.has(c.y * W + c.x)), PLAYERS[size]), ...(p.deck && { deck: p.deck }), ...(ARTS.indexOf(art) > 0 && { art }) };
   }
   throw new Error(`no layout for ${kind}/${era}/${seed}/${level}`);
 }
 
-export { interior, litFrom, PIECES, NAMES, KINDS, ERA_LIST, SIZE_LIST, ARTS, drawnEra, period, trade, DIRS };
+// Whether two people see each other: each is [x, y], or [x, y, true] on the deck. On one level this is the town's lineOfSight. Between levels
+// the line slopes: walls stop it, so does tall furniture in its way, and so does the deck itself where the line passes through its floor.
+const EYES = 1.3, TALL = 2.4;
+function sees(map, a, b) {
+  const { deck } = map; if (!a[2] === !b[2]) return sight(a[2] ? { tiles: deck.tiles } : map, a[0], a[1], b[0], b[1]);
+  const [up, low] = a[2] ? [a, b] : [b, a], dx = low[0] - up[0], dy = low[1] - up[1], steps = Math.ceil(Math.hypot(dx, dy) * 4);
+  for (let n = 1; n < steps; n++) {
+    const f = n / steps, h = deck.height * (1 - f) + EYES, x = Math.floor(up[0] + 0.5 + dx * f), y = Math.floor(up[1] + 0.5 + dy * f), above = h > deck.height, v = (above ? deck : map).tiles[y][x];
+    if (v === t.WALL || (!above && v === t.DOOR) || (v === t.TREE && h - (above ? deck.height : 0) < TALL && !(x === low[0] && y === low[1]))) return false;
+    if (above && h - deck.height / steps <= deck.height && ![t.WALL, t.FENCE].includes(v)) return false; // here it goes through the floor
+  }
+  return steps > 0;
+}
+
+export { interior, sees, litFrom, PIECES, NAMES, KINDS, ERA_LIST, SIZE_LIST, ARTS, drawnEra, period, trade, DIRS };

@@ -20,7 +20,7 @@ there instead.
 | `npx xcartridge maps <folder>` | Make a page to look at towns and dungeons, walk in them and copy the code. See [Cities and interiors](places.md). |
 | `npx xcartridge art <era> <folder> [look,...]` | Copy the pictures and models one era needs into a game. Add looks, surfaces or styles, such as `ice,snow`, or a style of your own in a `.json` file. `high` adds what High quality needs, `lush` grass and flowers, `comic`, `cel` or `toon` a drawn look. |
 | `npx xcartridge people <folder>` | Write a page that shows every person, monster, weapon and move, and saves sprite sheets. See [People](people.md) |
-| `npx xcartridge people-art <era> <folder> [name,...]` | Copy the people of one era into a game. Add outfits, ready-made people or weapons by name, and `high` for High quality. See [People](people.md). |
+| `npx xcartridge people-art <era> <folder> [name,...]` | Copy the people of one era into a game. Add outfits, ready-made people, hats or weapons by name, and `high` for High quality. See [People](people.md). |
 | `npx xcartridge item-art <folder> [name,...]` | Copy icons for items into a game: the ones you name, or all 96 |
 | `npx xcartridge check <manifest.json>` | Validate a manifest. |
 | `npx xcartridge progression <trace.json>` | Check level, cash and gear over a campaign. |

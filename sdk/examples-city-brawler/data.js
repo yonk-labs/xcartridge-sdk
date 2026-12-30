@@ -92,4 +92,4 @@ export const ALLEYS = [
 ]
 export const SHIFT_NAMES = ['Dishwater Alley', 'Pigeon Row', 'Bent Pipe Lane', 'Cat Court', 'Skip Street', 'Drain Lane', 'Broken Bulb Row', 'Onion Alley']
 /** How the place is drawn, by the name in Settings. The first one is this game's own. A style never changes a map, so a save fits all of them. */
-export const STYLES = { cel: ['Cartoon', { art: 'cel', exaggerate: 0.5 }], comic: ['Comic', { art: 'comic', exaggerate: 0.5 }], toon: ['Toon', { art: 'toon', exaggerate: 0.5 }] }
+export const STYLES = { cel: ['Cartoon', { art: 'cel', exaggerate: 0.5 }], comic: ['Comic', { art: 'comic', exaggerate: 0.5 }], toon: ['Toon', { art: 'toon', exaggerate: 0.5 }], noir: ['Noir', { art: 'cel', exaggerate: 0.5, noir: 'classic', surfaces: { e_redbrick: { tint: '#70ffff', paint: false } } }] } // red is for the Kings, so the bricks are grey

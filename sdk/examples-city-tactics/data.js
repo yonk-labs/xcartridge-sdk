@@ -163,4 +163,4 @@ export const FOLKS = {
   calm: ['We leave the shutters open now.', 'I slept until the cock crowed. I had forgotten that he does.', 'You are always welcome here, Captain.', 'My boy walks around with a lamp and shouts orders at the hens.', 'I have heard the guild pays for cellars in other towns too.'],
 }
 /** How the place is drawn, by the name in Settings. The first one is this game's own. A style never changes a map, so a save fits all of them. */
-export const STYLES = { story: ['Storybook', { art: 'toon', exaggerate: 0.5 }], natural: ['Natural', {}], cel: ['Cartoon', { art: 'cel' }], comic: ['Comic', { art: 'comic' }] }
+export const STYLES = { story: ['Storybook', { art: 'toon', exaggerate: 0.5 }], natural: ['Natural', {}], cel: ['Cartoon', { art: 'cel' }], comic: ['Comic', { art: 'comic' }], noir: ['Noir', { art: 'toon', exaggerate: 0.5, noir: 'steel' }] }

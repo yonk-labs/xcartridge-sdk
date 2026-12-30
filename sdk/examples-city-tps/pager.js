@@ -15,6 +15,8 @@ export const SORTS = {
   office: { label: 'Office', names: ['Unit 12, Harbor Plaza', 'The ninth floor', 'Payroll and Records', 'Suite 404'], ask: d => ({ kind: 'office', size: d.pick(['small', 'medium']), ...d.pick(RAIDED) }), extra: 10, gang: ['trooper', 'trooper', 'grenadier'], boss: 'captain' },
   shop: { label: 'Back room', names: ['Big Lou\'s Carpets', 'Discount Tapes', 'Planet Pets', 'The Shoe Barn'], ask: d => ({ kind: 'shop', size: 'large', ...d.pick([{}, { light: 'neon' }, { look: 'derelict', light: 'toxic' }]) }), extra: 0, gang: ['mutant', 'trooper', 'spitter', 'mutant'], boss: 'hulk' },
   lab: { label: 'Laboratory', names: ['Harbor Bio, wing C', 'The cold room', 'Sample storage', 'Doctor Vane\'s lab'], ask: d => ({ kind: 'lab', size: d.pick(['small', 'medium']), ...d.pick(RAIDED) }), extra: 20, gang: ['mutant', 'spitter', 'trooper', 'mutant'], boss: 'hulk' },
+  // One tall hall with machines for cover. The catwalks are for looks: here everybody stays on the floor.
+  factory: { label: 'Factory', names: ['The night press', 'Bottling hall 3', 'Mill Road works', 'The pump foundry'], ask: d => ({ kind: 'factory', size: d.pick(['small', 'medium']), ...d.pick(RAIDED) }), extra: 20, gang: ['trooper', 'grenadier', 'trooper', 'mutant'], boss: 'hulk' },
   // One long street or back alley with a gang at the other end. The goal is `outside`, in the open.
   block: { label: 'Roadblock', names: ['Quay Street', 'Sixth and Mill', 'Depot Alley', 'Market Cut'], ask: d => ({ setting: d.pick(['street', 'alley']), size: 'small' }), town: true, outside: true, extra: 15, gang: ['trooper', 'trooper', 'grenadier'], boss: 'captain' },
   // Not one place but a whole district, with streets, shops and homes of its own.

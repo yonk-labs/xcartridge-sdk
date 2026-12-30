@@ -18,6 +18,7 @@ The town and interior builders in packages/place-maps and packages/place-view, a
 exterior-map-gen and interior-map-gen, under the MIT license in packages/place-maps/BUILDERS.LICENSE.txt.
 
 The people in packages/people come from the people builder of the same owner, with parts of MakeHuman and mesh2motion (CC0), three.js and
-meshoptimizer (MIT). They have two licences. Their shapes and pictures are CC0. The skeletons and moves of the ready-made people that come
-with a .moves.glb file, and the skeletons of the characters in sdk/examples-city-*/art/people, are Meshy's: use them only with their own
-character, and do not offer them on their own. See packages/people/art/SOURCES.txt.
+meshoptimizer (MIT). They have two licences. Their shapes and pictures are CC0, except those of the 16 people of the group Civilians, the goose,
+frog, bigfoot and fridge: use, change and share these freely, but do not train AI models with them. The skeletons and moves of the ready-made
+people that have a licence line in library/plugin.json, and the skeletons of the characters in sdk/examples-city-*/art/people, are Meshy's: use
+them only with their own character, and do not offer them on their own. See packages/people/art/SOURCES.txt.

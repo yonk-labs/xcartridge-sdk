@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.29 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.30 by `npm run docs:api`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
 [contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
@@ -698,6 +698,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | Export | What it does |
 | --- | --- |
 | `ERAS` | Every era a town can have. |
+| `FACTORY_ERAS` | The eras that have factories: as a `setting` of a town, and as a kind of place. |
 | `PERSON` | Player sizes for the `fps` module at this scale: about 1.8 m tall, walking at a quick 4 m a second. |
 | `PLACE_ARTS` | The ways to draw a place: `art` in a PlaceAsk or a style. |
 | `PLACE_KINDS` | Every kind of place that can be behind a door or underground. |
@@ -714,6 +715,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `enterPlace(region, doorId)` | Where you stand after going in through a door, or null when it is locked. |
 | `entryOf(region, door, level?)` | The way in to a floor: the door for the first one, the stairs for the others. |
 | `farSquare(map, from, steps?)` | One roomy square about `steps` steps away, for a boss, a prize or a last stand. |
+| `floorAt(map, x, y, z?, radius?)` | How high the floor is for somebody at x, y who stands at height z now: the ground, a step of the stairs to a catwalk, or the catwalk. |
 | `makeJobs<>(__0)` | A board of contracts, quests or calls. |
 | `makeRegion(options?)` | Builds a town, the doors in it, and the ways underground. |
 | `makeRound(map, stops, speed?)` | Plans a round for a shopper, a guard or a walker. |
@@ -757,10 +759,11 @@ Types: `Building`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `Pl
 | `checkStyle(style, __1?)` | Throws when something in a style has no meaning, and says where. |
 | `createEffects(__0)` | Shots, sparks, smoke, dust and blood in one draw call, from pictures it paints itself. |
 | `createPlaceView(host, __1)` | Makes the view inside `host`, an element with a size. |
+| `noirParts(__0)` | The noir of a style in the words of the drawing code. |
 | `roomParts(room, base)` | The same in the words of the drawing code. |
 | `roomStyle(style, place)` | What a style says about one place: `all`, then its kind, then the name on its door. |
 
-Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `Paint`, `PlacePlants`, `PlaceQuality`, `PlaceStyle`, `PlaceView`, `RoomStyle`, `SurfaceStyle`, `ViewOptions`
+Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `NoirInk`, `Paint`, `PlacePlants`, `PlaceQuality`, `PlaceSky`, `PlaceStyle`, `PlaceView`, `RoomStyle`, `SurfaceStyle`, `ViewOptions`
 
 ## people
 
@@ -776,7 +779,7 @@ Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `Paint`, `PlacePlants
 | `portrait(__0)` | Draws somebody on a canvas of your own, for a pack or a shop screen, with the renderer the game has already. |
 | `styleOf(era, art?)` | How people are drawn in a place of this era, with this `art` in its style. |
 
-Types: `CrowdWant`, `LiveMove`, `LivePerson`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
+Types: `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleNoir`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
 
 ## people-mainstreet
 

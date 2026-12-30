@@ -11,8 +11,8 @@ npx xcartridge people ./people-page
 python3 -m http.server 8080 --bind 127.0.0.1 --directory people-page
 ```
 
-The people page shows everybody: every era, role, outfit, monster, weapon and move, alone or as a crowd. Press **Copy code** for the
-command and the calls. It also makes [sprite sheets](#sprite-sheets-for-2d-games). The page holds all the art, about 130 MB, so keep it out of your game.
+The people page shows everybody: every era, role, outfit, monster, hat, weapon and move, alone or as a crowd. Press **Copy code** for the
+command and the calls. It also makes [sprite sheets](#sprite-sheets-for-2d-games). The page holds all the art, about 150 MB, so keep it out of your game.
 
 ## Copy the art
 
@@ -25,7 +25,7 @@ npx xcartridge people-art west ./my-game/art/townspeople high                   
 Run it again to add more: it keeps what the folder has, and never replaces a file you made yourself.
 
 An era is about 5 MB, for Low and Medium together. A phone on Low loads about 3 MB of it. `high` adds about 9 MB. After the era come outfits of
-another era, ready-made people, weapons, moves such as `punch`, or `high`.
+another era, ready-made people, weapons, hats and extras, moves such as `punch`, or `high`.
 
 The eras are those of [`places`](places.md). `comicjapan` and the like dress for the time they show, and the plain `comic`, `cel` and `toon` cities
 wear present-day clothes. There are also
@@ -62,8 +62,26 @@ person.move({ time: seconds, walked: squaresWalked, pace: 1 })
 - **A person for a save** is `person.who`: plain data. Hand it back to `make`. When an SDK update no longer has that outfit, somebody of
   the same era and role comes instead, if you asked with an era and a role.
 - **Somebody with a name** is `people.make({ look: 'west-deputy', seed: 7 })`. `people.looks({ era: 'west', role: 'police' })` lists outfits.
-- **Ready-made people** are finished characters, such as monsters: `people.make({ ready: 'hazmat-zombie' })`.
+- **Ready-made people** are finished characters, such as monsters: `people.make({ ready: 'hazmat-zombie' })`. Sixteen of them are everyday people of the 1950s to today, such as `seventies-flares` and `modern-puffer`.
 - **Roles** are `civilian`, `police`, `soldier` and `thug`, and more in some eras: `people.roles('castle')`.
+
+## Hats, extras and random fighters
+
+Twenty hats and twenty extras fit anybody: a sheriff, a zombie, a goose. Name them for `people-art` like everything else.
+
+```js no-run
+const pirate = people.make({ look: 'west-sheriff', wears: ['hat-pirate', 'addon-tesla'] })
+await pirate.dress(['hat-magician'])                     // something else on, and the rest off
+console.log(await people.wears())                        // every one in the art folder: its name, and where it goes
+
+const gang = await people.fighters({ count: 6, seed: 3 })   // a body, a hat, an extra and an odd weapon each
+const six = gang.map(who => people.make(who))
+```
+
+- **One thing goes in each place:** the head, the back, an arm, a hand, a shoulder, the chest, the waist, the feet or the air beside them.
+- **`fighters`** deals from what the art folder has, or from your own lists: `bodies`, `hats`, `extras`, `weapons`. An empty list gives nobody one.
+  No part comes back before its list is used up, and the same seed deals the same gang.
+- **They are in `person.who`,** so a save keeps what somebody wears.
 
 ## Moving
 
@@ -92,6 +110,9 @@ replay looks the same. `walked` is the way they went, not the speed: with it, fe
   how high and which way: `seat.high` and `TURN_YAW[seat.turn]`. Turn only the head of somebody who sits, with `glance`.
 - **A weapon** goes in the hand with `people.make({ ..., weapon: 'revolver' })`. The fingers close on it, and it brings the moves that fit it.
   `await person.arm('winchester')` changes it, and `arm(null)` empties the hand.
+- **Each weapon strikes in its own way.** `swing` plays the move that suits it best: a knife stabs, a war hammer comes down. `await people.attacks('war-hammer')`
+  lists what suits it. Name the others in `moves` and for `people-art`, and play them with `act`.
+- **Odd weapons,** 24 of them, are for games that joke: a baguette, a stop sign, an angry gnome.
 - **`aim: 1` with `up`** points the barrel straight ahead, `up` radians above level. The legs go on walking.
 - **`person.muzzle()`** is where the barrel ends, or the point of a knife. Start the flash and the bullet there.
 - **`hold(thing)`** hangs something of your own from the hand, such as a sack. **`wear(thing)`** puts it on the head.
@@ -191,6 +212,9 @@ p.draw(pen, x, y)                                                 // x and y are
 `people.restyle('toon')` and `await people.setQuality('high')` change everybody while the game runs. `styleOf(era, art)` gives the style that
 goes with a town. The styles are `regular`, `comic`, `toon` and `mainstreet`. A cel town uses `toon`.
 
+A place in [noir](places.md#make-it-look-like-your-game) prints the people in it by itself. In a scene of your own, `noir: 'steel'` in `loadPeople` or
+`people.restyle('comic', 'steel')` prints each of them, and `makeSheets` takes `noir` for sprites.
+
 | | `low` | `medium` | `high` |
 | --- | --- | --- | --- |
 | Triangles for one person | 2,000 | 5,000 | 10,000 |
@@ -202,8 +226,10 @@ A person is one draw call in every style, and two with a weapon. `people.dispose
 
 Two licences cover these people, and both let you ship them in a game.
 
-- **Shapes and pictures** are free for any use (CC0).
-- **Skeletons and moves of the ready-made people** that come with a `.moves.glb` file are Meshy's. You can use them with their own character,
+- **Shapes and pictures** are free for any use (CC0), with one exception: the 16 people of the group Civilians, the goose, the frog, bigfoot and
+  the fridge. Use, change, share and sell those as you like, but do not train AI models with them.
+- **Skeletons and moves of 37 ready-made people** are Meshy's, such as those of the skeletons, zombies, robots and the goose. Each has a `licence`
+  line in `library/plugin.json` that says so. You can use them with their own character,
   changed or not, in games and in packs of characters. Do not offer the skeletons or moves on their own, and do not put them on
   characters that were not made with Meshy. [Meshy explains it here](https://help.meshy.ai/en/articles/900000394-animation-library-motion-and-ai-identifiers-what-your-license-covers).
 

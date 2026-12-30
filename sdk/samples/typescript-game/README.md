@@ -26,7 +26,7 @@ The `@xcartridge/*` packages are not on npm yet, so you install them from tarbal
 
    ```sh
    SDK=/path/to/xcartridge-sdk
-   V=2.0.0-alpha.29
+   V=2.0.0-alpha.30
    npm install --no-save $SDK/dist/xcartridge-sdk/xcartridge-{contracts,runtime,storage,testkit,ui}-$V.tgz
    ```
 

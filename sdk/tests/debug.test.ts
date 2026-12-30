@@ -143,7 +143,7 @@ test('a crash in the rules is recorded, survives a reload and happens again in t
   const move = (type: string, args = 1) => { run.enqueue({ tick: run.tick + 1, seq: 0, type, args }); return run.step() }
   move('say'); move('say')
   expect(() => move('boom')).toThrow('pond burst')
-  expect(() => run.step()).toThrow('pond burst') // a frame loop would try again
+  expect(run.step()).toBe(false) // a frame loop would try again, and the move is gone
   window.dispatchEvent(new ErrorEvent('error', { error: Error('pond burst') }))
   log.dispose()
   for (let reload = 0; reload < 2; reload++) {
@@ -154,6 +154,23 @@ test('a crash in the rules is recorded, survives a reload and happens again in t
     expect(replayReport(turn, rules, file(later.report()), { which: 0 })).toMatchObject({ error: 'pond burst', tick: 2, matches: null })
     later.dispose()
   }
+})
+
+test('a game that goes on after a crash keeps the moves that led to it', () => {
+  visit('?debug')
+  const run = createRuntime(fixed, rules, 1), log = record()
+  log.attach(run)
+  const tick = (type?: string) => { if (type) run.enqueue({ tick: run.tick + 1, seq: 0, type, args: 1 }); return run.step() }
+  tick('say'); tick(); expect(() => tick('boom')).toThrow('pond burst')
+  tick(); tick('say'); tick()
+  const report = file(log.report())
+  expect(report.recordings.length).toBe(2)
+  expect(replayReport(fixed, rules, report, { which: 0 })).toMatchObject({ error: 'pond burst', tick: 2 })
+  // These rules change the state before they throw, which the replay cannot know. It must not claim a match.
+  expect(replayReport(fixed, rules, report)).toMatchObject({ error: null, tick: 5, matches: false })
+  window.dispatchEvent(new Event('pagehide')); log.dispose()
+  const later = record(); later.attach(createRuntime(fixed, rules, 1))
+  expect(replayReport(fixed, rules, file(later.report()), { which: 0 }).error).toBe('pond burst')
 })
 
 test('a very long session keeps the latest moves', () => {

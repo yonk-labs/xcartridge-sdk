@@ -65,7 +65,7 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
   const version = document.querySelector<HTMLMetaElement>('meta[name=build]')?.content || build || 'unknown'
   const metrics = diagnostics(), abort = new AbortController()
   const fresh = () => ({ lines: [] as string[], totals: {} as Record<string, number>, active: 0, away: 0, slow: {} as Record<string, number>, scene: null as Scene | null })
-  let log = fresh(), before: Recording | null = null, older: Recording | null = null, current: Recording | null = null
+  let log = fresh(), before: Recording | null = null, older: Recording | null = null, current: Recording | null = null, crash: Recording | null = null
   let runtime: Recorded | null = null, lastRow = '', full = false, lastText = '', repeats = 0, failedAt = -Infinity
   let last: number | undefined, hidden = false, quiet = 0, savedLog = 0, savedMoves = 0, raf = 0
 
@@ -103,7 +103,7 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
     savedMoves = log.active
     // Until something is played, the recording from before a crash is the one to keep.
     const now = joined()
-    try { localStorage.setItem(movesKey(id), JSON.stringify(played(now) ? now : before)) } catch { localStorage.removeItem(movesKey(id)) }
+    try { localStorage.setItem(movesKey(id), JSON.stringify(crash ?? (played(now) ? now : before))) } catch { localStorage.removeItem(movesKey(id)) }
   }
   function begin() {
     const start = runtime!.snapshot(0)
@@ -113,9 +113,12 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
   }
   function applied(tick: number, commands: readonly Command[]) {
     if (!current || full) return
-    const row = current.rows.at(-1), next = row ? row[0] + row[1] : 0
-    // Rules that threw run the same tick again, perhaps without the command. Keep the last try.
-    if (row && tick < next) { if (row[1] > 1) row[1]--; else { current.rows.pop(); lastRow = '' } }
+    const row = current.rows.at(-1)
+    // The same tick again: the rules threw, and the game goes on without the command. So does this recording. What led to the crash is kept beside it.
+    if (row && tick < row[0] + row[1]) {
+      if (crash?.to !== tick) crash = structuredClone(joined())
+      if (row[1] > 1) row[1]--; else { current.rows.pop(); lastRow = '' }
+    }
     if (commands.length) {
       const text = JSON.stringify(commands.map(c => [c.type, c.args ?? null, c.seq]))
       const tail = current.rows.at(-1)
@@ -213,7 +216,7 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
     let end: string | undefined
     if (now && !full) try { end = fingerprint(runtime!.snapshot(0).state) } catch { /* a broken state is what is being reported */ }
     return { format: 1, game: id, build: version, mode: mode!, at: new Date().toISOString(), note, device: device(), text: text(note),
-      recordings: [before, now && { ...now, end }].filter(r => !!r) }
+      recordings: [before, crash, now && { ...now, end }].filter(r => !!r) }
   }
   function dispose() {
     abort.abort()
@@ -248,7 +251,7 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
       const scene = log.scene?.name
       log = fresh()
       if (scene) open(scene)
-      before = older = current = null
+      before = older = current = crash = null
       full = false
       lastText = ''
       if (runtime && mode === 'debug') begin()

@@ -168,6 +168,8 @@ const teach = code => {
       edit(s.run, R, F, W)
       await window.lanternPlant(s)
     }
+    /** Asks the rules about the game on the screen. */
+    window.lanternAsk = code => new Function('r', 'R', 'F', 'W', code)(window.lantern.view().run, R, F, W)
     // Leaves a save behind, as an older session would have. The game may save between the look and the write. Then look again.
     window.lanternPlant = async state => {
       const slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
@@ -257,8 +259,7 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
         // A blow may land between the look and the tap, and the button is gone. Then look again.
         const skill = id => page.locator(`[data-skill=${id}]`).tap({ timeout: 2000 }).catch(() => {})
         if (hand.sel.who !== args.id) await page.locator(`[data-hero=${args.id}]`).tap()
-        // Without a chosen skill a tap on a foe is a strike. With one it is not.
-        else if (type === 'act' && hand.sel.skill !== args.skill && (args.skill !== 'strike' || hand.sel.skill)) await skill(args.skill)
+        else if (type === 'act' && args.skill !== 'strike' && hand.sel.skill !== args.skill) await skill(args.skill)
         else if (type === 'move' && hand.sel.skill) await skill(hand.sel.skill)
         else if (hand.sel.plan && hand.sel.aim === args.to) await page.locator('#commit').tap()
         else if (point) await press(point)
@@ -342,6 +343,17 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   await page.locator('#pause').tap(); await screen('paused'); await page.locator('#flee').tap(); await screen('play')
   await page.waitForFunction(() => window.lantern.view().run.falls > 0 && !window.lantern.view().run.fight && !window.lantern.moving()); await page.waitForTimeout(300); await check('12-patched-up')
   assert.ok((await view()).run.falls === old.falls + 1 && (await view()).run.heroes.every(h => h.hp > 0))
+  // Skills that need no target. With Guard chosen, a tap on a foe, a friend or a free square is a change of mind. With Cleave chosen, a foe it reaches means Cleave.
+  const beside = "F.up(r, 'foe').find(f => { const map = W.mapOf(r), k = F.unit(r, 'h1'); return Math.max(Math.abs(f.cell % map.width - k.cell % map.width), Math.abs(Math.floor(f.cell / map.width) - Math.floor(k.cell / map.width))) === 1 && F.targets(r, k, 'strike').includes(f.cell) })"
+  await jump({ until: `r.fight && !r.fight.result && F.unit(r, 'h1').ap === 2 && !F.unit(r, 'h1').hit && F.up(r, 'hero').length > 1 && ${beside}`, change: "const k = r.heroes[0]; k.xp = 28; k.talents.push('cleave'); F.unit(r, 'h1').talents = [...k.talents]" }); await idle()
+  const skillNow = () => page.evaluate(() => { const { who, skill, plan } = window.lantern.sel(); return [who, skill, plan, document.querySelector('#skills [aria-pressed=true]')?.dataset.skill ?? null, document.getElementById('commit').disabled] })
+  const tapCell = async cell => { const p = await page.evaluate(cell => { const map = window.lantern.map(), u = window.lantern.view().run.fight.units.find(u => u.cell === cell && u.hp > 0); return window.lantern.project(cell % map.width + 0.5, Math.floor(cell / map.width) + 0.5, u ? 0.75 : 0) }, cell); await press(p); await page.waitForTimeout(80) }
+  const cells = await page.evaluate(code => window.lanternAsk(code), `{ const k = F.unit(r, 'h1'), foe = ${beside}, friend = F.up(r, 'hero').find(u => u.id !== 'h1'), stops = F.reach(r, k).stops; return { foe: foe.cell, friend: friend.cell, friendId: friend.id, free: stops.filter(c => !F.unitAt(r, c)) } }`)
+  const guard = async () => { await page.locator('[data-hero=h1]').tap(); await page.locator('[data-skill=guard]').tap(); assert.deepEqual(await skillNow(), ['h1', 'guard', 'act', 'guard', false]) }
+  await guard(); await tapCell(cells.foe); assert.deepEqual(await skillNow(), ['h1', null, 'act', null, false], 'Guard, then a foe: a strike'); assert.match(await page.locator('#commit').textContent(), /^Attack/); await check('13-guard-then-foe')
+  await guard(); await tapCell(cells.friend); assert.deepEqual((await skillNow()).slice(0, 2), [cells.friendId, null], 'Guard, then a friend: the friend is chosen')
+  await guard(); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(80); assert.equal((await skillNow())[1], null, 'Guard, then the pointer moves on by keys')
+  await page.locator('[data-hero=h1]').tap(); await page.locator('[data-skill=cleave]').tap(); await tapCell(cells.foe); await idle(); await page.waitForFunction(() => window.lantern.view().run.fight?.units.find(u => u.id === 'h1').cd.cleave > 0, null, { timeout: 5000 })
   await jump({ until: `${at('smithy')} && R.offer(r)?.shop !== undefined || ${at('smithy')}`, change: 'r.coins = 90; r.arms = 0' })
   await play((s, hand) => hand.screen === 'goods' && hand.type === 'buy', 30000); await check('13-smith')
   const { coins } = (await view()).run

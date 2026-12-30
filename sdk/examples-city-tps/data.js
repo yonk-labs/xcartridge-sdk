@@ -134,4 +134,4 @@ export const NIGHT = {
   sky: ['#0a0520', '#5a1f74'], sun: { color: '#bda9ff', power: 2.1 }, shade: { sky: '#938cf0', ground: '#63365e', power: 2.45 },
 }
 /** How the place is drawn, by the name in Settings. The first one is this game's own. A style never changes a map, so a save fits all of them. */
-export const STYLES = { toon: ['Toon', { ...NIGHT, art: 'toon' }], natural: ['Natural', NIGHT], cel: ['Cartoon', { ...NIGHT, art: 'cel' }], comic: ['Comic', { ...NIGHT, art: 'comic' }] }
+export const STYLES = { toon: ['Toon', { ...NIGHT, art: 'toon' }], natural: ['Natural', NIGHT], cel: ['Cartoon', { ...NIGHT, art: 'cel' }], comic: ['Comic', { ...NIGHT, art: 'comic' }], noir: ['Noir', { sun: { color: '#d0ffe8', power: 1.5 }, shade: { sky: '#d8ffec', ground: '#90a098', power: 1.6 }, art: 'toon', noir: 'neon' }] }

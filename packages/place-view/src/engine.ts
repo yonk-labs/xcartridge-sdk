@@ -1315,7 +1315,7 @@ const industry = (() => {
   function backdrop(k,geo,town) {
     const {width:w,height:h,harbor,terrain}=town, land=harbor ? harbor.shore : h;
     const dry=terrain==='desert', ground=dry?'#cd9a61':'#6c914f';
-    const modern=(town.industrial || harbor).modern;
+    const modern=!!town.factory || (town.industrial || harbor).modern;
     k.box(dry?'dirt':'grass',ground,w/2,-.53,(land-240)/2,w+480,.5,land+240);
     if (harbor) k.box('water','#195178',w/2,-1,land+145,w+480,.46,290);
     else k.box(dry?'dirt':'grass',ground,w/2,-.53,h+120,w+480,.5,240);
@@ -1439,6 +1439,280 @@ const industry = (() => {
     k.warp=null;
   }
   return {map,draw,container,colors,factory,backdrop};
+})();
+
+// One hall in cutaway, with a full-height envelope in Walk mode.
+const factoryHall = (() => {
+  const steel='#324554', iron='#192937', gold='#ffb812', white='#fff8d8', teal='#158587', red='#de5426';
+  const sides = [-1,1];
+  function finishes(town) {
+    const era = baseEra(town.era);
+    if (era==='future') return ['#57dbea','#8962d4','#e4edf3'];
+    if (['medieval','castle','west','victorian','japan'].includes(era)) return ['#327169','#b8612e','#977149'];
+    return [teal,red,'#4776ac'];
+  }
+
+  // The open edges of the union are the same in plan and perspective.
+  function perimeter(f,edge) {
+    const surfaces = [...f.walkways,...f.stairs];
+    function open(x,y) {
+      return !surfaces.some(r=>x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h);
+    }
+    for (const r of f.walkways) {
+      for (let x=r.x;x<r.x+r.w;x++) {
+        if (open(x,r.y-1)) edge(x,r.y,1,0);
+        if (open(x,r.y+r.h)) edge(x,r.y+r.h,1,0);
+      }
+      for (let y=r.y;y<r.y+r.h;y++) {
+        if (open(r.x-1,y)) edge(r.x,y,0,1);
+        if (open(r.x+r.w,y)) edge(r.x+r.w,y,0,1);
+      }
+    }
+  }
+
+  function map(ctx,town,S) {
+    const {width:W,height:H,factory:f} = town, paints=finishes(town);
+    const rect = (color,...r)=>{ ctx.fillStyle=color; ctx.fillRect(...r); };
+    ctx.save();
+    ctx.scale(S,S);
+    rect(steel,0,0,W,H);
+    rect('#949b9d',1,1,W-2,H-2);
+    rect('#c8c7bd',f.left,f.front,f.right-f.left+1,f.back-f.front+1);
+    rect('#adb3ae',1,f.bay,W-2,f.opening);
+    for (const y of [f.bay,f.bay+f.opening]) rect(gold,1,y-.08,W-2,.16);
+    for (const row of [f.front,f.back]) rect(iron,f.left,row,f.right-f.left+1,1);
+    for (const x of [f.left,f.right]) {
+      rect(iron,x,f.front,1,f.bay-f.front);
+      rect(iron,x,f.bay+f.opening,1,f.back-f.bay-f.opening);
+      for (let i=0;i<6;i++) rect(white,x,f.bay+i,.95,.45);
+    }
+    for (const {kind,x,y,w,h,paint} of f.machines) {
+      if (kind==='tank') {
+        ctx.fillStyle=paints[paint]; ctx.strokeStyle=iron; ctx.lineWidth=.16;
+        ctx.beginPath(); ctx.arc(x+1,y+1,.9,0,7); ctx.fill(); ctx.stroke();
+      } else {
+        rect(iron,x,y,w,h);
+        for (let i=0;i<w;i++) rect(kind==='stock'?'#cb8647':'#849398',x+i+.1,y+.18,.8,h-.36);
+        if (kind==='press') rect(paints[paint],x+w/2-.94,y+.08,1.88,h-.16);
+      }
+    }
+    for (const p of f.posts) rect(iron,p.x,p.y,1,1);
+    for (const r of f.walkways) rect('rgba(30,66,84,.52)',r.x,r.y,r.w,r.h);
+    perimeter(f,(x,y,dx,dy)=>rect(gold,x-.06,y-.06,dx+.12,dy+.12));
+    ctx.font='bold 1.4px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    for (const {x,y,w,h,up} of f.stairs) {
+      rect(steel,x,y,w,h);
+      for (let j=0;j<h*2;j++) rect('#99a9b3',x,y+j*.5,w,.12);
+      rect(gold,x,y+h/2-1,w,2);
+      ctx.fillStyle=iron; ctx.fillText(up<0?'↑':'↓',x+w/2,y+h/2);
+    }
+    ctx.restore();
+  }
+
+  function underside(k,c,x,y,z,w,d,material='paint') {
+    k.quad(material,c,[x,y,z],[x+w,y,z],[x+w,y,z+d],[x,y,z+d]);
+  }
+
+  function galleries(k,f) {
+    const h=f.height;
+    for (const p of f.posts) {
+      const x=p.x+.5,z=p.y+.5;
+      if (p.y===f.bay) k.box('paint',steel,x,h-.44,f.bay+f.opening/2,.38,.16,f.opening);
+      k.box('concrete','#aaaaa6',x,0,z,1,.35,1);
+      k.box('paint',steel,x,.35,z,.54,h-.55,.54);
+      for (let j=0;j<3;j++) k.box('paint',gold,x,.36+j*.23,z,.56,.115,.56);
+    }
+    for (const r of f.walkways) {
+      const {x,y:z,w,h:d}=r;
+      k.box('metal','#93a0ab',x+w/2,h-.16,z+d/2,w,.16,d);
+      underside(k,steel,x,h-.16,z,w,d);
+      const along = d>w;
+      for (let i=0;i<Math.max(w,d);i++) {
+        const u=x+(along?w/2:i+.5),v=z+(along?i+.5:d/2);
+        k.box('paint',steel,u,h-.28,v,along?w:.12,.12,along ? .12 : d);
+        k.box('paint',steel,u,h,v,along?w:.025,.007,along ? .025 : d);
+      }
+    }
+    perimeter(f,(x,z,dx,dz)=>{
+      const u=x+dx/2,v=z+dz/2;
+      k.box('paint',iron,u,h-.28,v,dx||.09,.32,dz||.09);
+      k.box('paint',gold,x,h,z,.05,.51,.05);
+      for (const y of [.05,.25,.48]) k.box('paint',gold,u,h+y,v,dx||.044,y===.05 ? .065 : .035,dz||.044);
+    });
+    for (const s of f.stairs) {
+      const n=s.h*4, rise=h/n, foot=s.y+(s.up<0?s.h:0);
+      const z=i=>foot+s.up*i/4;
+      for (let i=0;i<n;i++) {
+        k.box('metal','#8795a0',s.x+s.w/2,i*rise,z(i+.5),s.w,rise,.25);
+        k.box('paint',gold,s.x+s.w/2,(i+1)*rise-.036,z(i+.08),s.w,.04,.05);
+      }
+      for (const x of [s.x,s.x+s.w]) {
+        for (let i=0;i<=n;i+=4) k.box('paint',gold,x,i*rise,z(i),.055,.51,.055);
+        for (const y of [.25,.5]) k.tube('paint',gold,[x,y,foot],[x,h+y,z(n)],.025,.025);
+        k.tri('paint',steel,[x,0,foot],[x,h,z(n)],[x,0,z(n)]);
+        k.tube('paint',iron,[x,0,foot],[x,h,z(n)],.085,.085);
+      }
+      k.box('paint',steel,s.x+s.w/2,0,z(n),s.w,h,.05);
+    }
+  }
+
+  function equipment(k,geo,m,paint,wall) {
+    const {x,y:z,w,h:d,kind}=m, u=x+w/2, v=z+d/2;
+    if (kind==='stock') {
+      for (let i=0;i<w;i++) for (let j=0;j<d;j++) {
+        const a=x+i+.5,b=z+j+.5, top=1+((i+j+m.paint)%3)*.37;
+        k.box('planks','#e4b06a',a,0,b,.96,top,.96);
+        for (const r of sides) k.box('paint',steel,a+r*.28,0,b,.065,top+.01,.97);
+      }
+    } else if (kind==='tank') {
+      k.shape('metal','#bccbd0',geo.barrel,u,1.62,v,1.92,3.24,1.92);
+      k.shape('metal','#ccd9dc',geo.dome,u,3.24,v,1.92,.72,1.92);
+      for (const y of [.3,2.7]) k.shape('paint',paint,geo.barrel,u,y,v,1.97,.44,1.97);
+      k.tube('paint',paint,[u,3.5,v],[u,5.8,v],.17,.17);
+      k.shape('paint',paint,geo.leaves,u,5.8,v,.39,.39,.39);
+      k.tube('paint',paint,[u,5.8,v],[wall,5.8,v],.17,.17);
+    } else {
+      // Roller conveyor, press head, hydraulic ram and operator controls.
+      for (const side of sides) {
+        k.box('paint',gold,u,.006,v+side*1.24,w+.56,.01,.07);
+        k.box('paint',gold,u+side*(w/2+.25),.006,v,.07,.01,2.48);
+      }
+      k.box('paint',steel,u,0,v,w,.55,d);
+      k.box('paint',iron,u,.55,v,w,.12,d);
+      for (let i=.16;i<w;i+=.32) k.shape('metal','#c4d0cf',geo.wheel,x+i,.68,v,.28,.28,d-.16);
+      for (const side of sides) {
+        const b=v+side*.91;
+        k.box('paint',paint,u,.52,b,w,.32,.18);
+        k.box('paint',paint,u,.8,b,1.6,1.45,.18);
+        k.box('paint',iron,u,1.12,b+side*.095,.74,.45,.05);
+        k.box('glow','#8af4ec',u-.12,1.24,b+side*.13,.32,.19,.04);
+        k.box('glow',red,u+.19,1.25,b+side*.13,.12,.12,.04);
+        k.box('planks','#edbc83',u+side*(w/2-.68),.82,v,.72,.53,.85);
+      }
+      k.box('paint',paint,u,2.25,v,1.9,.47,2);
+      k.shape('metal','#cbd8d8',geo.barrel,u,1.94,v,.52,.67,.52);
+      k.box('paint',gold,u,1.45,v,1.35,.18,1.4);
+      k.box('paint',iron,u,2.72,v,1.1,.17,1.1);
+      k.box('glow','#ff6320',u+.73,2.72,v,.14,.22,.14);
+    }
+  }
+
+  function sign(k,text,point) {
+    const canvas=document.createElement('canvas');
+    canvas.width=512; canvas.height=128;
+    const p=canvas.getContext('2d');
+    p.fillStyle=iron; p.fillRect(0,0,512,128);
+    p.fillStyle=gold; p.fillRect(0,0,18,128);
+    p.fillStyle=white; p.font='900 92px sans-serif'; p.textAlign='center';
+    p.fillText(text,260,97,454);
+    k.panel('hall:'+text,canvas,point);
+  }
+
+  function draw(k,geo,town) {
+    const {width:W,height:H,factory:f}=town, paints=finishes(town);
+    const {left:L,right:R,front:N,back:S,bay,opening}=f, mid=bay+opening/2;
+    k.box('asphalt','#999b9c',W/2,-1,H/2,W,.98,H);
+    k.box('concrete','#dacfbd',W/2,-.02,H/2,R-L+1,.02,S-N+1);
+    for (const z of [N+.5,S+.5]) k.box('redbrick','#e0bda6',W/2,0,z,R-L+1,2.6,1);
+    for (let x=L+1;x<R;x+=4) k.box('paint','#827e72',x,0,H/2,.021,.004,S-N);
+    for (let z=N+1;z<S;z+=4) k.box('paint','#827e72',W/2,0,z,R-L,.004,.021);
+    for (const z of [bay+.35,bay+opening-.35]) k.box('paint',gold,W/2,.006,z,W-2,.01,.11);
+    for (let x=2;x<W-2;x+=2) k.box('paint',white,x,.006,mid,1,.01,.09);
+    for (const side of sides) {
+      const x=side<0?L+.5:R+.5;
+      // Raised roller door with black and yellow jambs and a clear threshold.
+      for (const [a,b] of [[N+1,bay],[bay+opening,S]]) k.box('redbrick','#e0bda6',x,0,(a+b)/2,1,2.6,b-a);
+      for (const z of [bay-.22,bay+opening+.22]) {
+        k.box('paint',iron,x,0,z,1.18,4.85,.44);
+        for (let j=0;j<6;j++) k.box('paint',gold,x,.1+j*.33,z,1.2,.16,.46);
+      }
+      k.box('paint',iron,x,3.68,mid,1.2,1.18,opening);
+      for (let j=0;j<6;j++) k.box('metal','#94a3aa',x,3.7+j*.17,mid,1.23,.15,opening);
+      k.box('paint',gold,x,3.58,mid,1.32,.13,opening);
+      for (const dir of sides) {
+        sign(k,side<0?'BAY 01':'BAY 02',(u,v)=>[x+dir*.63,3.88+v*.72,mid-dir*(u-.5)*2.88]);
+        for (let j=0;j<10;j++) k.box('paint',white,x+dir*1.2,.01,mid-2.7+j*.6,1,.01,.29);
+      }
+      const edge=side<0 ? .5 : W-.5;
+      k.box('concrete','#8b9190',edge,-.02,H/2,1,.41,H);
+      for (let z=1;z<H;z+=2) k.box('paint',steel,edge,.38,z,.1,.8,.1);
+      for (const y of [.66,1.12]) k.box('paint',steel,edge,y,H/2,.08,.07,H);
+      k.box('concrete','#8b9190',W/2,-.02,side<0 ? .5 : H-.5,W-2,1,1);
+    }
+    for (const m of f.machines) equipment(k,geo,m,paints[m.paint],m.x<W/2?L+.5:R+.5);
+    galleries(k,f);
+  }
+
+  // Upper walls and roof disappear in the overhead cutaway.
+  function interior(k,town,roof) {
+    const {width:W,height:H,factory:f}=town;
+    const {left:L,right:R,front:N,back:S,ceiling:C}=f;
+    for (const z of [N+.5,S+.5]) {
+      k.box('corrugated','#82949a',W/2,2.6,z,R-L+1,C-2.6,1);
+      k.box('paint',teal,W/2,2.6,z,R-L+1,.5,1.05);
+      for (let x=L+1;x<R-3;x+=4) {
+        k.box('paint',iron,x+2,5.28,z,3.9,2.34,1.06);
+        for (let i=0;i<4;i++) for (const y of [5.36,6.47])
+          k.box('glow','#bfe2ee',x+.6+i*.94,y,z,.86,1.03,1.08);
+      }
+    }
+    for (const x of [L+.5,R+.5]) {
+      for (const [a,b] of [[N+1,f.bay],[f.bay+f.opening,S]]) {
+        k.box('corrugated','#82949a',x,2.6,(a+b)/2,1,C-2.6,b-a);
+        k.box('paint',teal,x,2.6,(a+b)/2,1.05,.5,b-a);
+      }
+      k.box('corrugated','#82949a',x,4.86,f.bay+f.opening/2,1,C-4.86,f.opening);
+      for (let z=N+2;z<S;z+=4) {
+        if (z>f.bay-1 && z<f.bay+f.opening+1) continue;
+        k.box('paint',steel,x,2.6,z,1.24,C-2.6,.24);
+        k.box('glow','#bfe2ee',x,5.4,z+1,1.05,2,1.62);
+      }
+    }
+    if (!roof) return;
+    // Travelling bridge crane over the production lines, clear of both decks.
+    const craneX = Math.floor(W*.44), hookZ = f.bay-1.5;
+    for (const z of [N+1,S]) k.box('paint',steel,W/2,5.6,z,R-L,.3,.55);
+    for (const dx of [-.62,.62]) {
+      k.box('paint',gold,craneX+dx,5.9,H/2,.36,.63,S-N);
+      for (const y of [5.9,6.49]) k.box('paint','#cd6617',craneX+dx,y,H/2,.48,.07,S-N);
+    }
+    k.box('paint',steel,craneX,5.66,hookZ,2.1,.85,1.6);
+    for (const d of sides) {
+      k.box('paint',iron,craneX,4.1,hookZ+d*.24,.05,1.56,.05);
+      sign(k,'10 TON',(u,v)=>[craneX+d*1.06,5.96+v*.34,hookZ-d*(u-.5)*1.36]);
+    }
+    k.box('paint',gold,craneX,3.84,hookZ,.48,.36,.76);
+    k.tube('paint',iron,[craneX,3.84,hookZ],[craneX,3.54,hookZ],.06,.06);
+    for (let i=0;i<5;i++) {
+      const point=j=>[craneX,3.43+.15*Math.cos(j*.97),hookZ+.15+.15*Math.sin(j*.97-Math.PI/2)];
+      k.tube('paint',iron,point(i),point(i+1),.05,.05);
+    }
+    underside(k,'#9ba6aa',L,C,N,R-L+1,S-N+1,'corrugated');
+    // Repeating steel trusses, roof lights and suspended fixtures.
+    const spans=Math.ceil((S-N)/3), step=(S-N)/spans;
+    for (let x=L+1;x<R;x+=6) {
+      k.box('paint',steel,x,C-1.3,H/2,.24,.24,S-N);
+      for (let j=0;j<spans;j++) {
+        const z=N+.5+j*step;
+        k.tube('paint',steel,[x,C-.12-(j%2),z],[x,C-1.12+(j%2),z+step],.085,.085);
+      }
+      for (let z=N+4;z<S-2;z+=7) {
+        k.box('paint',steel,x,C-2,z,.06,.7,.06);
+        k.box('paint',iron,x,C-2.13,z,.56,.15,2.5);
+        underside(k,'#fff6c9',x-.22,C-2.14,z-1.16,.44,2.32,'glow');
+      }
+    }
+    for (let z=N+2;z<S;z+=6) {
+      k.box('paint',steel,W/2,C-.22,z,R-L,.22,.16);
+      for (let x=L+2;x<R-4;x+=6) underside(k,'#c4e4f2',x,C-.04,z+.5,3.9,1.35,'glow');
+    }
+    for (const s of f.stairs) {
+      const u=s.x+1,z=s.y+(s.up<0?-.4:s.h+.4);
+      for (const d of sides) k.box('paint',iron,u+d,6.15,z,.05,C-6.15,.05);
+      sign(k,'CATWALK',(a,b)=>[u-s.up*(a-.5)*2.5,5.54+b*.62,z]);
+    }
+  }
+  return {draw,interior,map};
 })();
 
 // The dock plan and 3D view share the same hull outlines, cargo and berths.
@@ -2975,6 +3249,54 @@ const { alley } = window;
 })();
 
 const { wonky } = window;
+// A print palette shared by the Canvas map and the WebGL ink pass.
+// RGB values are display bytes. Effects move ink boundaries before quantizing.
+const noir = (() => {
+  const black = [0,0,0], white = [255,255,255], red = [220,20,60];
+  const accents = { steel:[106,118,133], neon:[0,216,235], pulp:[232,172,31] };
+  function options(name, hex, dots, grain) {
+    const accent = name === 'custom' ? [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)) : accents[name];
+    return { red, accent, steel:name === 'steel', dots, grain };
+  }
+
+  // Give the tile types a predictable value before printing. In particular,
+  // doors and cover stay distinct from walls, even in the lightest eras.
+  const tiles = ['#aaaaaa','#585858','#ededed','#fff','#101010','#dc143c','#303030',
+    '#215579','#dbdbdb','#ddd','#aea157','#272727','#dc143c','#181818','#898989','#343434'];
+
+  // A small repeating screen of diagonal dots with deterministic paper grain.
+  function screen(style) {
+    const offsets = new Int16Array(64*64);
+    for (let i=0; i<offsets.length; i++) {
+      const x=i%64, y=i>>6;
+      const dot = Math.cos(Math.PI*(x+y)/4) + Math.cos(Math.PI*(x-y)/4);
+      const n = Math.sin(i*91.17)*43758.5453;
+      offsets[i] = (style.dots ? dot*24 : 0) + (style.grain ? (n-Math.floor(n)-.5)*94 : 0);
+    }
+    return offsets;
+  }
+  const luma = (r,g,b) => .299*r + .587*g + .114*b;
+  function print(image,style) {
+    const {data,width,height} = image, offsets = screen(style);
+    const {accent,steel} = style;
+    for (let y=0, i=0; y<height; y++) for (let x=0; x<width; x++, i+=4) {
+      const r=data[i], g=data[i+1], b=data[i+2];
+      const tone = luma(r,g,b);
+      const delta = offsets[(y&63)*64+(x&63)];
+      let ink;
+      if (r>105 && r-g>64 && r-b>42 && g<r*.64) ink=red;
+      else if (accent && !steel && ((b-r>38 && b>100) || (r-b>90 && g>130))) ink=accent;
+      else if (steel) {
+        const level = tone+delta*.73;
+        ink = level<78 ? black : level<161 ? accent : white;
+      } else ink = tone+delta<128 ? black : white;
+      data[i]=ink[0]; data[i+1]=ink[1]; data[i+2]=ink[2];
+    }
+    return image;
+  }
+  return { options, print, tiles, luma };
+})();
+
 // The drawn looks: draws the finished 3D frame again with ink outlines, flat tone steps and, per look,
 // halftone shadows (comic), painted clouds (toon, cel) or film grain (cel).
 const LOOKS = {
@@ -2989,11 +3311,15 @@ function inkPass(THREE, renderer) {
   const material = new THREE.ShaderMaterial({
     uniforms: { frame: { value: target.texture }, depth: { value: target.depthTexture }, px: { value: new THREE.Vector2() }, screen: { value: 5 },
       line: { value: 1 }, jumps: { value: 0 }, steps: { value: 5 }, flatten: { value: 0 }, sat: { value: 1 }, dots: { value: 0 }, grain: { value: 0 },
+      storm: { value: false }, noirMode: { value: 0 }, crimson: { value: new THREE.Vector3() }, accent: { value: new THREE.Vector3() },
+      lightBalance: { value: new THREE.Vector3(1,1,1) },
       clouds: { value: 0 }, paper: { value: new THREE.Vector3() }, unproject: { value: new THREE.Matrix4() } },
     vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
       uniform sampler2D frame, depth; uniform vec2 px; uniform float screen; varying vec2 at;
       uniform float line, jumps, steps, flatten, sat, dots, grain, clouds; uniform vec3 paper; uniform mat4 unproject;
+      uniform bool storm; uniform int noirMode;
+      uniform vec3 crimson, accent, lightBalance;
       // flat painted clouds, fixed to the compass so they stay put as you turn: a few overlapping discs per cell
       float cloud(vec3 dir) {
         vec2 p = vec2(atan(dir.x, dir.z) * 5.0, dir.y * 14.0);
@@ -3005,6 +3331,37 @@ function inkPass(THREE, renderer) {
         return (1.0 - smoothstep(0.0, 0.012, d)) * step(-0.12, f.y); // flat bottoms
       }
       float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+      // Separate strongly red details from warm walls and sunlight. Dots and
+      // grain vary the threshold, so the finished frame uses only the inks.
+      vec3 printNoir(vec3 rgb, float edge, float depthValue) {
+        vec3 c = pow(clamp(rgb * lightBalance, 0.0, 1.0), vec3(1.0 / 2.2));
+        float tone = luma(c);
+        // Keep the sky as negative space so the fourth ink picks out subjects.
+        if (depthValue >= 1.0 && !storm) return vec3(step(0.40, tone));
+        float delta = 0.0;
+        if (dots > 0.5) {
+          vec2 p = gl_FragCoord.xy * (5.236 / screen);
+          delta += (cos(p.x+p.y) + cos(p.x-p.y)) * 0.075;
+        }
+        if (grain > 0.0)
+          delta += (fract(sin(dot(gl_FragCoord.xy, vec2(12.99,78.23))) * 43758.5) - 0.5) * 0.24;
+        // Keep the bolt white against the darker cloud bank and its glow.
+        if (depthValue >= 1.0) {
+          float sky = luma(rgb);
+          if (sky > 0.86) return vec3(1.0);
+          if (noirMode == 2) return sky + delta*0.25 > 0.105 ? accent : vec3(0.0);
+          return vec3(step(0.21, min(sky,0.19) + delta*0.65));
+        }
+        if (edge > 0.55) return vec3(0.0);
+        if (c.r > 0.36 && c.g < c.r * 0.59 && c.b < c.r * 0.68) return crimson;
+        if (noirMode == 3 && ((c.b-c.r > 0.19 && c.g > 0.3) ||
+            (c.r-c.b > 0.38 && c.g > 0.52))) return accent;
+        if (noirMode == 2) {
+          float v = tone + delta * 0.64;
+          return v < 0.31 ? vec3(0.0) : v < 0.61 ? accent : vec3(1.0);
+        }
+        return vec3(step(0.455, tone + delta));
+      }
       void main() {
         vec3 c = texture2D(frame, at).rgb;
         vec2 x = vec2(px.x, 0.0), y = vec2(0.0, px.y);
@@ -3016,6 +3373,11 @@ function inkPass(THREE, renderer) {
         // a lighter line where the colour jumps: frames, bricks, lettering
         float jump = abs(luma(texture2D(frame, at - x).rgb) - luma(texture2D(frame, at + x).rgb))
           + abs(luma(texture2D(frame, at - y).rgb) - luma(texture2D(frame, at + y).rgb));
+        if (noirMode != 0) {
+          float edge = max(ink, smoothstep(0.36, 0.88, jump) * 0.68);
+          gl_FragColor = vec4(printNoir(c, edge, d), 1.0);
+          return;
+        }
         ink = max(ink, smoothstep(0.35, 0.7, jump) * jumps);
         c = pow(clamp(c * 1.05 / max(1.0, luma(c)), 0.0, 1.0), vec3(1.0 / 2.45)); // a printed page has no deep shadows
         float tone = luma(c), step_ = floor(tone * steps + 0.5) / steps;
@@ -3026,7 +3388,7 @@ function inkPass(THREE, renderer) {
           float shade = clamp((0.46 - tone) * 2.2, 0.0, 0.65);
           c *= 1.0 - 0.34 * (1.0 - smoothstep(shade * 0.55, shade * 0.55 + 0.12, length(fract(cell) - 0.5)));
         }
-        if (d >= 1.0 && clouds > 0.5) {
+        if (!storm && d >= 1.0 && clouds > 0.5) {
           vec4 far = unproject * vec4(at * 2.0 - 1.0, 1.0, 1.0), near_ = unproject * vec4(at * 2.0 - 1.0, -1.0, 1.0);
           c = mix(c, vec3(1.0), cloud(normalize(far.xyz / far.w - near_.xyz / near_.w)) * clamp(luma(c) * 1.3, 0.0, 0.95)); // dim at night
         }
@@ -3038,9 +3400,21 @@ function inkPass(THREE, renderer) {
   });
   const quad = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   quad.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
-  return Object.assign((scene, camera, samples, look = 'comic') => {
+  return Object.assign((scene, camera, samples, look = 'comic', style, light) => {
     const u = material.uniforms;
     for (const [k, v] of Object.entries(LOOKS[look])) k === 'paper' ? u.paper.value.set(...v) : u[k].value = v;
+    u.storm.value = light === 'storm';
+    u.noirMode.value = !style ? 0 : style.steel ? 2 : style.accent ? 3 : 1;
+    if (style) {
+      u.line.value = 1;
+      u.dots.value = Number(style.dots);
+      u.grain.value = Number(style.grain);
+      u.crimson.value.fromArray(style.red).multiplyScalar(1/255);
+      if (style.accent) u.accent.value.fromArray(style.accent).multiplyScalar(1/255);
+      // Correct the cast before choosing spot colours, especially at sunset.
+      const balance = { night:[7,4.6,2.65], storm:[2.65,2.15,1.5], sunset:[.85,1.18,1.55] };
+      u.lightBalance.value.set(...(balance[light] || [1,1,1]));
+    }
     u.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     if (target.samples !== samples) { target.samples = samples; target.dispose(); } // rebuilt at the next render
     renderer.getDrawingBufferSize(size);
@@ -3053,6 +3427,99 @@ function inkPass(THREE, renderer) {
     renderer.setRenderTarget(null);
     renderer.render(quad, eye);
   }, { free: () => target.dispose() });
+}
+
+// The storm uses the same screen-space sky as the other lighting presets.
+// Build the cloud bank once. Only a lightning strike needs animated frames.
+function thunderstorm(world) {
+  const { THREE, scene, sun, hemi } = world;
+  const width = 1024, height = 512;
+  const canvas = () => Object.assign(document.createElement('canvas'), {width,height});
+  const texture = c => Object.assign(new THREE.CanvasTexture(c), {colorSpace:THREE.SRGBColorSpace});
+  const clouds = canvas(), ctx = clouds.getContext('2d');
+  const gradient = ctx.createLinearGradient(0,0,0,height);
+  gradient.addColorStop(0,'#101625');
+  gradient.addColorStop(.48,'#586c88');
+  gradient.addColorStop(1,'#182032');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0,0,width,height);
+  // Layer smooth noise at different scales, stretched horizontally by wind.
+  const noise = canvas(), n = noise.getContext('2d');
+  let seed = 27;
+  for (let scale=64; scale>=2; scale/=2) {
+    const w = width/(2*scale), h = height/scale;
+    const pixels = n.createImageData(w,h);
+    for (let i=0; i<pixels.data.length; i+=4) {
+      seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
+      const v = seed>>>24;
+      pixels.data.set([v,v,v,255],i);
+    }
+    n.putImageData(pixels,0,0);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = .46*Math.sqrt(scale/64);
+    ctx.drawImage(noise,0,0,w,h,0,0,width,height);
+  }
+  const dark = texture(clouds), lit = texture(canvas());
+  function strike() {
+    const g = lit.image.getContext('2d');
+    g.drawImage(clouds,0,0);
+    const x = (Math.random()<.5 ? .08 : .68)*width + Math.random()*.24*width;
+    const glow = g.createRadialGradient(x,72,5,x,72,310);
+    glow.addColorStop(0,'#c1dfffcc');
+    glow.addColorStop(1,'#7694ff00');
+    g.fillStyle = glow;
+    g.fillRect(0,0,width,height);
+    function fork(u,v,length,drift,weight) {
+      const path = new Path2D();
+      path.moveTo(u,v);
+      for (let i=0; i<length; i++) {
+        u += drift + Math.random()*16-8;
+        v += 3+Math.random()*6;
+        path.lineTo(u,v);
+        if (weight>1 && i%8===3) fork(u,v,8+Math.floor(Math.random()*7),Math.random()<.5?-4:4,.65);
+      }
+      g.lineWidth = weight; g.strokeStyle = '#f8fcff';
+      g.shadowColor = '#a6dfff'; g.shadowBlur = 8;
+      g.stroke(path);
+      g.shadowBlur = 0;
+    }
+    fork(x,-5,44,Math.random()*3-1.5,1.8);
+    lit.needsUpdate = true;
+  }
+
+  let timer, frame, calm, active = false;
+  function illuminate(amount) {
+    scene.background = amount>.22 ? lit : calm[0];
+    scene.backgroundIntensity = 1+amount*.55;
+    sun.intensity = calm[1] + amount*3.4;
+    hemi.intensity = calm[2] + amount*1.25;
+    scene.environmentIntensity = calm[3] + amount*.65;
+    world.draw();
+  }
+  function flash() {
+    strike();
+    let start;
+    function fade(now) {
+      start ??= now;
+      const t = Math.min(1,(now-start)/620);
+      illuminate((1-t)**3);
+      if (t<1) frame = requestAnimationFrame(fade);
+      else timer = setTimeout(flash,5000+Math.random()*8000);
+    }
+    frame = requestAnimationFrame(fade);
+  }
+  function setActive(on) {
+    if (active === on) return;
+    active = on;
+    if (on) calm = [scene.background, sun.intensity, hemi.intensity, scene.environmentIntensity];
+    if (on) timer = setTimeout(flash,1800);
+    else {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      illuminate(0);
+    }
+  }
+  return { dark, setActive };
 }
 
 // Vehicle models: height in tiles, paint roughness, height off the ground.
@@ -3128,7 +3595,9 @@ async function setup(el) {
     m.count = Math.round(m.userData.full * Math.max(m.userData.floor, Math.min(1, 12 / far)));
   });
   let ink;
-  const paint = () => world.comic ? (ink ||= inkPass(THREE, renderer))(scene, camera, world.fine ? 4 : 0, world.look) : renderer.render(scene, camera);
+  const paint = () => world.comic || world.noir
+    ? (ink ||= inkPass(THREE, renderer))(scene, camera, world.fine ? 4 : 0, world.look, world.noir, world.light)
+    : renderer.render(scene, camera);
   paint.free = () => ink?.free();
   const draw = () => {  };
   renderer.shadowMap.enabled = true;
@@ -3690,6 +4159,7 @@ function ruin(k, town, b, i) {
 const LIGHTS = {
   day:    ['#4f8ad0', '#d4e4f0', '#ffe9c4', 3.2, 55, '#cfe4ff', '#5a4c38', 1, 0.6],
   sunset: ['#3c5688', '#f4b07a', '#ff9648', 3.8, 26, '#b4c0ff', '#4a3428', 0.8, 0.5],
+  storm:  ['#0e1628', '#515f7c', '#b6caff', 1.05, 64, '#829abd', '#38364a', 1.3, 0.42],
   night:  ['#050a1a', '#1e2c4c', '#90b0ff', 0.9, 48, '#4a5c90', '#16120e', 1.1, 0.35],
 };
 const skies = new Map();
@@ -3749,9 +4219,10 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   world = await (loading ||= setup(el));
   const traffic = VEHICLES[town.era] || VEHICLES[baseEra(town.era)];
   const fort = town.military, terrain = militaryTerrain.styles[town.terrain];
-  const port = town.harbor, works = town.industrial;
-  const fleet = port || works ? [] : fort ? military.models(fort)
+  const port = town.harbor, works = town.industrial, hall = town.factory;
+  const fleet = port || works || hall ? [] : fort ? military.models(fort)
     : [...traffic, ...town.buildings.flatMap(b => b.parking ? SERVICE[b.civic] : []), ...(town.condition === 'wartorn' && MOTORED.test(baseEra(town.era)) ? MILITARY : [])];
+  world.storm?.setActive(false);
   world.look = printOf(town); world.comic = !!world.look;
   if (world.comic) await world.drawnTiles(town);
   await world.quality(level);
@@ -3768,8 +4239,9 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
     world.plants ||= plantShapes(THREE, { map, normalMap, roughnessMap });
   }
   const era = baseEra(town.era), t = TEMPLATES[town.era] || TEMPLATES[era];
-  const k = builder(THREE, materials, light === 'night' ? (town.condition === 'wartorn' ? 0.08 : 0.55) : 0, low, grass === 'lush' ? world.plants : null, grass, swapsOf(town));
-  const main = town.era === 'mainstreet' && !fort && !port && !works;
+  const dark = light === 'night' || light === 'storm';
+  const k = builder(THREE, materials, dark ? (town.condition === 'wartorn' ? 0.08 : 0.55) : 0, low, grass === 'lush' ? world.plants : null, grass, swapsOf(town));
+  const main = town.era === 'mainstreet' && !fort && !port && !works && !hall;
   const grassEra = town.terrain === 'desert' ? 'west' : town.terrain === 'jungle' ? 'modern'
     : (fort || port || works) && era === 'west' ? 'medieval' : era;
   const groundTint = terrain ? terrain.tint : grassEra === 'west' ? ['#c89c68', '#f4d8a0']
@@ -3792,12 +4264,13 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
 
   const outdoors = main ? town.buildings.filter(outdoorLots.isOutdoor) : [];
   const parked = [], parkBodies = [];
+  if (hall) factoryHall.draw(k,geo,town);
   if (port) dockyard.draw(k,geo,town);
   if (port || works) industry.draw(k,geo,town,roofsOn);
   if (fort) military.draw(k, geo, town, parked, parkBodies);
   for (const p of town.parks || []) sports.draw(k, p, town.era, parkBodies);
-  k.box('dirt', '#7a6248', town.width / 2, -2, town.height / 2, town.width, 1, town.height);
-  town.tiles.forEach((row, y) => row.forEach((tile, x) => {
+  if (!hall) k.box('dirt', '#7a6248', town.width / 2, -2, town.height / 2, town.width, 1, town.height);
+  if (!hall) town.tiles.forEach((row, y) => row.forEach((tile, x) => {
     if (port && y >= port.shore) return; // dockyard.draw builds the basin and piers as a unit
     const X = x + 0.5, Z = y + 0.5;
     const top = (mat, tint, h = 0) => k.quad(mat, tint, [x, h, y], [x, h, y + 1], [x + 1, h, y + 1], [x + 1, h, y]);
@@ -3986,9 +4459,10 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   });
   world.group = k.build();
   world.backdrop = [];
-  if (works || port) {
+  if (works || port || hall) {
     const background = builder(THREE,materials,0,true);
     industry.backdrop(background,geo,town);
+    if (hall) factoryHall.interior(background,town,roofsOn);
     world.backdrop = [...background.build().children];
     for (const mesh of world.backdrop) {
       mesh.castShadow = false;
@@ -4036,8 +4510,10 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   if (terrain && light === 'day') horizon = terrain.horizon;
   if (main && light === 'day') { top = '#207da1'; horizon = '#78ced9'; }
   if (main && light === 'night') { horizon = '#174953'; skyLight = '#64b6bb'; }
-  if (war && light !== 'night') { top = '#6e6a68'; horizon = light === 'sunset' ? '#b08468' : '#a8a29a'; strength *= 0.65; }
-  scene.background = sky(THREE, top, horizon);
+  if (war && !dark) { top = '#6e6a68'; horizon = light === 'sunset' ? '#b08468' : '#a8a29a'; strength *= 0.65; }
+  world.light = light;
+  scene.backgroundIntensity = 1;
+  scene.background = light === 'storm' ? (world.storm ||= thunderstorm(world)).dark : sky(THREE, top, horizon);
   scene.fog.color.set(horizon);
   scene.environment = environment(THREE, world.renderer, top, horizon);
   scene.environmentIntensity = reflect;
@@ -4191,6 +4667,15 @@ const LAMPS = {
   alarm:       { label: 'Red alert', light: '#ff3420', power: 1.4, fitting: 'cage', ambient: 0.16 },
 };
 
+// Factories: brick and iron, then concrete, then sheet steel. steel: frames and catwalks, rail: handrails and warnings, gear: paint on the machines.
+const WORKS = {
+  victorian: { wall: ['redbrick', '#94847c'], floor: ['setts', '#a8a29a'], ceil: ['planks', '#907860'], loft: ['planks', '#a08868'], steel: ['paint', '#34463e'], rail: ['paint', '#c09a48'], gear: ['#3c5a4c', '#6c3a2c', '#3a4450'], metal: ['paint', '#6c6a64'] },
+  fifties: { wall: ['redbrick', '#c4b8ac'], dado: ['paint', '#7c9c86'], floor: ['concrete', '#aca898'], ceil: ['corrugated', '#a8aca4'], steel: ['paint', '#667870'], rail: ['paint', '#e0b030'], gear: ['#5c8c78', '#7c9088', '#a8583c'] },
+  seventies: { wall: ['concrete', '#ccbc9c'], dado: ['paint', '#a8602c'], floor: ['concrete', '#a89c88'], ceil: ['corrugated', '#b0a48c'], steel: ['paint', '#6c6250'], rail: ['paint', '#e8a828'], gear: ['#c8842c', '#6c7c4c', '#8c8468'] },
+  nineties: { wall: ['corrugated', '#c4c8c0'], dado: ['concrete', '#a8a8a0'], floor: ['concrete', '#989c98'], ceil: ['corrugated', '#a0a4a4'], steel: ['paint', '#546474'], rail: ['paint', '#f0b820'], gear: ['#3c7c80', '#c8c4b4', '#7c5a8c'] },
+  modern: { wall: ['corrugated', '#ccd4d8'], dado: ['concrete', '#b4b8b8'], floor: ['concrete', '#a4a8a8'], ceil: ['corrugated', '#a8b0b4'], steel: ['paint', '#4c5c68'], rail: ['paint', '#f4b81c'], gear: ['#2f6c94', '#d4d8d8', '#d0682c'] },
+  future: { wall: ['composite', '#c0ccd8'], dado: ['hexplate', '#d0d8e0'], floor: ['metal', '#ccd4dc'], ceil: ['graphite', '#9ca8b4'], steel: ['metal', '#8c9cac'], rail: ['paint', '#ff8a3c'], gear: ['#e8ecf0', '#38586c', '#e07030'], strip: '#5ff0ff' },
+};
 // den: the rock of open caverns inside a dungeon. height: floor to ceiling. vault: how much lower the ceiling is at the walls. ambient: light with no lamp near. Eye height is 1.44.
 function own(kind, era) {
   const base = ERA[era], electric = ['modern', 'fifties', 'seventies', 'nineties'].includes(era);
@@ -4198,6 +4683,7 @@ function own(kind, era) {
   if (kind === 'sewer') return { ...base, ...UNDER, ...DRAIN[drain[era]], height: 3, vault: 0.8, ambient: 0.36, power: 1.8, water: era === 'future' ? '#2c9c84' : '#5c7048' };
   if (kind === 'dungeon') return { ...base, ...UNDER, ...DEN[era], den: { ...CAVE, ...CAVES[era] }, height: 2.9, vault: ['medieval', 'victorian', 'west'].includes(era) ? 0.6 : 0, ambient: 0.3, power: 1.8, water: '#3c5a60' };
   if (kind === 'prison') return { ...base, ...UNDER, ...JAIL[era], height: 2.7, ambient: 0.42, power: 1.2 };
+  if (kind === 'factory') return { ...base, ...UNDER, ...WORKS[era], height: 9, ambient: 0.4, power: 1.7, lineColour: '#e8b830' };
   return { ...base, height: 2.7, ambient: 0.5 };
 }
 // Enamel, walnut and brass above ground, brick and green water below Maple Falls.
@@ -4268,6 +4754,9 @@ function model(piece, era, name, kind) {
 
 const tone = (q, list) => list[Math.floor(q.r() * list.length)];
 const legs = (q, mat, w, d, h, t = 0.09) => { for (const x of [-1, 1]) for (const z of [-1, 1]) q.box(...mat, x * (w - t) / 2, 0, z * (d - t) / 2, t, h, t); };
+const works = q => ({ steel: q.L.steel || q.L.metal, rail: q.L.rail || ['paint', '#e0a020'], gear: ['paint', tone(q, q.L.gear || ['#3c6a5c', '#2f5c80'])] });
+const sideways = turns => [1, 2, 3, 0].map(n => turns[n]); // a disc whose axle lies along the front
+const warning = (q, x, y, z, w, h) => { for (let i = 0; i < 8; i++) q.box(...(i % 2 ? INK : works(q).rail), x - w / 2 + (i + 0.5) * w / 8, y, z, w / 8, h, 0.01); };
 const GOODS = ['#b84c3c', '#d8a848', '#5c8454', '#4c6c94', '#e0d8c4', '#8c5c84', '#c87840', '#3c3c44'];
 const INK = ['paint', '#26282c'];
 // What stands on shelves: [thing in models/goods.json, tints for its label or cloth].
@@ -5243,6 +5732,107 @@ const DRAW = {
     else { q.box(...L.metal, 0, H - 0.6, 0, 0.03, 0.6, 0.03); q.shape(...L.dark, q.geo.hoop, 0, H - 0.66, 0, 0.9, 0.9, 0.9); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; q.shape('paint', '#f4ecd0', q.geo.barrel, Math.cos(a) * 0.42, H - 0.56, Math.sin(a) * 0.42, 0.06, 0.16, 0.06); q.shape('glow', L.flame || '#ffc868', q.geo.cone, Math.cos(a) * 0.42, H - 0.43, Math.sin(a) * 0.42, 0.05, 0.1, 0.05); } }
   },
 
+  // Factory machines. Painted bodies take a colour from the look's `gear`; frames are its `steel`, warnings its `rail`.
+  press(q) {
+    const { steel, rail, gear } = works(q), m = q.L.metal;
+    q.box(...gear, 0, 0, 0, 1.8, 0.72, 1.6); warning(q, 0, 0.52, 0.81, 1.8, 0.14);
+    q.box(...m, 0, 0.72, 0, 1.24, 0.1, 1.1); q.box(...INK, 0, 0.82, 0, 0.6, 0.08, 0.6);
+    for (const x of [-0.74, 0.74]) { q.box(...gear, x, 0.72, -0.1, 0.28, 1.8, 1.1); q.shape(...m, q.geo.barrel, x * 0.72, 1.5, 0.3, 0.1, 1.7, 0.1); }
+    q.box(...gear, 0, 2.4, -0.05, 1.8, 0.8, 1.4); q.box(...steel, 0, 3.2, -0.05, 1.5, 0.1, 1.1);
+    q.shape(...m, q.geo.barrel, 0, 2.1, 0, 0.36, 0.7, 0.36); q.box(...steel, 0, 1.62, 0, 1.06, 0.18, 0.9);
+    q.shape(...steel, q.geo.disc, -0.42, 2.8, 0.7, 0.62, 0.62, 0.1); q.shape(...rail, q.geo.disc, -0.42, 2.8, 0.76, 0.16, 0.16, 0.06);
+    q.box(...INK, 0.76, 1.06, 0.5, 0.2, 0.42, 0.14); for (let i = 0; i < 3; i++) q.box('glow', ['#5cf08c', '#ffc83c', '#ff5a3c'][i], 0.76, 1.14 + i * 0.11, 0.575, 0.07, 0.06, 0.01);
+  },
+  vat(q) { // a ladle of molten metal in its cradle
+    const { steel, rail } = works(q), iron = ['paint', '#4c4844'];
+    q.box(...steel, 0, 0, 0, 1.84, 0.12, 1.5); for (const x of [-0.86, 0.86]) { q.box(...steel, x, 0.12, 0, 0.14, 2.1, 0.3); q.box(...rail, x, 0.12, 0, 0.16, 0.5, 0.32); }
+    q.shape(...iron, q.geo.barrel, 0, 0.62, 0, 1.24, 0.76, 1.24); q.shape(...iron, q.geo.barrel, 0, 1.24, 0, 1.42, 0.6, 1.42);
+    for (const y of [0.92, 1.56]) q.shape(...steel, q.geo.barrel, 0, y, 0, 1.52, 0.13, 1.52);
+    q.shape('fire', '#ffffff', q.geo.barrel, 0, 1.63, 0, 1.3, 0.03, 1.3); q.box(...iron, 0, 1.46, 0.76, 0.34, 0.14, 0.3); q.box('fire', '#ffffff', 0, 1.6, 0.76, 0.18, 0.02, 0.3);
+    for (const x of [-0.76, 0.76]) q.shape(...steel, sideways(q.geo.disc), x, 1.3, 0, 0.24, 0.3, 0.3);
+    q.box(...steel, 0, 2.22, 0, 1.86, 0.14, 0.3);
+  },
+  boiler(q) {
+    const { steel, rail, gear } = works(q), tank = sideways(q.geo.disc);
+    for (const x of [-0.8, 0.8]) q.box(...steel, x, 0, 0, 0.3, 0.6, 1.3);
+    q.shape(...gear, tank, 0, 1.16, 0, 2.3, 1.56, 1.56); for (const x of [-1.15, 1.15]) q.shape(...gear, q.geo.oval, x, 1.16, 0, 0.5, 1.54, 1.54);
+    for (const x of [-0.98, -0.3, 0.38, 1.04]) q.shape(...steel, tank, x, 1.16, 0, 0.07, 1.62, 1.62);
+    q.box(...INK, 0.72, 0.5, 0.72, 0.62, 0.56, 0.12); q.box('fire', '#ffffff', 0.72, 0.6, 0.785, 0.4, 0.26, 0.01); for (let i = 0; i < 4; i++) q.box(...INK, 0.57 + i * 0.1, 0.58, 0.79, 0.03, 0.3, 0.02);
+    q.shape(...steel, q.geo.barrel, -0.7, 2.4, -0.1, 0.4, 1.2, 0.4); q.shape(...INK, q.geo.barrel, -0.7, 3, -0.1, 0.5, 0.1, 0.5);
+    for (const [x, d] of [[-0.02, 0.24], [0.28, 0.16]]) { q.shape(...q.L.metal, q.geo.disc, x, 1.5, 0.74, d + 0.05, d + 0.05, 0.08); q.shape('paint', '#f4f0e4', q.geo.disc, x, 1.5, 0.785, d, d, 0.01); q.box(...INK, x + 0.02, 1.5, 0.792, 0.02, d * 0.4, 0.005); }
+    q.shape(...rail, q.geo.disc, -0.6, 1.02, 0.84, 0.36, 0.36, 0.05); q.shape(...q.L.metal, q.geo.barrel, 0.5, 2.1, 0, 0.12, 0.5, 0.12); q.shape(...rail, q.geo.barrel, 0.5, 2.36, 0, 0.28, 0.06, 0.28);
+  },
+  post(q) {
+    const { steel, rail } = works(q), top = (q.level.deck?.height || q.L.height) - 0.26;
+    q.box(...steel, 0, 0, 0, 0.56, 0.05, 0.56); q.box(...steel, 0, 0, 0, 0.1, top, 0.26); for (const z of [-0.15, 0.15]) q.box(...steel, 0, 0, z, 0.32, top, 0.05); q.box(...steel, 0, top - 0.08, 0, 0.6, 0.08, 0.6);
+    for (let i = 0; i < 4; i++) q.box(...(i % 2 ? INK : rail), 0, 0.2 + i * 0.24, 0, 0.36, 0.24, 0.38);
+  },
+  conveyor(q) {
+    const { steel, rail } = works(q), gear = ['paint', (q.L.gear || ['#2f5c80'])[0]]; // the sections of a belt match
+    for (const x of [-0.7, 0.7]) for (const z of [-0.36, 0.36]) q.box(...steel, x, 0, z, 0.08, 0.6, 0.08);
+    for (const z of [-0.42, 0.42]) q.box(...gear, 0, 0.58, z, 2, 0.16, 0.06); q.box(...INK, 0, 0.64, 0, 2, 0.06, 0.78); q.box(...rail, 0.86, 0.5, 0.46, 0.16, 0.18, 0.04);
+    for (let i = 0; i < 6; i++) q.box('paint', '#3c4046', -0.83 + i * 0.333, 0.7, 0, 0.03, 0.008, 0.76);
+    for (const x of [-0.5, 0.42]) {
+      const r = q.r(), a = x + (q.r() - 0.5) * 0.2; if (r < 0.2) continue;
+      if (r < 0.5) { q.box(...(q.era === 'future' ? ['composite', '#e0e6ec'] : q.era === 'victorian' ? ['planks', '#b08860'] : ['paint', '#b89468']), a, 0.7, 0, 0.5, 0.36, 0.44); q.box('paint', '#e4dcc4', a, 1.06, 0, 0.08, 0.005, 0.44); }
+      else if (r < 0.75) { q.box(...q.L.metal, a, 0.7, 0, 0.5, 0.16, 0.4); q.shape(...steel, q.geo.barrel, a, 0.94, 0, 0.26, 0.2, 0.26); }
+      else for (const z of [-0.2, 0.2]) q.shape(...q.L.metal, sideways(q.geo.disc), a, 0.84, z, 0.56, 0.26, 0.26);
+    }
+  },
+  lathe(q) {
+    const { steel, rail, gear } = works(q), m = q.L.metal, along = sideways(q.geo.disc);
+    for (const [x, w] of [[-0.62, 0.62], [0.68, 0.46]]) q.box(...gear, x, 0, -0.04, w, 0.68, 0.62); q.box(...steel, 0, 0.62, -0.04, 1.88, 0.18, 0.56); q.box(...gear, 0, 0.3, -0.28, 1.5, 0.34, 0.06);
+    q.box(...gear, -0.64, 0.8, -0.06, 0.52, 0.52, 0.52); q.shape(...m, along, -0.32, 1.08, -0.04, 0.14, 0.42, 0.42); q.shape(...m, along, 0.12, 1.08, -0.04, 0.8, 0.14, 0.14);
+    q.box(...gear, 0.68, 0.8, -0.04, 0.3, 0.38, 0.32); q.shape(...rail, along, 0.88, 1.06, -0.04, 0.05, 0.26, 0.26); q.box(...steel, 0.14, 0.8, 0.1, 0.32, 0.18, 0.5); q.shape(...m, q.geo.disc, 0.14, 0.72, 0.38, 0.24, 0.24, 0.05);
+    q.tube(...steel, [0.1, 0.6, -0.28], [0.1, 1.4, -0.22], 0.02, 0.02); q.box('glow', q.L.light, 0.1, 1.36, -0.16, 0.2, 0.05, 0.14);
+  },
+  pallet(q) {
+    const wood = q.era === 'future' ? ['composite', '#a4b0bc'] : ['planks', '#c09870'], r = q.r();
+    for (const z of [-0.38, 0, 0.38]) q.box(...wood, 0, 0, z, 0.92, 0.1, 0.09); for (let i = 0; i < 5; i++) q.box(...wood, -0.38 + i * 0.19, 0.1, 0, 0.14, 0.03, 0.9);
+    if (r < 0.3) for (let y = 0; y < 3; y++) for (const x of [-0.21, 0.21]) for (const z of [-0.2, 0.2]) q.shape('paint', tone(q, SACKS), q.geo.soft, x, 0.24 + y * 0.19, z, 0.44, 0.22, 0.42);
+    else if (r < 0.6) for (let y = 0; y < 2 + (q.r() * 2 | 0); y++) for (const x of [-0.21, 0.21]) for (const z of [-0.21, 0.21]) q.box('paint', tone(q, ['#b89468', '#ac8858', '#c4a078']), x, 0.13 + y * 0.35, z, 0.4, 0.34, 0.4);
+    else if (r < 0.8) for (let y = 0; y < 4; y++) for (let i = 0; i < 4; i++) q.box('metal', y % 2 ? '#a8b0b4' : '#c0c4c4', y % 2 ? 0 : -0.3 + i * 0.2, 0.13 + y * 0.12, y % 2 ? -0.3 + i * 0.2 : 0, y % 2 ? 0.8 : 0.16, 0.11, y % 2 ? 0.16 : 0.8);
+    else { const c = tone(q, ['#38648c', '#a8442c', '#4c7450']); for (const x of [-0.21, 0.21]) for (const z of [-0.21, 0.21]) { q.shape('paint', c, q.geo.barrel, x, 0.5, z, 0.4, 0.74, 0.4); q.shape(...INK, q.geo.barrel, x, 0.5, z, 0.415, 0.04, 0.415); } }
+  },
+  forklift(q) {
+    const { steel, rail } = works(q), wheel = sideways(q.geo.disc);
+    q.box(...rail, 0, 0.2, -0.34, 0.76, 0.42, 1.06); q.box(...rail, 0, 0.62, -0.72, 0.74, 0.3, 0.34); q.box(...INK, 0, 0.62, -0.34, 0.42, 0.12, 0.4); q.box(...INK, 0, 0.74, -0.5, 0.42, 0.34, 0.08);
+    for (const x of [-0.33, 0.33]) { for (const [z, d] of [[-0.62, 0.36], [0.06, 0.44]]) q.shape(...INK, wheel, x * 1.12, d / 2, z, 0.14, d, d); for (const z of [-0.6, 0.14]) q.box(...INK, x, 0.6, z, 0.05, 1.16, 0.05); q.box(...steel, x * 0.7, 0.1, 0.3, 0.08, 1.8, 0.1); q.box(...steel, x * 0.6, 0.08, 0.64, 0.12, 0.04, 0.66); }
+    q.box(...INK, 0, 1.74, -0.23, 0.72, 0.05, 0.84); q.box(...steel, 0, 0.3, 0.37, 0.62, 0.3, 0.05); q.shape(...INK, q.geo.hoop, 0, 0.98, -0.02, 0.26, 0.26, 0.26); q.box('glow', '#ff9a2c', 0, 1.79, -0.4, 0.1, 0.08, 0.1);
+  },
+  highbay(q) {
+    const { L } = q, H = L.height, c = q.glow, { steel } = works(q);
+    if (L.fitting === 'sky') { q.box('glow', L.sky, 0, H - 0.03, 0, 2.6, 0.01, 1.5); for (let i = 0; i < 4; i++) q.box(...steel, -1.3 + i * 0.866, H - 0.08, 0, 0.06, 0.08, 1.56); return; } // glass in the roof
+    q.box(...steel, 0, H - 1.2, 0, 0.03, 1.2, 0.03);
+    if (L.fitting === 'strip') { q.box(...L.dark, 0, H - 1.3, 0, 0.36, 0.12, 2.4); q.box('glow', mix(c), 0, H - 1.32, 0, 0.24, 0.02, 2.3); return; }
+    q.shape(...L.dark, q.geo.barrel, 0, H - 1.24, 0, 0.26, 0.24, 0.26); q.shape(...steel, q.geo.dome, 0, H - 1.66, 0, 0.92, 0.7, 0.92); q.shape('glow', mix(c), q.geo.barrel, 0, H - 1.66, 0, 0.8, 0.03, 0.8);
+  },
+  crane(q) { // spans the hall and runs on rails along its walls
+    const { steel, rail } = works(q), y = 6.9, x = (q.r() - 0.5) * q.w * 0.5, hook = q.level.deck ? q.level.deck.height + 1.9 : y - 1;
+    for (const z of [-0.5, 0.5]) q.box(...rail, 0, y, z, q.w - 0.1, 0.44, 0.16); for (const s of [-1, 1]) q.box(...INK, s * (q.w / 2 - 0.2), y - 0.02, 0, 0.34, 0.36, 1.6);
+    q.box(...steel, x, y + 0.44, 0, 1.1, 0.3, 1.24); q.shape(...INK, sideways(q.geo.disc), x, y + 0.36, 0, 0.7, 0.42, 0.42);
+    for (const s of [-0.09, 0.09]) q.box(...INK, x + s, hook + 0.4, 0, 0.025, y - hook, 0.025); q.box(...rail, x, hook + 0.14, 0, 0.32, 0.3, 0.2); q.tube(...steel, [x, hook + 0.14, 0], [x, hook - 0.06, 0], 0.04, 0.04); q.tube(...steel, [x, hook - 0.06, 0], [x + 0.13, hook - 0.14, 0], 0.04, 0.04); q.tube(...steel, [x + 0.13, hook - 0.14, 0], [x + 0.18, hook, 0], 0.04, 0.02);
+  },
+  highwindow(q) {
+    const { steel } = works(q); q.box('glow', q.L.sky || (q.L.strip ? '#5878a0' : '#c8dcea'), 0, 4.95, -0.485, 1.9, 1.56, 0.01);
+    for (let i = 0; i < 5; i++) q.box(...steel, -0.95 + i * 0.475, 4.95, -0.47, i % 4 ? 0.04 : 0.09, 1.56, 0.05); for (let i = 0; i < 4; i++) q.box(...steel, 0, 4.92 + i * 0.52, -0.47, 1.99, i % 3 ? 0.04 : 0.09, 0.05);
+  },
+  rollerdoor(q) {
+    const { steel, rail } = works(q); q.box('corrugated', (q.L.gear || ['#7c8478'])[0], 0, 0, -0.45, 2.8, 3.1, 0.05); q.box(...steel, 0, 3.05, -0.34, 3.1, 0.4, 0.3);
+    for (const x of [-1.47, 1.47]) for (let i = 0; i < 8; i++) q.box(...(i % 2 ? INK : rail), x, i * 0.39, -0.42, 0.14, 0.39, 0.14); q.box(...INK, 0, 0, -0.42, 2.8, 0.1, 0.06); q.box('glow', '#ff9a2c', 1.7, 3.1, -0.4, 0.16, 0.18, 0.14);
+  },
+  catstairs(q) { // you step on at the front, and come out on the deck at the back
+    const { steel, rail } = works(q), H = q.level.deck?.height || 4, long = 5, n = 15, y = z => H * (0.5 - z / long);
+    for (let i = 1; i < n; i++) { const z = long * (0.5 - i / n); q.box('steel', '#c0c4c4', 0, y(z) - 0.05, z, 1.84, 0.05, 0.34); q.box(...rail, 0, y(z) - 0.05, z + 0.17, 1.84, 0.055, 0.03); }
+    for (const x of [-0.95, 0.95]) {
+      for (const [m, up, r] of [[steel, -0.06, 0.1], [rail, 1, 0.035], [rail, 0.54, 0.025]]) q.tube(...m, [x, Math.max(0.04, y(2.46) + up), 2.46], [x, y(-2.5) + up, -2.5], r, r);
+      for (const z of [2.44, 1.2, 0, -1.2, -2.44]) q.box(...rail, x, y(z), z, 0.05, 1.02, 0.05);
+      for (let z = 1; z > -2.5; z -= 0.35) q.box(...steel, x, 0, z, 0.03, y(z), 0.03); q.box(...steel, x, 0.9, -1.1, 0.04, 0.05, 2.7); // the space underneath is caged off
+    }
+    for (let i = 0; i < 6; i++) q.box(...steel, -0.8 + i * 0.32, 0, -2.44, 0.03, H - 0.2, 0.03);
+    for (const [x, z, s] of [[-0.4, -1.7, 0.8], [0.42, -1.8, 0.66], [-0.3, -0.7, 0.6], [0.45, -0.8, 0.5]]) q.box('planks', '#b48c60', x, 0, z, s, s, s);
+  },
+
   // Stairs: you step on at the front (z = +1); the flight fills the back.
   stairsup(q) { const { L } = q, m = L.rough || q.level.underground ? ['stone', '#b0aa9c'] : L.style === 'future' ? L.metal : L.wood, H = L.height, n = 9; for (let i = 0; i < n; i++) { const h = (i + 1) * H / n * 0.98; q.box(...m, 0, 0, 0.86 - i * 0.2, 0.92, h, 0.2); if (L.strip) q.box('glow', L.strip, 0, h - 0.02, 0.965 - i * 0.2, 0.9, 0.02, 0.01); } for (const x of [-0.47, 0.47]) q.tube(...L.dark, [x, 0.75, 0.9], [x, H * 0.98, -0.5], 0.03, 0.03); q.box('glow', L.underground ? '#c8d8e0' : '#fff0cc', 0, H - 0.02, -0.5, 0.86, 0.01, 0.9); },
   stairsdown(q) { const { L } = q, m = q.level.underground ? ['stone', '#a8a294'] : L.wood; for (let i = 0; i < 8; i++) q.box(...m, 0, -0.18 - i * 0.24, 0.88 - i * 0.24, 0.94, 0.17, 0.24); for (const [x, z, w, d] of [[-0.5, 0, 0.04, 2], [0.5, 0, 0.04, 2], [0, -1, 1, 0.04]]) q.box('paint', '#2c2824', x, -2.1, z, w, 2.1, d); q.box('paint', '#080808', 0, -2.1, 0, 1, 0.02, 2); for (const x of [-0.47, 0.47]) q.box(...L.dark, x, 0.62, -0.1, 0.05, 0.05, 1.8); q.box(...L.dark, 0, 0.62, -0.97, 0.98, 0.05, 0.05); for (const [x, z] of [[-0.47, 0.75], [0.47, 0.75], [-0.47, -0.97], [0.47, -0.97], [-0.47, -0.1], [0.47, -0.1]]) q.box(...L.dark, x, 0, z, 0.05, 0.64, 0.05); },
@@ -5418,18 +6008,47 @@ const PAGE = `
   }`;
 // Smooths stair-stepped lines: a pixel on a hard edge is mixed with its neighbours along the edge.
 const SMOOTH = `
-  in vec2 at; out vec4 outColour; uniform sampler2D page, depth; uniform vec2 px;
+  in vec2 at; out vec4 outColour; uniform sampler2D page, depth; uniform vec2 px; uniform bool linear;
   float grey( vec2 o ) { return dot( texture( page, at + o * px ).rgb, vec3( 0.3, 0.59, 0.11 ) ); }
   void main() {
     gl_FragDepth = texture( depth, at ).r;
     float a = grey( vec2( -1, -1 ) ), b = grey( vec2( 1, -1 ) ), c = grey( vec2( -1, 1 ) ), e = grey( vec2( 1, 1 ) ), m = grey( vec2( 0 ) );
     float lo = min( m, min( min( a, b ), min( c, e ) ) ), hi = max( m, max( max( a, b ), max( c, e ) ) );
-    vec4 same = texture( page, at ); if ( hi - lo < 0.09 ) { outColour = same; return; }
+    outColour = texture( page, at ); if ( hi - lo >= 0.09 ) {
     vec2 dir = vec2( ( c + e ) - ( a + b ), ( a + c ) - ( b + e ) ); dir /= min( abs( dir.x ), abs( dir.y ) ) + max( ( a + b + c + e ) * 0.03, 0.008 ); dir = clamp( dir, -6.0, 6.0 ) * px;
     vec4 near = 0.5 * ( texture( page, at - dir / 6.0 ) + texture( page, at + dir / 6.0 ) ), wide = near * 0.5 + 0.25 * ( texture( page, at - dir * 0.5 ) + texture( page, at + dir * 0.5 ) );
-    float l = dot( wide.rgb, vec3( 0.3, 0.59, 0.11 ) ); outColour = l < lo || l > hi ? near : wide;
+    float l = dot( wide.rgb, vec3( 0.3, 0.59, 0.11 ) ); outColour = l < lo || l > hi ? near : wide; }
+    if ( linear ) outColour.rgb = pow( max( outColour.rgb, 0.0 ), vec3( 2.2 ) ); // for the press
   }`;
 
+// Noir: prints the finished picture again in black, white, crimson and at most one more ink, as the town's overlay does.
+// `balance` is one over the level's average lamp light. It takes the colour of the lamps out, so torches do not turn a wall crimson.
+const PRESS = `
+  in vec2 at; out vec4 outColour;
+  uniform sampler2D page, depth; uniform vec2 px; uniform vec3 balance, crimson, accent; uniform float ratio, range, near, pixel, red; uniform int mode; uniform bool dots, grain;
+  vec3 seen( vec2 p ) { return pow( max( texture( page, p ).rgb * balance, 0.0 ), vec3( 1.0 / 2.2 ) ); } // not cut off at 1: a red lamp up close is bright, not dark
+  float grey( vec3 c ) { return dot( c, vec3( 0.299, 0.587, 0.114 ) ); }
+  void main() {
+    gl_FragDepth = texture( depth, at ).r;
+    vec2 x = vec2( px.x * ratio, 0.0 ), y = vec2( 0.0, px.y * ratio ), o = clamp( at, x + y, 1.0 - x - y ); // the frame's own edge is not a line
+    float d = texture( depth, o ).r, l = texture( depth, o - x ).r, r = texture( depth, o + x ).r, u = texture( depth, o + y ).r, b = texture( depth, o - y ).r;
+    // Depth runs straight across a flat face, so what is left is a bend. Over the width of a pixel it is how sharply the surface turns, near or far.
+    float away = range > 0.0 ? 1.0 / range : max( 1.0 - min( d, min( min( l, r ), min( u, b ) ) ), 1e-5 ), bend = ( abs( l + r - 2.0 * d ) + abs( u + b - 2.0 * d ) ) / away;
+    float dense = range > 0.0 ? 1.0 / pixel : away / ( near * pixel ); // pixels per square here: far off, corners would run together
+    float line = max( smoothstep( 9.0, 20.0, bend / pixel ), smoothstep( 10.0, 30.0, dense ) * smoothstep( 0.8, 1.5, bend / pixel ) );
+    float around = max( max( grey( seen( at - 3.0 * x ) ), grey( seen( at + 3.0 * x ) ) ), max( grey( seen( at - 3.0 * y ) ), grey( seen( at + 3.0 * y ) ) ) ); // a line in the dark is white
+    vec3 c = seen( at );
+    float tone = grey( c ), top = max( c.r, max( c.g, c.b ) ), low = min( c.r, min( c.g, c.b ) );
+    if ( dots ) { vec2 p = gl_FragCoord.xy * 1.0472 / ratio; tone += ( cos( p.x + p.y ) + cos( p.x - p.y ) ) * 0.075; }
+    if ( grain ) tone += ( fract( sin( dot( floor( gl_FragCoord.xy / ratio ), vec2( 12.99, 78.23 ) ) ) * 43758.5 ) - 0.5 ) * 0.24;
+    vec3 ink = vec3( step( 0.455, tone ) );
+    if ( mode == 2 ) ink = tone < 0.31 ? vec3( 0.0 ) : tone < 0.61 ? accent : vec3( 1.0 );
+    if ( mode == 3 && ( ( c.b - c.r > 0.19 && c.g > 0.3 ) || ( c.r - c.b > 0.38 && c.g > 0.52 ) ) ) ink = accent;
+    if ( c.r == top && top > 0.34 && top - low > red * top && abs( c.g - c.b ) < 0.2 * ( top - low ) ) ink = crimson; // true red: brown wood and brick have more green than blue
+    outColour = vec4( line > 0.55 ? vec3( step( around, 0.3 ) ) : ink, 1.0 ) * step( 0.5, texture( page, at ).a );
+  }`;
+
+const EXPOSE = 0.35; // how bright noir prints a realistic level
 const INK = { mainstreet: '#2e1d19', comic: '#071422', cel: '#1c0f16', toon: '#000000' };
 
 function comicRooms(world) {
@@ -5471,10 +6090,11 @@ function comicRooms(world) {
   const cast = target({ depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
   const px = { value: new THREE.Vector2() }, flat = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: 'out vec2 at; void main() { at = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }' });
   const paper = { colour: { value: room.textures[0] }, face: { value: room.textures[1] }, depth: { value: room.depthTexture }, unproject: { value: new THREE.Matrix4() }, turn: { value: new THREE.Matrix3() }, px, ink: { value: rgb('#071422') }, fogColour: { value: rgb('#0c0d10') }, fog: { value: new THREE.Vector3() }, ratio: { value: 1 }, flat_: { value: 0 }, scale: { value: 1 }, taps: { value: 12 } }, finishes = Object.fromEntries(Object.keys(INK).map(k => [k, Object.assign(flat(PAGE, { ...paper, ink: { value: rgb(INK[k]) } }), { defines: { [k.toUpperCase()]: '' } })]));
-  const smooth = Object.assign(flat(SMOOTH, { page: { value: page.texture }, depth: { value: room.depthTexture }, px }), { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true }), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), smooth), desk = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new THREE.Vector2();
+  const smooth = Object.assign(flat(SMOOTH, { page: { value: page.texture }, depth: { value: room.depthTexture }, px, linear: { value: false } }), { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true }), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), smooth), desk = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new THREE.Vector2();
   sheet.frustumCulled = false; desk.add(sheet);
   const straight = renderer.render.bind(renderer), blocker = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false }), lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 200);
-  let level, around;
+  const proof = target({ type: THREE.HalfFloatType, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1) }), press = Object.assign(flat(PRESS, { page: { value: proof.texture }, depth: { value: proof.depthTexture }, px, balance: { value: new THREE.Vector3(1, 1, 1) }, crimson: { value: new THREE.Vector3() }, accent: { value: new THREE.Vector3() }, ratio: { value: 1 }, range: { value: 0 }, near: { value: 1 }, pixel: { value: 1 }, red: { value: 0.3 }, mode: { value: 1 }, dots: { value: true }, grain: { value: false } }), { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });
+  let level, around, noir = false;
 
   // What stands on the floor throws the shadow, not the ceiling. Drawn once from above, or around whoever is walking.
   function shadows(x, z, reach) {
@@ -5482,17 +6102,15 @@ function comicRooms(world) {
     lamp.left = lamp.bottom = -reach; lamp.right = lamp.top = reach;
     lamp.position.set(x, 0, z).addScaledVector(sun, 90); lamp.lookAt(x, 0, z); lamp.updateProjectionMatrix(); lamp.updateMatrixWorld();
     const hidden = [], hide = o => { if (o.visible) { o.visible = false; hidden.push(o); } }, { background, fog } = scene, was = renderer.getRenderTarget(), cuts = renderer.clippingPlanes; renderer.clippingPlanes = []; // what is cut away still throws its shadow
-    for (const g of level.group.children) if (g.name !== 'base') hide(g); else g.children.forEach(o => { if (o.isLOD) hide(o); });
+    for (const g of level.group.children) if (!['base', 'deck'].includes(g.name)) hide(g); else g.children.forEach(o => { if (o.isLOD) hide(o); });
     scene.overrideMaterial = blocker; scene.background = null; shared.shadow.value = null;
     renderer.setRenderTarget(cast); renderer.clear(); straight(scene, lamp); renderer.setRenderTarget(was); renderer.clippingPlanes = cuts;
     scene.overrideMaterial = null; Object.assign(scene, { background, fog }); hidden.forEach(o => { o.visible = true; });
     shared.shadow.value = cast.depthTexture; shared.shadowFrom.value.multiplyMatrices(lamp.projectionMatrix, lamp.matrixWorldInverse);
   }
 
-  function render(camera) {
-    const guests = scene.children.filter(o => o !== level.group && o.visible && !o.isLight); // the grid, and what other programs add: not inked, no shadow
-    guests.forEach(o => { o.visible = false; });
-    const u = paper, low = level.quality === 'low', near = camera.isPerspectiveCamera && camera.position.y < 3, whole = Math.max(level.width, level.height) * 0.75 + 2;
+  function render(camera, out) {
+    const u = paper, low = level.quality === 'low', near = camera.isPerspectiveCamera && camera.position.y < 3 + level.deck, whole = Math.max(level.width, level.height) * 0.75 + 2;
     if (shared.shadowSize.value) { // sharp around the walker; the whole level from above
       const [x, z, reach] = near && whole > 18 ? [camera.position.x, camera.position.z, 18] : [level.width / 2, level.height / 2, whole];
       if (!around || around.reach !== reach || Math.hypot(around.x - x, around.z - z) > 5) shadows(x, z, reach);
@@ -5506,27 +6124,57 @@ function comicRooms(world) {
     u.unproject.value.copy(camera.projectionMatrixInverse); u.turn.value.setFromMatrix4(camera.matrixWorldInverse); u.fog.value.set(scene.fog.near, scene.fog.far, camera.isPerspectiveCamera ? 1 : 0);
     renderer.setRenderTarget(room); straight(scene, camera);
     sheet.material = finishes[level.style]; renderer.setRenderTarget(page); straight(desk, eye);
-    sheet.material = smooth; renderer.setRenderTarget(null); straight(desk, eye); // leaves the room's depth behind, so walls hide the guests
-    guests.forEach(o => { o.visible = true; });
+    sheet.material = smooth; smooth.uniforms.linear.value = !!out; renderer.setRenderTarget(out); straight(desk, eye); // leaves the room's depth behind, so walls hide the guests
+  }
+  const inked = () => level && world.group === level.group, shown = test => scene.children.filter(o => o.visible && !o.isLight && test(o));
+  const without = (list, draw) => { list.forEach(o => { o.visible = false; }); draw(); list.forEach(o => { o.visible = true; }); };
+  // Draws these alone, over the picture that is already there.
+  function over(camera, guests) {
     if (!guests.length) return;
     const { background } = scene, { autoClear } = renderer;
-    level.group.visible = false; scene.background = null; renderer.autoClear = false; straight(scene, camera);
-    level.group.visible = true; scene.background = background; renderer.autoClear = autoClear;
+    scene.background = null; renderer.autoClear = false; without(shown(o => !guests.includes(o)), () => straight(scene, camera));
+    scene.background = background; renderer.autoClear = autoClear;
+  }
+  function finished(camera, out) {
+    if (!inked()) { renderer.setRenderTarget(out); return straight(scene, camera); }
+    const guests = shown(o => o !== level.group); // the grid, and what other programs add: not inked, no shadow
+    without(guests, () => render(camera, out)); over(camera, guests);
+  }
+  // Noir prints everything but the grid and the player starts, which have to stay readable.
+  function printed(camera) {
+    const marks = shown(o => ['grid', 'players'].includes(o.name)), u = press.uniforms, samples = world.fine ? 4 : 0; // off on low quality
+    renderer.getDrawingBufferSize(size);
+    if (proof.width !== size.x || proof.height !== size.y) proof.setSize(size.x, size.y);
+    if (proof.samples !== samples) { proof.samples = samples; proof.dispose(); }
+    without(marks, () => finished(camera, proof));
+    px.value.set(1 / size.x, 1 / size.y); u.ratio.value = Math.max(1, size.y / 1080); u.range.value = camera.isOrthographicCamera ? camera.far - camera.near : 0; u.near.value = camera.near; u.pixel.value = 2 * u.ratio.value / size.y / camera.projectionMatrix.elements[5];
+    sheet.material = press; renderer.setRenderTarget(null); straight(desk, eye); over(camera, marks);
   }
   // Every way of drawing the scene goes through here, so other programs' own cameras get the comic too.
-  renderer.render = (what, camera) => level && what === scene && world.group === level.group && !renderer.getRenderTarget() ? render(camera) : straight(what, camera);
+  renderer.render = (what, camera) => what !== scene || renderer.getRenderTarget() ? straight(what, camera) : noir ? printed(camera) : finished(camera, null);
 
   return {
     material, ready, load, use(name) { style = name; }, // load it first
     scale: name => { const { tiles, surfaces } = books[style]; return surfaces[name]?.[2] || tiles[surfaces[name]?.[0]]?.[0]; }, // squares per repeat
     enter(group, map, quality, style) {
       if (style === 'comic' && map.era === 'mainstreet') style = 'mainstreet';
-      level = { style, group, width: map.width, height: map.height, quality }; around = null;
+      level = { style, group, width: map.width, height: map.height, deck: map.deck?.height || 0, quality }; around = null;
       const wide = { high: 4096, medium: 2048, low: 0 }[quality], samples = quality === 'high' ? 4 : 0;
       shared.shadowSize.value = wide; if (!wide) { cast.dispose(); shared.shadow.value = null; } else if (cast.width !== wide) cast.setSize(wide, wide);
       if (room.samples !== samples) { room.samples = samples; room.dispose(); }
     },
-    leave() { level = null; shared.shadow.value = null; for (const t of [room, page, cast]) t.dispose(); },
+    leave() { level = null; shared.shadow.value = null; for (const t of [room, page, cast, proof]) t.dispose(); },
+    // `style` comes from the town's noir.options; nothing turns it off. `lamps` is the level's average light and `wall` its walls' average colour.
+    // Drawn styles hardly take on the light and have no shine to thin their reds, so they need neither.
+    print(style, made) {
+      noir = !!style; if (!noir) return;
+      const { lamps, wall } = made();
+      const u = press.uniforms, ink = c => c.map(v => v / 255), pull = inked() ? [0.55, 0.55, 0.55] : lamps.map(v => EXPOSE / Math.max(v, Math.max(...lamps) / 6));
+      u.balance.value.fromArray(pull); u.crimson.value.fromArray(ink(style.red)); if (style.accent) u.accent.value.fromArray(ink(style.accent));
+      const [r, g, b] = wall.map((v, i) => (v * pull[i]) ** (1 / 2.2)), rosy = r > g && r > b && Math.abs(g - b) < 0.3 * (r - Math.min(g, b)) ? 1 - Math.min(g, b) / r : 0;
+      u.red.value = inked() ? 0.42 : Math.max(0.3, rosy + 0.15); // crimson is for details: red brick walls stay black and white
+      u.mode.value = style.steel ? 2 : style.accent ? 3 : 1; u.dots.value = !!style.dots; u.grain.value = !!style.grain;
+    },
   };
 }
 
@@ -5538,6 +6186,7 @@ const CUT = 1.1, DOOR = 1.95, UNLIT = ['glow', 'fire', 'lamp'];
 // What gives off light: [height, strength, reach, colour]; without a colour it is the era's lamp colour.
 const LIGHTS = {
   opsdisplay: [1.7, 0.65, 5, '#6ce4ff'], maptable: [1.2, 0.4, 4, '#64e8de'], silo: [3.8, 1.2, 6, '#ffc28d'],
+  highbay: [7.4, 1.1, 15], highwindow: [5.8, 0.5, 8, '#dce8ff'], vat: [2.1, 0.8, 6.5, '#ff8a3c'], boiler: [0.9, 0.5, 4.5, '#ff9a4c'],
   lamp: [2, 1, 7.5], sconce: [1.7, 0.85, 7], campfire: [0.6, 1.1, 8], hearth: [0.7, 1, 7, '#ff9a4c'], forge: [0.9, 1, 6, '#ff8a3c'], altar: [1.1, 0.7, 5, '#ffc070'],
   window: [1.6, 0.6, 5, '#e4eeff'], neon: [1.7, 0.5, 4.5, '#ff80d0'], jukebox: [1, 0.6, 4.5, '#ff90a0'], arcade: [1.1, 0.35, 3, '#a0b0ff'], hologram: [0.8, 0.7, 5, '#60f0ff'],
   console: [0.9, 0.4, 3.5, '#90e0c0'], nightstand: [0.95, 0.4, 3.5, '#ffdca0'], serverrack: [1.2, 0.2, 3, '#80c0ff'], teslacoil: [1.6, 0.6, 5, '#b0d8ff'], cryopod: [0.8, 0.45, 4, '#70d8f0'], readingtable: [1, 0.35, 3, '#ffe0a8'], fumehood: [1.2, 0.45, 4], apparatus: [1.3, 0.7, 5.5], stairsup: [2, 0.7, 6, '#e8f0ff'], crystal: [0.5, 0.8, 5.5, '#90c8ff'],
@@ -5629,24 +6278,24 @@ function militaryPanel(design, value) {
 }
 
 // The drawing tools handed to pieces.js: local coordinates, turned and moved into place.
-function painter(B, L, map, p, back = 0) {
+function painter(B, L, map, p, back = 0, up = 0) { // up: how high the floor it stands on is
   const c = [1, 0, -1, 0][p.turn], s = [0, 1, 0, -1][p.turn], odd = p.turn % 2, cx = p.x + p.w / 2, cz = p.y + p.h / 2;
-  const at = ([x, y, z]) => [cx + x * c + (z - back) * s, y, cz - x * s + (z - back) * c];
+  const at = ([x, y, z]) => [cx + x * c + (z - back) * s, y + up, cz - x * s + (z - back) * c];
   let n = map.seed * 31 + p.x * 131 + p.y * 977 + 1;
   const q = {
     L, glow: (p.x + p.y) % 2 && L.second || L.light, era: indoors.period(map.era), name: indoors.trade(map.era, map.name), // neon alternates between two colours
-    level: map, geo: shapes, walled: back > 0, few: L.quality === 'low',
+    level: map, w: p.w, geo: shapes, walled: back > 0, few: L.quality === 'low',
     // Something from models/goods.json, standing at x, y, z. roll turns it like a clock hand, pitch tips it forwards.
     good(name, x, y, z, { tint = '#c8b48c', yaw = 0, roll = 0, pitch = 0, size = 1 } = {}) { (B.goods ||= []).push({ name, tint, at: at([x, y, z]), yaw: p.turn * Math.PI / 2 + yaw, roll, pitch, size }); },
     size: name => measure(goods.high[name]),
     panel(design, value, x, y, z, w, h, horizontal = false) {
       const key = design + ':' + value, cache = B.panels ||= new Map();
-      if (!cache.has(key)) cache.set(key, map.kind === 'military' ? militaryPanel(design, value) : shopArt[design](value));
+      if (!cache.has(key)) cache.set(key, ['military', 'factory'].includes(map.kind) ? militaryPanel(design, value) : shopArt[design](value));
       B.panel(key, cache.get(key), (u, v) => at([x + (u - 0.5) * w, horizontal ? y : y + v * h, horizontal ? z + (0.5 - v) * h : z]));
     },
     r: () => noise(n++, 3.7),
-    box(mat, tint, x, y, z, w, h, d) { const [a, , b] = at([x, y, z]); B.box(mat, tint, a, y, b, odd ? d : w, h, odd ? w : d); },
-    shape(mat, tint, geometry, x, y, z, w, h, d) { const [a, , b] = at([x, y, z]); B.shape(mat, tint, geometry[p.turn], a, y, b, odd ? d : w, h, odd ? w : d); },
+    box(mat, tint, x, y, z, w, h, d) { const [a, , b] = at([x, y, z]); B.box(mat, tint, a, y + up, b, odd ? d : w, h, odd ? w : d); },
+    shape(mat, tint, geometry, x, y, z, w, h, d) { const [a, , b] = at([x, y, z]); B.shape(mat, tint, geometry[p.turn], a, y + up, b, odd ? d : w, h, odd ? w : d); },
     // Only the front and top of a box, and the sides asked for (toward -x, toward +x): for things packed in rows. Negative d faces it the other way.
     slab(mat, tint, x, y, z, w, h, d, low, high) {
       const s = Math.sign(d), a = x - s * w / 2, b = x + s * w / 2, f = z + d / 2, k = z - d / 2, face = (...c) => B.quad(mat, tint, ...c.map(at)), side = (e, k, f) => face([e, y, f], [e, y, k], [e, y + h, k], [e, y + h, f]);
@@ -5668,7 +6317,14 @@ function painter(B, L, map, p, back = 0) {
 // Works out which lamps reach any point. Walls stop light; a closed door lets a little through.
 // Fills `out` with ambient light, lamp light, and the direction the lamp light mostly comes from (3 numbers each).
 function lighting(THREE, map, L) {
-  const W = map.width, tile = (x, y) => map.tiles[y]?.[x] ?? T.WALL, near = Array.from({ length: W * map.height }, () => []);
+  const { deck } = map, ground = lights(THREE, map, L, map.tiles, map.props); if (!deck) return ground;
+  // Above the deck the rooms underneath are gone, and so is their light.
+  const above = lights(THREE, map, L, deck.tiles, [...map.props.filter(p => !lofty(map, p.x, p.y)), ...deck.props.map(p => ({ ...p, up: deck.height }))]);
+  return (x, y, ...rest) => (y > deck.height - 0.01 ? above : ground)(x, y, ...rest);
+}
+const lofty = (map, x, y) => ![undefined, T.WALL, T.FENCE, T.BRIDGE].includes(map.deck?.tiles[y]?.[x]); // the mezzanine, not the catwalks
+function lights(THREE, map, L, tiles, props) {
+  const W = map.width, tile = (x, y) => tiles[y]?.[x] ?? T.WALL, deck = tiles === map.tiles && map.deck, near = Array.from({ length: W * map.height }, () => []);
   const lamp = (x, z, [y, strength, reach, colour], other) => {
     const c = new THREE.Color(colour || (other && L.second) || L.light), k = strength * L.power / Math.max(c.r, c.g, c.b), light = { x, y, z, reach, c: [c.r * k, c.g * k, c.b * k], lum: (c.r + c.g + c.b) * k / 3 };
     for (let ty = Math.floor(z - reach); ty <= z + reach; ty++) for (let tx = Math.floor(x - reach); tx <= x + reach; tx++) {
@@ -5684,9 +6340,9 @@ function lighting(THREE, map, L) {
       if (through) near[ty * W + tx].push([light, through]);
     }
   };
-  for (const p of map.props) {
-    const s = LIGHTS[p.piece]; if (!s) continue;
-    const wall = indoors.PIECES[p.piece][2] === 'wall' ? 0.25 : 0, sky = p.piece === 'window' && L.sky;
+  for (const p of props) {
+    let s = LIGHTS[p.piece]; if (!s) continue; if (p.up) s = [s[0] + p.up, ...s.slice(1)];
+    const wall = indoors.PIECES[p.piece][2] === 'wall' ? 0.25 : 0, sky = ['window', 'highwindow'].includes(p.piece) && L.sky;
     lamp(p.x + p.w / 2 - Math.sin(p.turn * Math.PI / 2) * wall, p.y + p.h / 2 - Math.cos(p.turn * Math.PI / 2) * wall, sky ? [...s.slice(0, 3), L.sky] : s, (p.x + p.y) % 2);
   }
   for (const e of map.exits) if (e.to === 'out' && tile(e.x, e.y) === T.DOOR) lamp(e.stand.x + 0.5, e.stand.y + 0.5, [2, 0.5, 5, L.sky || '#e8f0ff']);
@@ -5694,6 +6350,7 @@ function lighting(THREE, map, L) {
   const base = new THREE.Color(L.sky || L.light).lerp(new THREE.Color('#c8d4f0'), L.sky ? 0.2 : 0.55), amb = [base.r, base.g, base.b].map(v => v * L.ambient);
   return (x, y, z, nx, ny, nz, out, o) => {
     const px = x + nx * 0.3 - 0.5, pz = z + nz * 0.3 - 0.5, ix = Math.floor(px), iz = Math.floor(pz);
+    const under = deck && ![undefined, T.WALL, T.FENCE].includes(deck.tiles[Math.floor(z + nz * 0.3)]?.[Math.floor(x + nx * 0.3)]); // in the shadow of the deck
     let sum = 0, r = 0, g = 0, b = 0, fx = 0, fy = 0, fz = 0, lum = 0;
     for (let k = 0; k < 4; k++) {
       const tx = ix + (k & 1), ty = iz + (k >> 1), w = Math.abs(1 - (k & 1) - (px - ix)) * Math.abs(1 - (k >> 1) - (pz - iz));
@@ -5702,7 +6359,7 @@ function lighting(THREE, map, L) {
       for (const [l, through] of near[ty * W + tx]) {
         const dx = l.x - x, dy = l.y - y, dz = l.z - z, d2 = dx * dx + dy * dy + dz * dz, fade = 1 - d2 / (l.reach * l.reach);
         if (fade <= 0) continue;
-        const v = w * through * fade * fade, d = Math.sqrt(d2 + 0.05), t = v * l.lum / d;
+        const v = w * through * fade * fade * (under && l.y > deck.height ? 0.4 : 1), d = Math.sqrt(d2 + 0.05), t = v * l.lum / d;
         r += l.c[0] * v; g += l.c[1] * v; b += l.c[2] * v; lum += v * l.lum; fx += dx * t; fy += dy * t; fz += dz * t;
       }
     }
@@ -5743,7 +6400,9 @@ function bake(THREE, group, light) {
 // Source: https://github.com/mrdoob/three.js/blob/r188/src/renderers/shaders/ShaderChunk/lights_fragment_begin.glsl.js
 const surfaces = new Map(), pending = [];
 let plain = false; // medium and low quality: colour textures only
-let comic, inked = false; // comic.js, loaded when first asked for, and whether this level is drawn: comic, cel or toon
+let comic, coming, inked = false; // comic.js, loaded when first asked for, and whether this level is drawn: comic, cel or toon
+let print = null; // the noir style, over any art
+const drawing = () => coming ||= Promise.resolve(comic = comicRooms(world));
 function lampLit(material) {
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec3 litSoft, litLamp, litFrom; varying vec3 vSoft, vLamp, vFrom;\n' + shader.vertexShader
@@ -5805,6 +6464,7 @@ function caverns(map) {
 // Floors, walls and ceilings.
 function shell(map, L, base, upper, cap) {
   const W = map.width, H = L.height, at = (x, y) => map.tiles[y]?.[x] ?? T.WALL, solid = (x, y) => at(x, y) === T.WALL;
+  const lid = (x, y) => lofty(map, x, y) ? map.deck.height - 0.12 : null; // the rooms below a mezzanine are as high as it is
   const wet = v => v === T.WATER || v === T.BRIDGE, liquid = L.liquid || ['water', L.water || '#3c6470'], hole = new Set(), floors = new Map(), deep = caverns(map), wild = (x, y) => deep[y * W + x] || 0;
   for (const p of map.props) if (p.piece === 'stairsdown') for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) hole.add(y * W + x);
   for (const r of map.rooms) { const f = looks.roomFloor(L, r.type); if (f) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) floors.set(y * W + x, f); }
@@ -5844,6 +6504,7 @@ function shell(map, L, base, upper, cap) {
   else if (L.rough) bands.splice(0, 1, [0, 0.55, L.wall], [0.55, CUT, L.wall]);
   const rise = L.trim && !L.vault ? H - 0.1 : 'top';
   const high = L.strip ? [[CUT, 2.25, L.wall], [2.25, 2.29, ['glow', L.strip]], [2.29, rise, L.wall]] : [[CUT, 1.9, L.wall], [1.9, rise, L.wall]];
+  if (H > 7) high.splice(-1, 1, ...[[high.at(-1)[0], 4], [4, 6.5], [6.5, rise]].map(([a, b]) => [a, b, L.wall])); // light is stored at the corners, so tall walls need more of them
   if (rise !== 'top') high.push([rise, 'top', L.trim]);
   const rock = L.den?.wall, rockLow = rock && [[0, 0.55, rock], [0.55, CUT, rock]], rockHigh = rock && [[CUT, 1.9, rock], [1.9, 'top', rock]];
 
@@ -5857,9 +6518,11 @@ function shell(map, L, base, upper, cap) {
       for (const [i, j] of indoors.DIRS) {
         if (solid(x + i, y + j)) continue;
         const cx = x + 0.5 + i / 2, cz = y + 0.5 + j / 2, a = [cx - j / 2, cz + i / 2], b = [cx + j / 2, cz - i / 2], m = [cx, cz];
-        const cave = wild(x + i, y + j);
-        for (const [list, B] of [[cave ? rockLow : bands, base], [cave ? rockHigh : high, upper]]) for (const [y0, y1, [mat, tint]] of list)
+        const cave = wild(x + i, y + j), low = lid(x, y) ? map.deck.height : lid(x + i, y + j);
+        for (const [list, B] of [[cave ? rockLow : bands, base], [cave ? rockHigh : high, upper]]) for (let [y0, y1, [mat, tint]] of list) {
+          if (low) { if (y0 >= low) continue; y1 = y1 === 'top' ? low : Math.min(y1, low); }
           for (const [p, q, n] of [[a, m, 0], [m, b, 1]]) B.quad(mat, L.paper && n && mat === L.wall[0] && tint === L.wall[1] ? L.paper : tint, spot(...p, y0), spot(...q, y0), spot(...q, y1), spot(...p, y1));
+        }
         if (L.posts && (x + y) % 3 === 0) for (const [B, y0, h] of [[base, 0, CUT], [upper, CUT, H - CUT]]) B.box('timber', L.props ? '#8c6440' : L.dark[1], cx + i * 0.05, y0, cz + j * 0.05, i ? 0.1 : 0.15, h, j ? 0.1 : 0.15);
       }
       continue;
@@ -5883,9 +6546,9 @@ function shell(map, L, base, upper, cap) {
     }
     if (v === T.DOOR && !barred(map, x, y)) {
       const wide = acrossX(map, x, y), jamb = L.trim || L.dark;
-      upper.box(...L.wall, x + 0.5, DOOR, y + 0.5, 1, H - DOOR, 1);
+      upper.box(...L.wall, x + 0.5, DOOR, y + 0.5, 1, (lid(x, y) ? map.deck.height - 0.02 : H) - DOOR, 1);
       for (const s of [-1, 1]) for (const [B, y0, h] of [[base, 0, CUT], [upper, CUT, DOOR - CUT]]) B.box(...jamb, x + 0.5 + (wide ? s * 0.47 : 0), y0, y + 0.5 + (wide ? 0 : s * 0.47), wide ? 0.06 : 1.04, h, wide ? 1.04 : 0.06);
-      if (map.kind === 'military') for (const turn of wide ? [0, 2] : [1, 3]) {
+      if (['military', 'factory'].includes(map.kind)) for (const turn of wide ? [0, 2] : [1, 3]) {
         const [i, j] = indoors.DIRS[turn];
         const room = map.rooms.find(r => x - i >= r.x && x - i < r.x + r.w && y - j >= r.y && y - j < r.y + r.h);
         if (at(x + i, y + j) !== T.WALL) painter(upper, L, map, { x, y, turn, w: 1, h: 1 })
@@ -5896,11 +6559,41 @@ function shell(map, L, base, upper, cap) {
     }
     if (v === T.FENCE || v === T.DOOR) bars(map, L, base, upper, x, y);
     for (let k = 0; k < 4; k++) { // quartered like the walls, so no gaps show where they meet
-      const a = x + (k & 1) / 2, b = y + (k >> 1) / 2;
-      upper.quad(...(wild(x, y) ? L.den.ceil : L.ceil), spot(a, b, 'top'), spot(a + 0.5, b, 'top'), spot(a + 0.5, b + 0.5, 'top'), spot(a, b + 0.5, 'top'));
+      const a = x + (k & 1) / 2, b = y + (k >> 1) / 2, top = lid(x, y) || 'top';
+      upper.quad(...(wild(x, y) ? L.den.ceil : L.ceil), spot(a, b, top), spot(a + 0.5, b, top), spot(a + 0.5, b + 0.5, top), spot(a, b + 0.5, top));
     }
     if (L.beams && !wild(x, y) && y % 3 === 1) upper.box(...L.dark, x + 0.5, H - 0.2, y + 0.5, 1, 0.2, 0.2);
   }
+}
+
+// The second layer: catwalks with their rails (`B`, always shown), and the mezzanine, the walls round it and the roof frame (`upper`).
+function decking(map, L, B, upper) {
+  const { deck } = map, Y = deck.height, H = L.height, W = map.width, at = (x, y) => deck.tiles[y]?.[x] ?? T.WALL, whole = inked || plain; // drawn styles and simple quality get plates, not slats
+  const steps = (x, y, i, j) => deck.stairs.some(s => indoors.DIRS[s.turn][0] === i && indoors.DIRS[s.turn][1] === j && x + i >= s.x && x + i < s.x + s.w && y + j >= s.y && y + j < s.y + s.h);
+  const quarters = f => { for (const a of [0, 0.5]) for (const b of [0, 0.5]) f(a, b); }, plate = ['steel', inked ? '#ffffff' : '#c0c4c4'], steel = L.steel || L.dark, rail = L.rail || L.metal;
+  deck.tiles.forEach((row, y) => row.forEach((v, x) => {
+    if (v === T.WALL || v === T.FENCE) return;
+    if (v !== T.BRIDGE) {
+      quarters((a, b) => { for (const [h, m] of [[Y, map.surface ? L.floor : L.loft || L.floor], [H, L.ceil]]) upper.quad(...m, [x + a, h, y + b], [x + a, h, y + b + 0.5], [x + a + 0.5, h, y + b + 0.5], [x + a + 0.5, h, y + b]); });
+      for (const [i, j] of indoors.DIRS) if (at(x + i, y + j) === T.WALL) for (const [y0, y1] of [[Y, 5.2], [5.2, 6.5], [6.5, H]]) for (const n of [-0.5, 0]) {
+        const p = (n, h) => [x + 0.5 + i / 2 - j * n, h, y + 0.5 + j / 2 + i * n];
+        upper.quad(...L.wall, p(n, y0), p(n + 0.5, y0), p(n + 0.5, y1), p(n, y1));
+      }
+    } else if (whole) quarters((a, b) => B.box(...plate, x + a + 0.25, Y - 0.05, y + b + 0.25, 0.5, 0.05, 0.5));
+    else { for (let n = 0; n < 7; n++) B.box(...plate, x + 0.5, Y - 0.05, y + (n + 0.5) / 7, 1, 0.05, 0.09); for (const a of [0.02, 0.5]) B.box(...steel, x + a, Y - 0.15, y + 0.5, 0.06, 0.1, 1); }
+    for (const [i, j] of indoors.DIRS) {
+      const n = at(x + i, y + j), side = (m, out, y0, w, h, d, along = 0) => B.box(...m, x + 0.5 + i * out + Math.abs(j) * along, y0, y + 0.5 + j * out + Math.abs(i) * along, i ? d : w, h, i ? w : d);
+      if (n === T.FENCE || (n === T.WALL && v === T.BRIDGE)) side(steel, 0.46, Y - 0.26, 1, 0.26, 0.08);
+      if (n !== T.FENCE || steps(x, y, i, j)) continue;
+      side(rail, 0.46, Y + 0.98, 1, 0.055, 0.055); side(rail, 0.46, Y + 0.52, 1, 0.04, 0.04); side(steel, 0.47, Y, 1, 0.12, 0.02);
+      if ((x + y) % 2) for (const along of [-0.47, 0.47]) side(rail, 0.46, Y, 0.05, 1, 0.05, along);
+    }
+  }));
+  for (let y = 3; y < map.height - 1; y += 4) { // roof trusses
+    for (const h of [H - 1, H - 0.14]) upper.box(...steel, W / 2, h, y, W - 2, 0.12, 0.14);
+    for (let x = 1; x < W - 2; x += 2) { upper.tube(...steel, [x, H - 0.94, y], [x + 1, H - 0.1, y], 0.04, 0.04); upper.tube(...steel, [x + 1, H - 0.1, y], [Math.min(x + 2, W - 1), H - 0.94, y], 0.04, 0.04); }
+  }
+  for (const x of [1.14, W - 1.14]) upper.box(...steel, x, 6.66, map.height / 2, 0.28, 0.24, map.height - 2); // what the crane runs on
 }
 
 const barred = (map, x, y) => indoors.DIRS.some(([i, j]) => map.tiles[y + j]?.[x + i] === T.FENCE);
@@ -5926,7 +6619,7 @@ function leaf(B, L, map, kind) {
     for (let n = 0; n < 6; n++) B.box(...(beam && n % 5 ? ['glow', '#ff6a4c'] : m), 0.04 + n * (w - 0.08) / 5, 0.03, 0, n % 5 ? 0.045 : 0.08, h - 0.03, n % 5 ? 0.045 : 0.07);
     return B.box(...m, w - 0.1, 0.82, 0, 0.16, 0.2, 0.1);
   }
-  const iron = map.kind === 'military' || map.kind === 'sewer' || (map.underground && ['modern', 'fifties', 'seventies', 'nineties', 'future'].includes(indoors.period(map.era))), out = kind === 'out';
+  const iron = ['military', 'factory'].includes(map.kind) || map.kind === 'sewer' || (map.underground && ['modern', 'fifties', 'seventies', 'nineties', 'future'].includes(indoors.period(map.era))), out = kind === 'out';
   const m = iron ? ['paint', '#6c7674'] : L.style === 'asian' ? ['paint', '#f0e6cc'] : L.style === 'future' ? ['composite', '#e4ecf4'] : L.wood, e = iron ? ['paint', '#4c5452'] : L.dark;
   B.box(...m, w / 2, 0.02, 0, w, h, 0.06);
   if (L.style === 'asian' && !iron) { for (const x of [0.03, 0.31, 0.58, w - 0.03]) B.box(...e, x, 0.02, 0, 0.05, h, 0.08); for (const y of [0.02, 0.5, 1, 1.45, h - 0.04]) B.box(...e, w / 2, y, 0, w, 0.05, 0.08); }
@@ -5943,7 +6636,7 @@ function swing(at) {
   const { THREE } = world, pose = new THREE.Object3D(), walking = !!at;
   for (const { meshes, list } of doors) {
     list.forEach((d, i) => {
-      const cx = d.x + 0.5, cz = d.y + 0.5, open = !walking || d.shut ? 0 : at.open ? at.open(d.x, d.y) : Math.max(0, Math.min(1, (1.75 - Math.hypot(at.x - cx, at.z - cz)) / 0.8));
+      const cx = d.x + 0.5, cz = d.y + 0.5, open = !walking || d.shut ? 0 : at.open ? at.open(d.x, d.y) : at.y > 1 ? 0 : Math.max(0, Math.min(1, (1.75 - Math.hypot(at.x - cx, at.z - cz)) / 0.8));
       const side = !walking ? 1 : d.wide ? (at.z > cz ? 1 : -1) : (at.x > cx ? -1 : 1);
       pose.position.set(d.wide ? d.x + 0.06 : cx, 0, d.wide ? cz : d.y + 0.06);
       pose.rotation.y = (d.wide ? 0 : -Math.PI / 2) + side * open * 1.5;
@@ -6037,11 +6730,13 @@ async function show(el, map, own) {
   const turn = ++latest;
   await prepare(el);
   const art = own?.art || map.art, drawn = indoors.ARTS.indexOf(art) > 0; // anything but realistic
-  if (drawn) { comic ||= comicRooms(world); await comic.load(art); }
+  if (drawn || print) await drawing();
+  if (drawn) await comic.load(art);
   const { THREE, scene } = world, L = { ...looks.look(map.kind, map.era, map), ...own }, light = lighting(THREE, map, L), quality = ['low', 'medium'].includes(L.quality) ? L.quality : 'high', wanted = new Map(), modelled = new Map();
   const against = p => { const a = p.turn * Math.PI / 2; return map.tiles[Math.floor(p.y + p.h / 2 - Math.cos(a) * 0.8)]?.[Math.floor(p.x + p.w / 2 - Math.sin(a) * 0.8)] === T.WALL; }; // its back to a wall
   if (!drawn && map.era !== 'mainstreet') for (const p of map.props) { const m = pieces.model(p.piece, map.era, map.name, map.kind); if (m) { modelled.set(p, m[0]); wanted.set(m[0], [...(wanted.get(m[0]) || []), { ...p, model: m }]); } }
   L.quality = quality;
+  if (drawn) for (const k of ['wall', 'ceil']) if (L[k][0] === 'corrugated') L[k] = ['metal', L[k][1]]; // the drawn corrugated tile is floor plate
   await world.quality(quality); // the town's own switch: model folder, sharpness, shared textures
   for (const name of wanted.keys()) PROPS[name] ||= [1, 0.7];
   await Promise.all([...wanted.keys()].map(world.load));
@@ -6053,9 +6748,11 @@ async function show(el, map, own) {
     for (const k in SCALE) SCALE[k] *= 1.7;
     for (const k in stock) SCALE[k] = stock[k][3];
     if (drawn) for (const k of [...Object.keys(outdoors), ...Object.keys(stock)]) SCALE[k] = comic.scale(k) || SCALE[k];
-    const [base, upper, cap] = [0, 0, 0].map(() => builder(THREE, surface));
+    const [base, upper, cap, deck] = [0, 0, 0, 0].map(() => builder(THREE, surface));
     shell(map, L, base, upper, cap);
+    if (map.deck) decking(map, L, deck, upper);
     const deep = caverns(map), rocky = { ...L, rough: true, stone: L.den?.wall || L.stone }; // furniture in a cavern is drawn as it is in a cave
+    const low = map.deck && { ...L, height: map.deck.height - 0.12 }, loft = map.deck && { ...L, height: L.height - map.deck.height }; // rooms under the mezzanine, and what stands on it
     const service = { shop: 'counter', restaurant: 'bar', office: 'reception', hotel: 'reception', library: 'reception' }[map.kind];
     const counters = map.era === 'mainstreet' && service ? map.props.filter(p => p.piece === service) : [];
     // Some lobbies have two desks with a passage between. Hang the sign over the first run.
@@ -6069,12 +6766,13 @@ async function show(el, map, own) {
     for (const p of map.props) {
       const bare = modelled.has(p), draw = bare ? pieces.STOCK[modelled.get(p)] : pieces.DRAW[p.piece]; if (!draw) continue;
       const type = indoors.PIECES[p.piece][2], behind = BACK[p.piece] && against(p);
-      const q = painter(type === 'wall' || type === 'ceiling' ? upper : base, deep[p.y * map.width + p.x] ? rocky : L, map, p, behind ? BACK[p.piece] * (bare ? 0.8 : 1) : 0);
+      const q = painter(type === 'wall' || type === 'ceiling' ? upper : base, deep[p.y * map.width + p.x] ? rocky : lofty(map, p.x, p.y) ? low : L, map, p, behind ? BACK[p.piece] * (bare ? 0.8 : 1) : 0);
       q.first = p === left;
       // Low-hanging lamps can cover lettering from the entrance.
       q.flush = p.piece === 'lamp' && left && Math.abs(p.x + 0.5 - centre) < 2.3 && Math.abs(p.y - left.y) < 2;
       draw(q);
     }
+    for (const p of map.deck?.props || []) pieces.DRAW[p.piece](painter(upper, loft, map, p, 0, map.deck.height));
     if (map.kind === 'military' && map.name === 'Military Supply Room') {
       const hall = map.rooms.find(r => r.type === 'supply room');
       if (hall) painter(upper, L, map, { x: map.width / 2, y: hall.y, w: 0, h: 0, turn: 0 })
@@ -6094,7 +6792,7 @@ async function show(el, map, own) {
       const keeper = map.spots.find(s => s.type === 'keeper');
       if (L.keepers && keeper) pieces.keeper(painter(base, L, map, { ...keeper, w: 1, h: 1, turn: 0 }));
     }
-    group.add(...[[base, 'base'], [upper, 'upper']].map(([B, name]) => { const g = bake(THREE, finish(B, name), light), things = lay(THREE, B.goods, light, quality); if (things.length) g.add(...things); return g; }), finish(cap, 'cap'));
+    group.add(...[[base, 'base'], [upper, 'upper'], ...(map.deck ? [[deck, 'deck']] : [])].map(([B, name]) => { const g = bake(THREE, finish(B, name), light), things = lay(THREE, B.goods, light, quality); if (things.length) g.add(...things); return g; }), finish(cap, 'cap'));
 
     // Door leaves, one shape per kind.
     const kinds = {};
@@ -6164,8 +6862,40 @@ async function show(el, map, own) {
     controls.maxDistance = 200;
     controls.update();
   }
-  shown = { map, L, light };
+  shown = { map, L, light, print: () => exposure(light, map, L) };
+  comic?.print(print, shown.print);
   stage(null);
+  if (print && !comic) await noir(print); // asked for while this was being built
+}
+
+// The light at chest height over every open square. A geometric mean, so a few bright lamps do not speak for a dark dungeon.
+function average(light, map) {
+  const sum = [0, 0, 0], one = []; let n = 0;
+  map.tiles.forEach((row, y) => row.forEach((v, x) => { if (v === T.WALL) return; light(x + 0.5, 0.9, y + 0.5, 0, 1, 0, one, 0); n++; for (let k = 0; k < 3; k++) sum[k] += Math.log(one[k] + one[k + 3] * 0.6 + 0.001); }));
+  return sum.map(v => Math.exp(v / n));
+}
+// The average colour of a surface, from its picture and tint, in linear light.
+function colourOf([name, tint, other]) {
+  const { THREE } = world, c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d', { willReadFrequently: true }), one = new THREE.Color(), sum = new THREE.Color(0, 0, 0);
+  const check = name === 'checker', picture = getSurface(check ? 'marble' : name).map?.image, tints = new THREE.Color(tint); // a checker is marble in two colours
+  if (check) tints.lerp(new THREE.Color(other), 0.5);
+  c.fillStyle = '#fff'; c.fillRect(0, 0, 8, 8); c.imageSmoothingQuality = 'high'; if (picture) c.drawImage(picture, 0, 0, 8, 8);
+  const px = c.getImageData(0, 0, 8, 8).data;
+  for (let i = 0; i < px.length; i += 4) sum.add(one.setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace));
+  return sum.multiplyScalar(1 / 64).multiply(tints).toArray();
+}
+// What noir needs to know to print this level: its light, times how pale it is. Dark stone needs more of it than white plaster, but underground stays in the dark.
+function exposure(light, map, L) {
+  const lamps = average(light, map); if (inked) return { lamps, wall: [1, 1, 1] };
+  const wall = colourOf(L.wall), floor = colourOf(L.floor), pale = [0.2126, 0.7152, 0.0722].reduce((n, k, i) => n + k * (wall[i] + floor[i]) / 2, 0);
+  return { lamps: lamps.map(v => v * pale ** 0.6 * (map.underground ? 1.45 : 1)), wall };
+}
+// Prints the picture in black, white and a few inks, as the town's Noir overlay does. `style` comes from the town's
+// noir.options; nothing turns it off. Works before or after `show`, and never rebuilds the level.
+async function noir(style) {
+  print = style || null;
+  if (!shown || (!print && !comic)) return;
+  await drawing(); comic.print(print, shown.print); world.draw();
 }
 
 // Overhead cutaway (no `at`), or inside with the ceiling on.
@@ -6179,8 +6909,9 @@ function stage(at) {
 }
 
 shownNow = () => shown;
-Object.assign(window.indoors, { show, stage, swing, leave: () => comic?.leave() });
+Object.assign(window.indoors, { show, stage, swing, noir, leave: () => comic?.leave() });
 })();
 
-return { setup: el => loading ||= setup(el), show3d, show: indoors.show, stage: indoors.stage, swing: indoors.swing, shown: () => shownNow(), sky, environment, look: looks.look, freeStreet: () => world.paint.free(), freeRoom: indoors.leave, artOf, ground: town => swapsOf(town)[landOf(town).dry ? 'dirt' : 'grass'], landOf };
+return { setup: async el => world = await (loading ||= setup(el)), show3d, show: indoors.show, stage: indoors.stage, swing: indoors.swing, shown: () => shownNow(), sky, environment, look: looks.look, freeStreet: () => world.paint.free(), freeRoom: indoors.leave,
+  noir: ({ name, accent, dots, grain }) => indoors.noir(world.noir = name && noir.options(name, accent, dots, grain)), lightning: on => world.storm?.setActive(on), artOf, ground: town => swapsOf(town)[landOf(town).dry ? 'dirt' : 'grass'], landOf };
 }

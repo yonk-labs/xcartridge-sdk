@@ -114,6 +114,21 @@ try {
     assert.ok(!straight.equals(await page.locator('#view').screenshot()), 'the houses are crooked')
     await page.selectOption('[data-key=setting]', 'alley'); await settled(); await shot('comic-alley')
     assert.match(await where(), /^Modern alley/)
+    // Noir leaves four inks, in a storm and in a room, and going back to colour brings the colours back.
+    const inks = () => page.evaluate(() => { const { renderer, draw } = window.mapTable.view(); draw(); const gl = renderer.getContext(), w = renderer.domElement.width, h = renderer.domElement.height, d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); const n = {}; for (const c of new Uint32Array(d.buffer)) n[c] = (n[c] ?? 0) + 1; return Object.values(n).sort((a, b) => b - a).slice(0, 4).reduce((a, b) => a + b, 0) / (w * h) })
+    await page.selectOption('[data-key=setting]', 'town'); await page.selectOption('[data-key=light]', 'storm'); await settled(); await shot('storm'); assert.ok(await inks() < 0.5, 'a storm in colour')
+    await page.selectOption('[data-style=Print]', 'pulp'); await settled(); await shot('noir'); assert.ok(await inks() > 0.97, 'noir prints in four inks'); assert.equal((await page.evaluate(() => window.mapTable.style())).noir.ink, 'pulp')
+    // A factory: up the stairs to the catwalk on foot, and the hall as a map of its own.
+    await page.selectOption('[data-key=kind]', 'factory'); await press('#open'); await settled(); assert.ok(await inks() > 0.97, 'and inside'); await page.selectOption('[data-style=Print]', ''); await settled(); assert.ok(await inks() < 0.6, 'and colour again')
+    const climbed = await page.evaluate(async () => {
+      const { places } = await import('./sdk.js'), { eye, region, here } = window.mapTable, { deck } = places.placeAt(region(), here().door), s = deck.stairs[0], dx = Math.sign(s.head.x - s.foot.x), dy = Math.sign(s.head.y - s.foot.y)
+      Object.assign(eye, { x: s.x + s.w / 2 - dx * (s.w / 2 + 0.5), y: s.y + s.h / 2 - dy * (s.h / 2 + 0.5), z: 0, yaw: Math.atan2(dy, dx) }); return deck.height
+    })
+    if (phone) { await tools(false); const cdp = await context.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] }); await touch('touchStart', 90, 600); await touch('touchMove', 90, 540); await page.waitForTimeout(2600); await touch('touchEnd'); await tools(true) }
+    else { await page.locator('#view').click(); await page.keyboard.down('KeyW'); await page.waitForTimeout(2600); await page.keyboard.up('KeyW') }
+    await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: window.mapTable.eye.yaw + Math.PI * 0.8, pitch: -0.45 })); await page.waitForTimeout(300) // turned to look back over the hall
+    await shot('catwalk'); assert.equal(await page.evaluate(() => window.mapTable.eye.z), climbed, 'the walker stands on the catwalk')
+    await page.selectOption('[data-key=setting]', 'factory'); await settled(); await shot('factory'); assert.match(await where(), /^Modern factory/); assert.ok(await colours() > 60, 'the factory is drawn')
     // Three places asked for at once leave one standing.
     assert.equal(await page.evaluate(async () => {
       const { view, region, here } = window.mapTable, v = view(), r = region(), door = r.doors.find(d => d.place).id

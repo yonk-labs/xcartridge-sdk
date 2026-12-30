@@ -59,9 +59,9 @@ You can have a town to walk in before you have drawn anything.
 
 | You want | What the kit does | Module | Guide |
 | --- | --- | --- | --- |
-| A town, a harbor, an army base | Builds it from a number, in sixteen eras from castles to the future, with a real inside behind the doors | `places` | [Cities and interiors](places.md) |
+| A town, a harbor, a factory, an army base | Builds it from a number, in sixteen eras from castles to the future, with a real inside behind the doors | `places` | [Cities and interiors](places.md) |
 | Dungeons, caves, shops, jails, labs | The same call makes the rooms, the way down, and jobs that open a new place each time | `places` | [Cities and interiors](places.md) |
-| To see it in 3D | Draws those places with three.js, in low, medium and high quality, natural or drawn like a comic | `places-view` | [Cities and interiors](places.md) |
+| To see it in 3D | Draws those places with three.js, in low, medium and high quality, natural, drawn like a comic, or in black, white and red | `places-view` | [Cities and interiors](places.md) |
 | People in it | Townspeople, gangs, police, zombies and skeletons that suit the era. They walk, talk, sit, fight and fall | `people`, `people-mainstreet` | [People](people.md) |
 | Characters for a 2D game | Turns any of them into sprite sheets, and shows sprites in a 3D world | `sprite-maker`, `sprites` | [Sprite sheets](people.md#sprite-sheets-for-2d-games) |
 

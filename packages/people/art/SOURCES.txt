@@ -1,9 +1,15 @@
 people, cloth, skin, moves   made for the people builder, some of it from MakeHuman and mesh2motion parts, CC0
 Main Street people          drawn in code for the people builder, CC0
 weapons.json, library       made with Meshy on a paid plan by the same owner: shapes and pictures CC0
+  the civilians, goose,     made with Meshy 7 from pictures drawn for them, through a service whose users own what they make and may pass
+  frog, bigfoot, fridge     it on. Free to use, but not to train AI models, see below. The civilians are invented people
+  library/gear and the      made with Rodin 2.5 from pictures drawn with FLUX.2 Klein (Apache 2.0): CC0
+  odd weapons
 
 Two licences for the ready-made people in library/people.
-  Shapes and pictures   CC0. Use them for anything.
-  Skeletons and moves   For those with a .moves.glb file, these are Meshy's. Use them with their own character, changed or not, in games
+  Shapes and pictures   CC0. Use them for anything. The 16 people of the group Civilians, the goose, frog, bigfoot and fridge are not CC0:
+                        use, change, share and sell them as you like, but do not train AI models with them.
+  Skeletons and moves   For those with a licence line in library/plugin.json, these are Meshy's. They are inside the .glb files of that
+                        character. Use them with their own character, changed or not, in games
                         and in packs of characters. Do not offer them on their own, or use them on characters that were not made with Meshy.
                         https://help.meshy.ai/en/articles/900000394-animation-library-motion-and-ai-identifiers-what-your-license-covers

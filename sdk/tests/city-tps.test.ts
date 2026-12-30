@@ -159,7 +159,7 @@ test('every call is a place that works: same call, same level, and a way to its 
     expect(job.pay).toBeGreaterThan(30)
     kinds.add(sort + job.job)
   }
-  expect(kinds.size).toBe(14)
+  expect(kinds.size).toBe(17)
 }, 120000)
 
 test('a job from the pay phone to the drive home, and the phone rings with others', () => {

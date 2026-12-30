@@ -156,5 +156,5 @@ SDK on physical phones. Do that before you ship.
 
 ## License
 
-Apache-2.0. See `LICENSE` and `NOTICE`. Some characters have a second licence for their skeletons and moves:
+Apache-2.0. See `LICENSE` and `NOTICE`. Some characters have terms of their own, for their skeletons or for AI training:
 see [People](sdk/docs/people.md#licences).

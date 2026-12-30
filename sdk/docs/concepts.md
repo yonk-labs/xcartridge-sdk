@@ -42,6 +42,9 @@ All player input reaches the rules as a command: `{tick, seq, type, args}`.
 Ticks start at 1. `seq` starts at 0 and orders commands within one tick. Queue a
 command for `runtime.tick + 1` or later. A command for a past tick throws.
 
+If your rules throw on a command, the error reaches you once and the game goes on without that command. It is not in the next save either. Check a
+command in `legal`, so a bad one never gets as far as `step`, which may have changed half the state by the time it throws.
+
 ```js
 import { createRuntime } from '@xcartridge/runtime'
 

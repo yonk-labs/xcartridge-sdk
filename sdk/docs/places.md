@@ -3,7 +3,7 @@
 Four samples are built with this page: `city-fps`, `city-tps`, `city-tactics` and `city-brawler`. Look in their `rules.js`, and for the jobs in `contracts.js`, `pager.js` and `quests.js`.
 
 `places` builds a town from a seed, with something real behind each door: shops, bars, homes, hotels, offices, libraries, laboratories and jails.
-It also builds army camps, harbors and factory districts, and puts ways down to a dungeon, a cave or a sewer. It has no screen, so a shooter, a tactics game and an RPG can share it.
+It also builds army camps, harbors and factories, and puts ways down to a dungeon, a cave or a sewer. It has no screen, so a shooter, a tactics game and an RPG can share it.
 
 ## Look before you code
 
@@ -34,7 +34,7 @@ console.log(checkRegion(region).length)                                  // => 0
 | Option | Choices |
 | --- | --- |
 | `era` | `medieval`, `castle`, `japan`, `west`, `victorian`, `fifties`, `nineties`, `modern`, `future`, and seven that are drawn: `mainstreet` (a cartoon town of the 1950s with thirty shops of its own), `comic` (a city of the 1970s in ink), `comicmedieval`, `comicjapan`, `comicfuture`, `cel` (that city as a cartoon of the 1980s) and `toon` (the modern town in soft, bright colours) |
-| `setting` | `rural`, `town`, `downtown`, `city`, `harbor`, `industrial`, an army's `camp` or `base`, and two long narrow maps for a fight: `street` and `alley` |
+| `setting` | `rural`, `town`, `downtown`, `city`, `harbor`, `industrial`, an army's `camp` or `base`, and three maps for a fight: a long `street` or `alley`, and the hall of a `factory` |
 | `size` | `small`, `standard`, `large`, `huge` |
 | `type` | `village`, `crossroads`, `walled` |
 | `terrain` | `woodland`, `desert`, `jungle`: the ground and what grows there. Left out, it suits the era |
@@ -50,7 +50,7 @@ Churches, fire stations and a few landmarks have no inside yet, so their `place`
 ### Harbors, factories, camps and bases
 
 These four have no homes. Their doors lead to what fits: offices, a fish market, a mess hall, an infirmary, an armory, a command room.
-Barracks, warehouses and factories stay locked, because there is no such room yet.
+Factories open in the eras that have them: see [below](#factories). Barracks and warehouses stay locked, because there is no such room yet.
 
 ```js
 import { makeRegion, placeAt } from '@xcartridge/places'
@@ -67,6 +67,33 @@ console.log(base.town.military.motor)                                    // => t
   `Missile Launch Facility` or `Military Hospital`. Put one anywhere with `withPlace`.
 - **Containers, tanks and army trucks** are cover, like cars. `region.vehicles` lists the trucks.
 - **Large modern and 1990s towns** also get a basketball court and a baseball field: `region.town.parks`.
+
+### Factories
+
+A factory is one tall hall with machines, shelves and crates to hide behind, low rooms at the back, and a catwalk that goes round above it.
+
+```js
+import { makeRegion, placeAt, enterPlace, floorAt, canSee, FACTORY_ERAS } from '@xcartridge/places'
+
+console.log(FACTORY_ERAS.join())                                         // => victorian,comic,modern,fifties,nineties,future,comicfuture,toon,cel
+const works = makeRegion({ seed: 5, era: 'modern', setting: 'industrial' })
+const gate = works.doors.find(d => d.name === 'Foundry')
+const hall = placeAt(works, gate.id), up = hall.deck.stairs[0]           // the catwalk, and one way up to it
+
+let me = { x: up.foot.x + 1, y: up.foot.y + 0.5, z: 0 }                  // at the foot of the stairs, which are two squares wide
+for (let i = 0; i < 60; i++) {
+  const z = floorAt(hall, me.x, me.y + 0.1, me.z)                        // null when nobody can stand there
+  if (z !== null) me = { x: me.x, y: me.y + 0.1, z }
+}
+console.log(me.z === hall.deck.height)                                   // => true
+console.log(canSee(hall, me, { x: me.x, y: me.y, z: 0 }))                // => false
+```
+
+- **On one floor** the hall is a whole map without its catwalk, so a game that knows one floor needs nothing new. `city-tps` plays in factories that way.
+- **`floorAt`** is all it takes to climb: it gives the height of the ground, of a step or of the catwalk. `deck.spots` has good places for a guard and for loot up there.
+- **As a job,** `withPlace` takes the kind `factory`. In an era without factories it throws, and names the eras that have them.
+- **As a map of its own,** `makeRegion({ era: 'nineties', setting: 'factory' })` is one large hall with a loading bay at each end that stands open, for two teams.
+  `spawns` has a start for each. Its catwalk is only there to be seen.
 
 ### A street or an alley to fight through
 
@@ -205,7 +232,7 @@ const foes = spread(map, door, 6)                        // six far-apart square
 console.log(map.name, foes.length)                       // => Lost Vein 6
 ```
 
-- `kind` is `shop`, `restaurant`, `home`, `hotel`, `office`, `library`, `lab`, `prison`, `dungeon`, `sewer` or `cave`. `size` is `small`, `medium` or `large`.
+- `kind` is `shop`, `restaurant`, `home`, `hotel`, `office`, `library`, `lab`, `prison`, `factory`, `dungeon`, `sewer` or `cave`. `size` is `small`, `medium` or `large`.
 - `look` gives it other walls, floors and rock: `lava`, `stone`, `sandstone`, `canyon`, `marble`, `obsidian`, `jade`, `ice`, `overgrown`,
   `rusted` or `derelict`. `light` gives it other lamps: `torch`, `lantern`, `neon`, `moonlight`, `crystal`, `toxic`, `alarm` and more, all
   in `PLACE_LIGHTS`. The map stays the same. A whole region can do this too, in the `inside` option.
@@ -327,13 +354,15 @@ view.draw()                                   // once per frame
   | Art for the west | 2.7 MB | 2.7 MB | 6.4 MB |
 
 - **`plants`** sets grass and flowers apart from the quality: `lush`, `simple` or `off`. Lush needs `lush` or `high` art.
-- **`light`** is `day`, `sunset` or `night`. `await view.setLight('night')` changes it over the streets later.
+- **`light`** is `day`, `sunset`, `night` or `storm`, which has dark clouds of its own. `await view.setLight('storm')` changes it over the streets later.
+- **`lightning: true`** adds a flash now and then to a storm. It is off unless you ask, because bright flashes hurt some players: put a switch in
+  your settings, and call `view.setLight('storm', false)` when they turn it off. A device that asks for less motion never gets it.
 - **`doors`** lets your rules open the doors: `view.doors((x, y) => 0 to 1)`.
 
 ## Make it look like your game
 
 A style is plain data. It never changes a map, so you can restyle a finished game, or keep a style in a JSON file. Start from one of
-the eight in `STYLES`: `comic`, `cel`, `toon`, `snow`, `dust`, `ashes`, `toxic` and `candy`.
+the nine in `STYLES`: `comic`, `cel`, `toon`, `noir`, `snow`, `dust`, `ashes`, `toxic` and `candy`.
 
 ```js
 import { STYLES, checkStyle, artOf, roomStyle } from '@xcartridge/places-view'
@@ -361,6 +390,7 @@ time a door takes.
 | --- | --- |
 | `sky`, `haze`, `sun`, `shade`, `brightness` | The street's light. `power` multiplies what the time of day has |
 | `art` | Draws streets and rooms, in any era: `comic` with ink and printed dots, `cel` as a cartoon of the 1980s with film grain, `toon` as a soft modern one. See below |
+| `noir` | Prints the whole picture in black, white and crimson, over any `art`: `classic`, or with one more ink: `steel`, `neon`, `pulp`. See below |
 | `exaggerate` | Cartoon houses that bulge, lean and wear tall crooked hats. `true` is all the way, a number from 0 to 1 is part of it. See below |
 | `surfaces` | One surface wherever it is used: a `tint`, another surface with `use`, or your own picture with `image`. `paint: false` drops the colours houses and fields are painted in |
 | `rooms` | Rooms by kind, by the name on the door, or `all`. The name goes first, then the kind. A `look` starts afresh |
@@ -370,6 +400,10 @@ time a door takes.
   drawn walls and colours of their own, and need no style. A style goes first, so `art: 'comic'` puts a `toon` town in ink. Cel and toon
   have the surfaces of a city, and borrow the rest, such as thatch, from the comic. On the street everything gets an outline, your people too. Inside, only the place does. Sky, sun, lamps, looks and tints still work, `brightness` does
   not. A drawn street has surfaces of its own, such as `c_grass`, `e_grass` or `t_grass`: `view.surfaces()` lists them, and a tint for `grass` does nothing there.
+- **Noir** is a last step over everything, people too, so it needs no art of its own: `{ art: 'cel', noir: 'classic' }`. For more say,
+  `noir: { ink: '#30c8a0', dots: true, grain: true }`. What is red stays red and the rest turns black or white, so red is how you point at things.
+  `person.tint(...view.inked(view.lightAt(x, y), foe))` prints a foe in crimson and everybody else in black and white, and changes nothing in other styles.
+  Warm light and red bricks print crimson too: use white lamps, and tint such a surface grey, as `city-brawler` does.
 - **Crooked houses** fit any era and any `art`. Walls stay straight to head height, so doors, walking and the map do not change. A town
   costs about a quarter more triangles at 0.5 and half as many again at 1. Seen from above, 0.5 keeps tall roofs from hiding the street.
 - **A shader change of your own**, through `onBeforeCompile`, works on drawn rooms as it does on the plain ones. Drawn rooms keep the

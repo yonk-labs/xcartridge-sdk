@@ -34,6 +34,9 @@ async function visit(name, options) {
   // A monster only when asked for, somebody ready-made, a weapon and a move by name.
   await tools(true); await press('#one'); await pick('role', 'monster'); assert.match(await page.evaluate(() => window.peoplePage.cast()[0].who.look), /^mainstreet-/)
   await pick('era', 'ready'); await pick('look', 'skeleton-knight'); await pick('weapon', 'sword'); await pick('move', 'overhead'); assert.match(await code(), /people-art modern \.\/art\/townspeople skeleton-knight,sword,overhead[^]*moves: \['overhead'\]/); await tools(false); await shot('ready')
+  // A hat and an extra, in noir, and a dozen random fighters.
+  await tools(true); await pick('hat', 'hat-pirate'); await pick('extra', 'addon-tesla'); await pick('noir', 'steel'); assert.match(await code(), /skeleton-knight,sword,hat-pirate,addon-tesla,overhead[^]*noir: 'steel'[^]*wears/); assert.deepEqual(await page.evaluate(() => window.peoplePage.cast()[0].who.wears), ['hat-pirate', 'addon-tesla']); await tools(false); await shot('hat')
+  await tools(true); await press('#mix'); await settled(); assert.equal(await where(), '12 random fighters'); assert.equal(await page.evaluate(() => new Set(window.peoplePage.cast().flatMap(p => [...p.who.wears, p.who.weapon])).size), 36, 'no part comes twice'); await tools(false); await shot('fighters'); await tools(true); await press('#one'); await pick('hat', ''); await pick('extra', ''); await pick('noir', '')
   // Every move of the library plays on somebody.
   if (!phone) for (const m of await page.evaluate(() => [...document.querySelector('[data-key=move]').options].map(o => o.value))) await pick('move', m)
   // Sprite sheets, and the zip with its licence.

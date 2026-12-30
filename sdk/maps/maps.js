@@ -12,8 +12,8 @@ const CHOICES = {
   terrain: ['any', ...places.TOWN_SHAPES.terrains], water: places.TOWN_SHAPES.waters, condition: ['intact', 'wartorn'], vehicles: ['1', '0.5', '0.1', '0'],
 }
 // These change the picture, not the map.
-const VIEWS = { light: ['day', 'sunset', 'night'], quality: ['', 'high', 'medium', 'low'], plants: ['', 'lush', 'simple', 'off'] }
-const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }
+const VIEWS = { light: ['day', 'sunset', 'night', 'storm', 'lightning'], quality: ['', 'high', 'medium', 'low'], plants: ['', 'lush', 'simple', 'off'] }
+const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }, LIGHT = { lightning: 'Storm with lightning' }
 const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
 for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
   if ((CHOICES[key] ?? VIEWS[key])?.includes(value)) asked[key] = value
@@ -38,11 +38,12 @@ try {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), styleName = () => Object.keys(STYLES).find(n => same(STYLES[n], style)) ?? (same(style, {}) ? '' : 'mine')
 const options = () => ({ seed: asked.seed, era: asked.era, setting: asked.setting, size: asked.size, ...(asked.type !== 'any' && { type: asked.type }), ...(asked.terrain !== 'any' && { terrain: asked.terrain }), ...(asked.water !== 'none' && { water: asked.water }),
   ...(asked.condition !== 'intact' && { condition: asked.condition }), ...(asked.vehicles !== '1' && { vehicles: Number(asked.vehicles) }) })
+const light = () => asked.light === 'lightning' ? 'storm' : asked.light, noir = () => typeof style.noir === 'string' ? { ink: style.noir } : style.noir
 const own = () => ({ id: 'my-place', name: title(asked.kind), place: { kind: asked.kind, size: asked.room, seed: asked.dig, ...(asked.look && { look: asked.look }), ...(asked.lamps && { light: asked.lamps }) } })
 
 // ---- The map on the screen ----
-let region = null, here = null, view = null, drawn = '', busy = Promise.resolve(), walking = false, waiting = 0, free = false, near = null
-const eye = { x: 0, y: 0, yaw: 0, pitch: 0 }, bird = { x: 0, y: 0, high: 60 }
+let region = null, here = null, view = null, drawn = '', busy = Promise.resolve(), walking = false, waiting = 0, free = false, roof = false, near = null
+const eye = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, bird = { x: 0, y: 0, high: 60 }
 const say = text => { $('said').textContent = text }
 const map = () => places.mapAt(region, here)
 
@@ -57,12 +58,12 @@ async function show(spot) {
   const quality = asked.quality || (coarse ? 'low' : 'medium'), want = [asked.light, quality, asked.plants].join()
   if (!view || drawn !== want) {
     view?.dispose()
-    view = await placesview.createPlaceView($('view'), { THREE, GLTFLoader: THREE.GLTFLoader, quality, light: asked.light, style, ...(asked.plants && { plants: asked.plants }) })
+    view = await placesview.createPlaceView($('view'), { THREE, GLTFLoader: THREE.GLTFLoader, quality, light: light(), lightning: asked.light === 'lightning', style, open: (_, r) => !!r.town.factory && !(roof = walking), ...(asked.plants && { plants: asked.plants }) })
     drawn = want
     fit()
   }
   await view.show(region, here)
-  Object.assign(eye, { x: here.x, y: here.y, yaw: places.TURN_YAW[here.turn], pitch: 0 })
+  Object.assign(eye, { x: here.x, y: here.y, z: 0, yaw: places.TURN_YAW[here.turn], pitch: 0 })
   const { width, height } = map()
   Object.assign(bird, here.door === null ? { x: (here.x + width / 2) / 2, y: (here.y + height / 2) / 2, high: 46 } : { x: width / 2, y: height / 2 + 4, high: Math.max(12, Math.min(60, Math.max(width, height) * 0.8)) })
   // Rooms have a ceiling, so inside the page always walks.
@@ -91,6 +92,7 @@ function mode(walk) {
   walking = walk
   $('walk').setAttribute('aria-pressed', walk); $('above').setAttribute('aria-pressed', !walk)
   $('above').disabled = here.door !== null
+  if (region.town.factory && here.door === null && roof !== walking) restyle() // from above its roof would hide everything
 }
 
 // ---- The panel ----
@@ -105,7 +107,7 @@ function choice(key, list, name, change, words = {}) {
 }
 $('town').append(...Object.entries(CHOICES).map(([key, list]) => choice(key, list, key, town, key === 'vehicles' ? VEHICLES : {})))
 const redraw = () => change(() => here && show(here))
-$('town').append(...Object.entries(VIEWS).map(([key, list]) => choice(key, list, key, redraw, { '': key === 'quality' ? 'Fits this device' : 'Fits the quality' })))
+$('town').append(...Object.entries(VIEWS).map(([key, list]) => choice(key, list, key, redraw, { ...LIGHT, '': key === 'quality' ? 'Fits this device' : 'Fits the quality' })))
 $('place').append(choice('kind', places.PLACE_KINDS, 'kind', panel), choice('room', ['small', 'medium', 'large'], 'size', panel),
   choice('look', ['', ...places.PLACE_LOOKS], 'look', panel, { '': 'Like its era' }), choice('lamps', ['', ...places.PLACE_LIGHTS], 'light', panel, { '': 'Like its era' }))
 $('seed').onchange = () => { asked.seed = Math.min(999999999, Math.max(0, Math.floor(Number($('seed').value) || 0))); town() }
@@ -154,7 +156,7 @@ function panel() {
   }))
 }
 // ---- Look and feel ----
-const SKY = { day: ['#4f8ad0', '#d4e4f0', '#ffe9c4'], sunset: ['#3c5688', '#f4b07a', '#ff9648'], night: ['#050a1a', '#1e2c4c', '#90b0ff'] }
+const SKY = { day: ['#4f8ad0', '#d4e4f0', '#ffe9c4'], sunset: ['#3c5688', '#f4b07a', '#ff9648'], night: ['#050a1a', '#1e2c4c', '#90b0ff'], storm: ['#0e1628', '#515f7c', '#b6caff'] }
 /** Draws the place again in the new look. */
 const restyle = () => change(async () => {
   free = false
@@ -173,14 +175,14 @@ function control(name, type, value, set, more = {}) {
 const heading = text => Object.assign(document.createElement('h2'), { textContent: text })
 let chosen = ''
 function feel() {
-  const inside = here.door !== null, kind = inside && map().kind, sky = style.sky ?? SKY[asked.light].slice(0, 2)
+  const inside = here.door !== null, kind = inside && map().kind, sky = style.sky ?? SKY[light()].slice(0, 2)
   $('style').replaceChildren(...[['', 'As it is'], ...Object.keys(STYLES).map(n => [n, title(n)]), ...(styleName() === 'mine' ? [['mine', 'My own']] : [])].map(([v, text]) => new Option(text, v)))
   $('style').value = styleName()
   $('outside').hidden = inside; $('inside').hidden = !inside
   const range = (min, max, step = 0.05) => ({ min, max, step })
   if (!inside) $('outside').replaceChildren(
     control('Sky', 'color', sky[0], v => { style.sky = [v, sky[1]] }), control('Horizon', 'color', sky[1], v => { style.sky = [sky[0], v] }),
-    control('Sunlight', 'color', style.sun?.color ?? SKY[asked.light][2], v => { style.sun = { ...style.sun, color: v } }), control('Sun strength', 'range', style.sun?.power ?? 1, v => { style.sun = { ...style.sun, power: v } }, range(0, 2)),
+    control('Sunlight', 'color', style.sun?.color ?? SKY[light()][2], v => { style.sun = { ...style.sun, color: v } }), control('Sun strength', 'range', style.sun?.power ?? 1, v => { style.sun = { ...style.sun, power: v } }, range(0, 2)),
     control('Brightness', 'range', style.brightness ?? 1, v => { style.brightness = v }, range(0.3, 2)),
     control('Crooked houses', 'range', Number(style.exaggerate ?? 0), v => { if (v) style.exaggerate = v; else delete style.exaggerate }, range(0, 1, 0.25)),
     control('How far you see', 'range', style.haze?.[1] ?? 600, v => { if (v >= 600) delete style.haze; else style.haze = [Math.round(v / 6), v] }, range(30, 600, 10)))
@@ -193,6 +195,10 @@ function feel() {
       control('Lamp colour', 'color', now.lamp?.color ?? '#ffffff', v => { room().lamp = { ...room().lamp, color: v } }), control('Lamp strength', 'range', now.lamp?.power ?? 1, v => { room().lamp = { ...room().lamp, power: v } }, range(0, 2)),
       control('Walls', 'color', tint('wall'), v => paint('wall', v)), control('Floor', 'color', tint('floor'), v => paint('floor', v)))
   }
+  const print = noir(), ink = more => { style.noir = { ...noir(), ...more } }
+  $('print').replaceChildren(control('Print', 'select', print ? (print.ink?.[0] === '#' ? 'my own' : print.ink ?? 'classic') : '', v => { if (v) ink({ ink: v === 'my own' ? '#40c878' : v }); else delete style.noir }, { list: ['', 'classic', 'steel', 'neon', 'pulp', 'my own'], none: 'In colour' }),
+    ...print ? [...print.ink?.[0] === '#' ? [control('Extra ink', 'color', print.ink, v => ink({ ink: v }))] : [],
+      control('Shading', 'select', [print.dots ?? true ? 'dots' : '', print.grain ? 'grain' : ''].filter(Boolean).join(' and '), v => ink({ dots: v.includes('dots'), grain: v.includes('grain') }), { list: ['', 'dots', 'grain', 'dots and grain'], none: 'None' })] : [])
   const list = view ? view.surfaces().filter(n => [...placesview.TOWN_SURFACES, ...placesview.ROOM_SURFACES, ...placesview.PLAIN_SURFACES].includes(n)) : []
   if (!list.length) return $('surface').replaceChildren()
   if (!list.includes(chosen)) chosen = list.includes('grass') ? 'grass' : list[0]
@@ -207,7 +213,7 @@ $('style').onchange = () => { if ($('style').value !== 'mine') { style = structu
 $('plain').onclick = () => { style = {}; restyle() }
 $('keep').onclick = () => {
   const { looks, surfaces } = artOf(style), extra = [...new Set([...looks, ...surfaces, ...(style.art ? [style.art] : []), ...(asked.quality === 'high' ? ['high'] : asked.plants === 'lush' ? ['lush'] : [])])]
-  copy(`// npx xcartridge art ${asked.era} ./art${extra.length ? ' ' + extra.join() : ''}\nconst style = ${JSON.stringify(style, null, 2)}\nconst view = await createPlaceView(host, { THREE, GLTFLoader, art: './art/', light: '${asked.light}',${asked.quality && ` quality: '${asked.quality}',`}${asked.plants && ` plants: '${asked.plants}',`} style })\n`, 'Copied the style, and the command for its art.')
+  copy(`// npx xcartridge art ${asked.era} ./art${extra.length ? ' ' + extra.join() : ''}\nconst style = ${JSON.stringify(style, null, 2)}\nconst view = await createPlaceView(host, { THREE, GLTFLoader, art: './art/', light: '${light()}',${asked.light === 'lightning' ? ' lightning: true,' : ''}${asked.quality && ` quality: '${asked.quality}',`}${asked.plants && ` plants: '${asked.plants}',`} style })\n`, 'Copied the style, and the command for its art.')
 }
 async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); return say(done) } catch { /* no secure address: the old way below */ }
@@ -219,7 +225,7 @@ async function copy(text, done) {
 $('copy').onclick = () => copy($('code').textContent, 'Copied the code.')
 $('text').onclick = () => copy(places.textMap(map()).join('\n'), 'Copied. # is a wall, . is floor, o is low cover, + is a door.')
 $('file').onclick = () => {
-  const m = map(), data = { options: options(), ...(here.door !== null && { door: here.door, level: here.level, name: m.name }), width: m.width, height: m.height, tiles: m.tiles, players: places.playerStarts(region, here), things: places.thingsIn(region, here), ...(here.door === null && { doors: region.doors }) }
+  const m = map(), data = { options: options(), ...(here.door !== null && { door: here.door, level: here.level, name: m.name }), width: m.width, height: m.height, tiles: m.tiles, players: places.playerStarts(region, here), things: places.thingsIn(region, here), ...(m.deck && { deck: m.deck }), ...(here.door === null && { doors: region.doors }) }
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }))
   link.download = `${asked.era}-${asked.seed}${here.door === null ? '' : '-' + here.door + '-' + here.level}.json`
@@ -274,7 +280,7 @@ function reach() {
     const door = region.doors.find(d => d.place && Math.hypot(d.spot.x - eye.x, d.spot.y - eye.y) < 1.4)
     return door && { text: 'Go in: ' + (door.name === 'House' ? 'a home' : door.name), go: () => enter(door.id) }
   }
-  const way = map().exits.find(e => Math.hypot(e.x + 0.5 - eye.x, e.y + 0.5 - eye.y) < 1.5)
+  const way = eye.z < 1 && map().exits.find(e => Math.hypot(e.x + 0.5 - eye.x, e.y + 0.5 - eye.y) < 1.5)
   return way && { text: way.to === 'out' ? 'Go outside' : way.to > here.level ? 'Go down' : 'Go up', go: () => exit(way.to) }
 }
 function use() { const { go } = near; near = null; $('use').hidden = true; go() }
@@ -298,12 +304,11 @@ function frame(now) {
     let x = stick.x, y = -stick.y
     for (const code of held) { x += KEYS[code]?.[0] ?? 0; y += KEYS[code]?.[1] ?? 0; turn((TURNS[code] ?? 0) * dt * 2, 0, 1) }
     const n = Math.max(1, Math.hypot(x, y)), speed = 4.2 * dt / n, c = Math.cos(eye.yaw), s = Math.sin(eye.yaw), ground = map()
-    // A walker with a width of half a square that slides along walls.
-    const open = (px, py) => [-0.24, 0.24].every(a => [-0.24, 0.24].every(b => places.walkable(ground, px + a, py + b)))
-    const nx = eye.x + (c * y - s * x) * speed, ny = eye.y + (s * y + c * x) * speed
-    if (open(nx, eye.y)) eye.x = nx
-    if (open(eye.x, ny)) eye.y = ny
-    view.look({ ...eye, z: 1.4 })
+    // A walker with a width of half a square that slides along walls, and climbs the stairs of a factory.
+    const go = (px, py) => { const z = places.floorAt(ground, px, py, eye.z, 0.24); if (z !== null) Object.assign(eye, { x: px, y: py, z }) }
+    go(eye.x + (c * y - s * x) * speed, eye.y)
+    go(eye.x, eye.y + (s * y + c * x) * speed)
+    view.look({ ...eye, z: eye.z + 1.4 })
   } else view.look({ x: bird.x, y: bird.y + bird.high * 0.55, z: bird.high, yaw: -Math.PI / 2, pitch: -1.05 })
   if (now - waiting > 120) {
     waiting = now

@@ -48,7 +48,9 @@ export async function painter(host, sight, look, quality, on) {
 
   // ---- What stands between the eye and the squad is cut away, and rooms nobody has seen stay dark. ----
   // The rim of a hole is soft in the plain look. Drawn looks put a line around it, so there it is sharp.
-  const soften = name => { cut.cutSoft.value = STYLES[name][1].art ? 0 : 0.18 }
+  // A noir town is dim, or everything outside prints white, and its lantern is white: warm light on stone would print as red as a foe.
+  let faint = 1
+  const soften = name => { const { art, noir } = STYLES[name][1]; cut.cutSoft.value = art ? 0 : 0.18; faint = noir ? 0.35 : 1; lamp.color.set(noir ? '#ffffff' : '#ffb25e') }
   const HOLES = 16, dark = new THREE.DataTexture(new Uint8Array(4), 1, 1)
   const cut = { cutHoles: { value: Array.from({ length: HOLES }, () => new THREE.Vector3(0, 0, 0.001)) }, cutAbove: { value: 1e9 }, cutSoft: { value: 0.18 }, seenMap: { value: dark }, seenSize: { value: new THREE.Vector2(0, 0) }, lantern: { value: new THREE.Vector3(0, 0, 9) }, gloom: { value: new THREE.Vector3(1, 1, 1) } }
   soften(look)
@@ -262,7 +264,7 @@ export async function painter(host, sight, look, quality, on) {
     const glow = cut.seenSize.value.x ? Math.exp(-(((x - cut.lantern.value.x) ** 2 + (y - cut.lantern.value.y) ** 2) / cut.lantern.value.z ** 2)) : 1, gloom = cut.gloom.value.toArray()
     // Away from the lantern the street is dark, and people still have to be seen.
     const tone = light.map((l, i) => Math.max(0.5, l) * flash * (cut.seenSize.value.x ? 1 : 1.7) * mix(Math.max(0.55, gloom[i]), 1, glow))
-    person.tint(...tone.map((v, i) => v * t[i]))
+    person.tint(...view.inked(tone.map((v, i) => v * t[i]), !'hp'.includes(c.id[0]) && clock - c.hit >= 90))
     for (const m of c.kit) m.material.color.setRGB(...tone)
     if (!c.fell) put(shade, x, 0.03, y, 0, 0.36 * c.big)
   }
@@ -481,7 +483,7 @@ export async function painter(host, sight, look, quality, on) {
     marks(run, map, now, calm, ui)
 
     lamp.position.set(holder.x, 2.1, holder.y)
-    lamp.intensity = (street ? run.step >= 5 && !run.away ? DAWN.lamp : NIGHT.lamp : 9) * s * s * (calm ? 1 : 1 + Math.sin(now / 90) * 0.03 + Math.sin(now / 37) * 0.02)
+    lamp.intensity = (street ? run.step >= 5 && !run.away ? DAWN.lamp : NIGHT.lamp : 9) * faint * s * s * (calm ? 1 : 1 + Math.sin(now / 90) * 0.03 + Math.sin(now / 37) * 0.02)
 
     // What stands still and belongs to the quest.
     const lantern = things.find(t => t.kind === 'lamp') ?? (fight?.hold ? ui.lantern : null), relic = things.find(t => t.kind === 'relic')
@@ -664,7 +666,7 @@ export async function painter(host, sight, look, quality, on) {
     renderer.toneMappingExposure = 1.15
     if (!run || run.at.door === null) {
       const m = saved ? DAWN : NIGHT
-      sun.color.set(m.sun[0]); sun.intensity = m.sun[1]; hemi.color.set(m.hemi[0]); hemi.groundColor.set(m.hemi[1]); hemi.intensity = m.hemi[2]; scene.environmentIntensity = m.glow
+      sun.color.set(m.sun[0]); sun.intensity = m.sun[1] * faint; hemi.color.set(m.hemi[0]); hemi.groundColor.set(m.hemi[1]); hemi.intensity = m.hemi[2] * faint; scene.environmentIntensity = m.glow
       return
     }
     // The ceiling goes, and cut walls get a dark top.

@@ -2,6 +2,35 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.30
+
+Added:
+
+- **Factories you can walk in.** Tall halls with machines and a catwalk that you climb with `floorAt`, behind the doors of industrial towns, as a job with
+  `withPlace`, or as one large hall for two teams with `setting: 'factory'`. Sublevel has jobs in them. See [Factories](sdk/docs/places.md#factories).
+- **Noir,** an art style that prints streets, rooms and people in black, white and crimson, with one more ink if you like. All four walkable-town samples
+  have it under Art style. `view.inked` keeps foes red and everybody else not.
+- **A thunderstorm** as the light over a town, with lightning only when you ask for it.
+- **People can wear things:** 20 hats and 20 extras that fit anybody, 16 everyday people of the 1950s to today, and 24 odd weapons. `people.fighters` deals
+  random gangs from them.
+- **Each weapon strikes in its own way.** A knife stabs and a hammer comes down. Copy the art again with `people-art` to get it: an old folder goes on as before.
+
+Changed:
+
+- Six hair and clothing parts whose licence was unclear are gone. 48 outfits have other parts in their place, so some people look a little different.
+- Somebody with a weapon keeps it out of their own body and the floor. The game works that out between frames, once for each body and weapon, so loading takes no longer.
+- `people-art` counts hats and extras in, and a weapon in the copied list names only the attacks that came along.
+- Twenty of the new people have a limit of their own: use them freely, but do not train AI models with them. See
+  [Licences](sdk/docs/people.md#licences).
+
+Fixed:
+
+- **One command that crashed the rules could end a game for good.** It stayed in line and in the save, so the game crashed again on every try and after every
+  reload. Now it is dropped, the error reaches you once, and a save that is already stuck comes free.
+- **A debug report keeps the moves that led to a crash** when the game goes on afterwards. They are a recording of their own, before the latest one.
+- **Lantern Company got stuck on skills that need no target.** With Guard chosen, a tap on a foe left a grey "Choose a target". Now it is an attack, and a tap
+  on a friend or a free square works as usual too. With Cleave chosen, a tap on a foe it reaches means Cleave.
+
 ## 2.0.0-alpha.29
 
 Fixed:

@@ -518,9 +518,19 @@ function preview() {
   $('commit').disabled = !now.type || !!paint.busy
   $('commit').textContent = now.type ? now.label : sel.skill ? 'Choose a target' : 'Choose a square'
 }
+/** A skill like Guard needs no target. With one chosen, somebody it reaches stands for the skill itself, and any other square is a change of mind. */
+function meant(cell) {
+  const u = hero(), def = u && sel.skill && skillOf(u, sel.skill)
+  if (!def || def.at !== 'self' || cell === u.cell) return cell
+  const side = unitAt(state.run, cell)?.side
+  if (def.area && !ready(state.run, u, sel.skill) && side === (def.attack || def.dazes ? 'foe' : 'hero') && covers(state.run, u, sel.skill, u.cell).includes(cell)) return u.cell
+  drop()
+  return cell
+}
 /** Points at a square. Doing so again, or a click when moves are not asked for, does it. */
 function aim(cell, press) {
   if (cell === null || paint.busy) return
+  cell = meant(cell)
   const there = unitAt(state.run, cell)
   if (there?.side === 'hero' && !sel.skill && there.id !== sel.who) { pick(there.id); return }
   const again = sel.fixed && sel.aim === cell
@@ -567,7 +577,7 @@ function nudge(x, y) {
   if (!from) return
   const q = Math.round((paint.want.yaw + Math.PI / 2) / (Math.PI / 2)), [dx, dy] = [[x, y], [-y, x], [-x, -y], [y, -x]][((q % 4) + 4) % 4]
   ui.cursor = { x: Math.max(0, Math.min(map.width - 1, Math.floor(from.x) + dx)) + 0.5, y: Math.max(0, Math.min(map.height - 1, Math.floor(from.y) + dy)) + 0.5 }
-  sel.aim = cursorCell(); sel.fixed = false
+  sel.aim = meant(cursorCell()); sel.fixed = false
   preview()
 }
 const deck = u => [...skillsOf(u), 'potion', 'flask']

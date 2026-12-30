@@ -1,5 +1,5 @@
 // Makes sprite sheets from people, in the browser. A page for making art uses this. A game only needs `sprites`.
-import type { People, PeopleStyle, Want, Who } from './people.js'
+import type { People, PeopleNoir, PeopleStyle, Want, Who } from './people.js'
 import type { SpriteData } from './sprites.js'
 import { makeSheets as maker } from './sheets.js'
 
@@ -23,13 +23,14 @@ export type SheetOptions = {
   layout?: 'packed' | 'grid'
   type?: 'png' | 'webp'
   style?: PeopleStyle
+  noir?: PeopleNoir | null
 }
 export type Sheets = { images: Record<string, HTMLCanvasElement>; data: SpriteData; /** Pictures that did not fit. Always empty, or something is wrong. */ cut: string[] }
 const makers = new WeakMap<object, any>(), of = (people: People) => { let m = makers.get(people); if (!m) makers.set(people, m = maker(people.kit)); return m }
 
 /** Draws somebody from every side. The moves must be in the art folder: `people-art` copies the ones you name. */
-export async function makeSheets(people: People, want: Want | Who, { style, ...options }: SheetOptions = {}): Promise<Sheets> {
-  const figure = await people.figure(want, style)
+export async function makeSheets(people: People, want: Want | Who, { style, noir, ...options }: SheetOptions = {}): Promise<Sheets> {
+  const figure = await people.figure(want, style, noir)
   try { return await of(people).sheets(people.kit.renderer, figure, options) } finally { figure.dispose() }
 }
 /** One zip: the images, `sprites.json`, lists for Phaser and PixiJS, and how to use them. `more` adds files, as text or bytes. */

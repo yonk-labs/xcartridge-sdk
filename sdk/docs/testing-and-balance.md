@@ -136,8 +136,8 @@ console.log(bad.error, bad.runtime.view().total) // => Bad die 9
 ```
 
 - `{ until: 40 }` stops early, so you can step up to the bug.
-- `{ which: 0 }` picks the recording from before a reload or restart. The default is
-  the latest.
+- A report holds up to three recordings: from before a reload or restart, up to a crash the game went on after,
+  and the latest. The default is the latest. `{ which: 0 }` picks the first.
 - A report carries the build that `stamp` wrote into the page, or the version you passed if
   there is none. Pass `{ build }` with the build you are running, and `otherBuild` tells you
   when they differ.

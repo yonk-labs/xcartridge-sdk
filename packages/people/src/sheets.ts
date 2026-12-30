@@ -798,7 +798,7 @@ var sheets = (() => {
     const sun = new T.DirectionalLight(16774372, 2.3);
     sun.position.set(-2.2, 4.5, 3.2);
     scene.add(sun);
-    const blob = new T.Mesh(new T.CircleGeometry(0.34, 32), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.32, depthWrite: false }));
+    const blob = new T.Mesh(new T.CircleGeometry(0.34, 32), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: figure.config?.noir ? 1 : 0.32, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     blob.position.y = 4e-3;
     blob.visible = shadow;
@@ -869,7 +869,7 @@ var sheets = (() => {
       renderer.setClearColor(0, 0);
       renderer.shadowMap.enabled = false;
       import_art.line.share.value = 9;
-      import_art.line.most.value = Math.max(ink[1], 1 / ppm / (0, import_art.wide)(figure.config?.art));
+      import_art.line.most.value = Math.max(ink[1], 1 / ppm / (0, import_art.wide)(figure.config?.noir && figure.config.art === "regular" ? "comic" : figure.config?.art));
       const sheet = () => {
         const c = document.createElement("canvas");
         c.width = WIDTH;
@@ -885,7 +885,7 @@ var sheets = (() => {
       };
       for (const p of plan) {
         const w = p.box.max.x - p.box.min.x, h = p.box.max.y - p.box.min.y;
-        notes[p.m] = { label: p.label, seconds: +p.c.duration.toFixed(3), fps: +(p.n / p.c.duration).toFixed(2), loop: p.loop, ...layout === "grid" && { cell: [w, h], feet: [-p.box.min.x, -p.box.min.y] }, frames: Object.fromEntries(faces.map((f) => [f, []])) };
+        notes[p.m] = { label: p.label, ...figure.about(p.move)?.strike && { strike: figure.about(p.move).strike }, seconds: +p.c.duration.toFixed(3), fps: +(p.n / p.c.duration).toFixed(2), loop: p.loop, ...layout === "grid" && { cell: [w, h], feet: [-p.box.min.x, -p.box.min.y] }, frames: Object.fromEntries(faces.map((f) => [f, []])) };
         if (layout === "grid") pages.push(Object.assign(document.createElement("canvas"), { width: w * p.n, height: h * faces.length }));
       }
       each((p, f, i2) => {

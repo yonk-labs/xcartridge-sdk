@@ -33,6 +33,17 @@ test('more comes by name: another outfit, somebody ready-made with their moves, 
   if (models['hazmat-zombie'].clips) expect(names).toContain('library/' + models['hazmat-zombie'].clips.file)
   expect(Object.keys(json(files, 'moves/moves.json').moves)).toEqual(expect.arrayContaining(['pistol-aim', 'pistol-fire', 'walk', 'punch']))
 })
+test('a weapon brings its attack and the one of its hold, and hats and extras come by name, alone', () => {
+  const files = peopleFiles('sdk', 'west', 'knife,hat-pirate,addon-tesla'), names = files.map(([f]) => f), { gear } = json(files, 'library/plugin.json')
+  expect(Object.keys(json(files, 'moves/moves.json').moves)).toEqual(expect.arrayContaining(['dagger-stab', 'sword-swing']))
+  expect(Object.keys(gear)).toEqual(['hat-pirate', 'addon-tesla'])
+  for (const g of Object.values<any>(gear)) for (const q of ['low', 'mid']) expect(names).toContain('library/' + g.file.replace('{detail}', q))
+  expect(names.filter(f => f.includes('/gear/')).length).toBe(4)
+})
+test('a weapon names only the attacks that came along, and the others once they are asked for', () => {
+  const attacks = (wanted: string) => json(peopleFiles('sdk', 'medieval', wanted), 'library/plugin.json').weapons['arming-sword'].attacks
+  expect(attacks('arming-sword')).toEqual(['sword-swing']); expect(attacks('arming-sword,slash-combo')).toEqual(['sword-swing', 'slash-combo'])
+})
 test('the command writes them with their licence, and names what it does not know', () => {
   const dir = tmpTestDir('sdk-people-'), said = writePeople('sdk', 'west', dir)
   expect(said.bytes).toBeGreaterThan(3e6); expect(readFileSync(join(dir, 'SOURCES.txt'), 'utf8')).toMatch(/Two licences/); expect(existsSync(join(dir, 'LICENSE.txt'))).toBe(true)

@@ -77,6 +77,7 @@ const SETTINGS = {
   town:     {},
   harbor:   { waterfront: true },
   industrial: { industrial: true },
+  factory:  { indoor: true },
   camp:     { military: true },
   base:     { military: true },
   downtown: { grid: true, street: 2, bw: 14, bh: 14, lot: [5, 8], tall: 0.6, fill: { low: 0.55, medium: 0.8, high: 1 } },
@@ -159,6 +160,13 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
           else if (d <= radius + 1.2 && rand() < 0.18) g[r][c] = T.RUBBLE;
         }
     }
+  }
+
+  if (S.indoor) {
+    const town = { seed, era, density, type, setting, water:'none', size, condition:'intact', width:W, height:H, lot:null, tiles:g, buildings:[] };
+    factoryMap(town, int);
+    town.players = spread(g, town.spawns.A[0], 16);
+    return town;
   }
 
   if (S.military || S.waterfront || S.industrial) {
@@ -722,6 +730,66 @@ function freightYard(town, site, rand, int, x, y, w, h, lift) {
     }
     if (site.modern) site.cargo.push({kind:'container',x:x+c,y:y+r,w:across?3:1,h:across?1:3,stacked,color:int(0,4)});
   }
+}
+
+// Two loading courts and one through aisle. The tile grid represents the floor
+// under the galleries. The stairs and decks describe the second walkable level.
+function factoryMap(town, int) {
+  const {width:W, height:H, tiles:g, density} = town;
+  const mid = Math.floor(H/2), left = 6, right = W-7, front = 3, back = H-4;
+  const L = Math.floor(W*.24), R = W-L-2, N = Math.max(12, Math.round(H*.29)), S = H-N-2;
+  const f = town.factory = {
+    left, right, front, back, bay:mid-3, opening:6, height:3.4, ceiling:9,
+    walkways: [L,R].map(x => ({x,y:N,w:2,h:S+2-N})),
+    stairs: [{x:L,y:S+2,w:2,h:6,up:-1}, {x:R,y:N-6,w:2,h:6,up:1}],
+    machines: [], posts: []
+  };
+  for (const y of [N,mid-1,S]) f.walkways.push({x:L+2,y,w:R-L-2,h:2});
+  for (let y=0; y<H; y++) for (let x=0; x<W; x++) {
+    const side = x===left || x===right, end = y===front || y===back;
+    const inside = x>=left && x<=right && y>=front && y<=back;
+    g[y][x] = !x || !y || x===W-1 || y===H-1 ? T.FENCE
+      : y>=f.bay && y<f.bay+f.opening ? T.ROAD
+      : !inside ? T.PATH : side || end ? T.WALL : T.PLAZA;
+  }
+  function occupy({x,y,w,h}, tile) {
+    for (let j=y; j<y+h; j++) g[j].fill(tile,x,x+w);
+  }
+  for (const stair of f.stairs) occupy(stair,T.COVER);
+  // Pairs of columns carry the center bridge above the loading lane.
+  const spans = Math.ceil((R+1-L)/10);
+  for (const y of [N,mid-3,mid+2,S+1]) for (let i=0; i<=spans; i++) {
+    const x = L+Math.round(i*(R+1-L)/spans);
+    f.posts.push({x,y});
+    g[y][x] = T.RAMPART;
+  }
+  function machine(kind,x,y,w,h) {
+    const m = {kind,x,y,w,h,paint:int(0,2)};
+    f.machines.push(m);
+    occupy(m,T.RAMPART);
+  }
+  // Leave service paths between lines and keep both stair landings clear.
+  const gap = {low:6,medium:4,high:2}[density];
+  const length = R-L-6, lines = Math.ceil(length/(8+gap));
+  const rows = [Math.min(N+3,mid-5), Math.max(S-3,mid+3), N-5, S+5];
+  if (H>=64 && density!=='low') rows.push(mid-6,mid+4);
+  for (const y of rows) {
+    const outer = y<N || y>S;
+    if (outer && density==='low') continue;
+    const run = length/lines;
+    for (let i=0; i<lines; i++) {
+      const x = L+4+Math.floor(i*run)+int(0,1);
+      machine(outer && int(0,1) ? 'stock' : 'press',x,y,Math.max(4,Math.floor(run)-gap+int(0,1)),2);
+    }
+  }
+  for (const x of [left+2,right-3]) for (let y=front+3; y<back-3; y+=gap+2) {
+    if (y+2>f.bay-1 && y<f.bay+f.opening+1) continue;
+    machine('tank',x,y,2,2);
+  }
+  for (const x of [2,W-4]) for (const y of [f.bay-5, f.bay+f.opening+2])
+    machine('stock',x,y,2,3);
+  const squad = x => [[x,mid],[x+1,mid],[x,mid+1],[x+1,mid+1]];
+  town.spawns = {A:squad(1),B:squad(W-3)};
 }
 
 function industrialMap(town, rand, int, vehicles) {
