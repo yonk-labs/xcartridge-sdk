@@ -1,10 +1,11 @@
-import {runtime,puzzleboard} from './sdk.js'
-import {play,list,$} from './shell.js'
+import {runtime,puzzleboard,input} from './sdk.js'
+import {play,list,$,manifest} from './shell.js'
 
 const staff=[['Nia','night','red','north'],['Sol','day','blue','north'],['Ari','day','red','south'],['Fen','night','blue','south']]
 const sources=['Time log','Badge scanner','Door camera']
 let render
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['pause']}),
   title:'Night Wire',genre:'Investigation  /  Relay theft',
   goal:'A relay went missing. Check two independent records, compare the staff profiles, then name the thief. Each record reveals one attribute.',
   buttons:{logs:'Check records',suspects:'Staff profiles'},setup(act){render=list(4,act)},

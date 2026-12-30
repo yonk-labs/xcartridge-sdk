@@ -1,13 +1,22 @@
 // Change pixel cost only after a sustained trend. Apply resize at a frame boundary. If the lowest
 // ratio is no faster, the screen itself is slow (30 Hz to save power, or 50 Hz). That pace then counts as
 // healthy and sharpness comes back. Anything well below that pace still lowers the ratio.
-export function resolutionController(maxDpr = 2, windowSize = 45) {
-  if (!Number.isFinite(maxDpr) || maxDpr < 1 || !Number.isSafeInteger(windowSize) || windowSize < 1)
+export function resolutionController(maxDpr = 2, windowSize = 45, { least = 1, pixels = Infinity }: {
+  /** The lowest ratio it may go to. Below 1 a picture is softer than the screen, which a drawn 3D scene can stand. */
+  least?: number
+  /** About how many pixels to start with. Give `ratio` the size of the canvas too, and a large window starts lower instead of slow. */
+  pixels?: number
+} = {}) {
+  if (!Number.isFinite(maxDpr) || maxDpr < 1 || !Number.isSafeInteger(windowSize) || windowSize < 1 || !(least > 0 && least <= 1) || !(pixels > 0))
     throw Error('Invalid resolution policy')
   const cap = Math.min(2,maxDpr)
-  let dpr = cap, frames = 0, sum = 0, healthy = 0, before = 0, pace = 0
+  let dpr = cap, top = cap, frames = 0, sum = 0, healthy = 0, before = 0, pace = 0, started = false, raised = false, wait = 3
   return {
-    ratio(device: number) { return Math.min(dpr,Math.max(1,device)) },
+    /** The ratio to use on a screen of this pixel ratio. `area` is the width times the height of the canvas in CSS pixels. */
+    ratio(device: number, area?: number) {
+      if (!started && area && area > 0) { started = true; top = dpr = Math.min(dpr,Math.max(1,device),Math.max(least,Math.floor(Math.sqrt(pixels / area) * 4) / 4)) }
+      return Math.min(dpr,Math.max(1,device))
+    },
     sample(ms: number) {
       if (!Number.isFinite(ms) || ms <= 0) return false
       // One long stall, such as coming back to the tab, is not a trend.
@@ -19,12 +28,15 @@ export function resolutionController(maxDpr = 2, windowSize = 45) {
       if (mean < 17.2) pace = 0
       healthy = mean < Math.max(17.2,pace * 1.05) ? healthy+1 : 0
       if (mean > Math.max(18.5,pace * 1.15)) {
-        if (dpr === cap) before = mean
-        if (dpr > 1) dpr = Math.max(1,dpr-.25)
+        if (dpr >= top) before = mean
+        // A step up that did not hold is tried again later and later, not every few seconds.
+        if (raised) wait = Math.min(wait * 4,200)
+        if (dpr > least) dpr = Math.max(least,dpr-.25)
         // No screen is slower than about 24 Hz, so anything above that is the device.
-        else if (cap > 1 && mean < 42 && mean > before * .95) { pace = mean; dpr = cap }
+        else if (cap > 1 && mean < 42 && mean > before * .95) { pace = mean; dpr = top }
       }
-      if (healthy >= 3) { dpr = Math.min(cap,dpr+.25); healthy = 0 }
+      if (healthy >= wait) { dpr = Math.min(cap,dpr+.25); healthy = 0 }
+      raised = dpr > prev
       return dpr !== prev
     },
   }

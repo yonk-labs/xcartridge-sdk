@@ -1,0 +1,3 @@
+people   made with Meshy on a paid plan for the samples. Shapes and pictures: Apache-2.0, like the SDK.
+         The skeletons inside them are Meshy's. Use them with these characters, changed or not, but not on their own or on others.
+         https://help.meshy.ai/en/articles/900000394-animation-library-motion-and-ai-identifiers-what-your-license-covers

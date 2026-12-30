@@ -23,7 +23,7 @@ const CLIPS = {
   hurt: slide(240, 110, 0.25, 0.5), die: slide(330, 50, 1, 0.45), pick: notes([784, 1175], 0.07, 0.13), key: notes([659, 880, 1319], 0.09, 0.14),
   door: both(hiss(0.5, 0.08, 6, 1.2), slide(90, 60, 0.4, 0.3)), locked: notes([196, 165], 0.11, 0.2), empty: clang(1300, 0.06, 60, 0.15), reload: notes([420, 520, 640], 0.32, 0.1),
   wake: notes([330, 415], 0.06, 0.12), windup: slide(300, 900, 0.3, 0.16), phase: clang(196, 1.6, 2.4, 0.4), alarm: notes([880, 660, 880, 660], 0.13, 0.12), lamp: notes([523, 659, 784], 0.09, 0.14),
-  won: notes([523, 659, 784, 1047, 784, 1047], 0.13, 0.14), lost: notes([392, 330, 262, 196], 0.2, 0.14), step: hiss(0.06, 0.12, 50, 0.5),
+  won: notes([523, 659, 784, 1047, 784, 1047], 0.13, 0.14), lost: notes([392, 330, 262, 196], 0.2, 0.14), step: hiss(0.06, 0.12, 50, 0.5), dodge: hiss(0.22, 0.14, 13, 0.6), kick: both(hiss(0.14, 0.2, 22, 0.7), clang(190, 0.25, 16, 0.3)),
 }
 // A slow loop: two clocks that tick against each other, a low hum and a music box that keeps losing its place.
 const BOX = [440, 0, 523, 0, 659, 0, 0, 0, 587, 0, 523, 0, 494, 0, 0, 0, 440, 0, 349, 0, 415, 0, 0, 0, 494, 0, 415, 0, 440, 0, 0, 0], BEAT = 0.36

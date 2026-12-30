@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#120a2b">
+<title>Sublevel</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body data-screen="title">
+<div id="view" aria-hidden="true"></div>
+<div id="rim"></div>
+<canvas id="sight" aria-hidden="true"></canvas>
+<div id="front" aria-hidden="true"></div>
+
+<div id="hud">
+  <div id="body"><b id="hp" role="img"></b><i id="ready" aria-hidden="true"></i><span id="kit"></span></div>
+  <div id="tops"><button id="pack-open" type="button">Pack</button><button id="chart-open" type="button">Map</button><button id="pause" type="button">Pause</button></div>
+  <p id="goal"><i aria-hidden="true"></i><span></span></p>
+  <div id="boss" hidden><span></span><i></i></div>
+  <p id="hint"></p>
+</div>
+<div id="chart" hidden><canvas aria-label="Map"></canvas></div>
+<div id="stick" hidden><i></i></div>
+<button id="offer" type="button" hidden></button>
+<div id="hands">
+  <button id="heal" type="button"></button>
+  <div id="tools" aria-label="Guns"></div>
+  <div id="moves"><button id="dodge" type="button">Dodge</button><button id="crouch" type="button" aria-pressed="false">Duck</button><button id="melee" type="button" hidden>Kick</button></div>
+  <button id="fire" type="button" aria-label="Fire">Fire</button>
+</div>
+<div id="curtain" role="status"></div>
+
+<main>
+<section id="title">
+  <h1>Sub<wbr>level</h1>
+  <p id="story">Something climbed out of a manhole tonight. You are Ray, and you fix the pipes. Find the lab under the city and stop what is in it.</p>
+  <button id="play" class="big" type="button" disabled>Loading the city…</button>
+  <button id="setup-open" type="button" hidden>New game</button>
+  <button id="settings-open" type="button">Settings</button>
+  <button id="fresh" type="button" hidden>Start again</button>
+</section>
+
+<section id="setup" class="card" aria-labelledby="setup-title">
+  <h2 id="setup-title">New game</h2>
+  <div id="modes" role="group" aria-label="How hard"></div>
+  <p id="mode-note"></p>
+  <button id="story-start" class="big" type="button">Start the night</button>
+  <button id="calls-start" type="button">Only pager jobs</button>
+  <p id="setup-note">Pager jobs are in places that did not exist before: drains, labs, offices, roadblocks and whole districts.</p>
+  <button id="setup-back" type="button">Back</button>
+</section>
+
+<section id="goods" role="dialog" aria-label="Pack and shops"></section>
+
+<section id="talk" class="card" role="dialog" aria-labelledby="talk-title">
+  <h2 id="talk-title"></h2>
+  <div id="words"></div>
+  <button id="talk-done" class="big" type="button">Done</button>
+</section>
+
+<section id="calls" class="card" role="dialog" aria-labelledby="calls-title">
+  <h2 id="calls-title">Three people need you</h2>
+  <ul id="pages"></ul>
+  <button id="calls-done" type="button">Hang up</button>
+</section>
+
+<section id="settings" class="card" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <div id="options"></div>
+  <p id="keys"></p>
+  <button id="settings-back" class="big" type="button">Done</button>
+</section>
+
+<section id="paused" class="card" role="dialog" aria-labelledby="paused-title">
+  <h2 id="paused-title">Paused</h2>
+  <canvas id="plan" aria-label="Map"></canvas>
+  <p id="paused-note"></p>
+  <button id="resume" class="big" type="button">Resume</button>
+  <button id="paused-settings" type="button">Settings</button>
+  <button id="leave" type="button">Leave</button>
+</section>
+
+<section id="result" class="card" role="dialog" aria-labelledby="result-title">
+  <h2 id="result-title">The city can sleep</h2>
+  <p id="stars"></p>
+  <ul id="tally"></ul>
+  <p id="note"></p>
+  <button id="stay" class="big" type="button">Keep the pager on</button>
+  <button id="again" type="button">New game</button>
+</section>
+</main>
+
+<small id="save" role="status"></small>
+<p id="status" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>

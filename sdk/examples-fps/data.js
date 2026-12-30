@@ -29,7 +29,7 @@ export const ITEMS = {
   arc: { name: 'Arc coil', gun: 'arc' },
   flare: { name: 'Flare launcher', gun: 'flare' },
 }
-export const PLAYER = { hp: 100, speed: 0.058, radius: 0.24, tall: 0.75, eye: 0.55, guns: ['bolt'], ammo: { cells: 0, flares: 0 }, most: { cells: 24, flares: 10 } }
+export const PLAYER = { hp: 100, speed: 0.058, radius: 0.24, tall: 0.75, eye: 0.55, run: 1.5, crouch: { tall: 0.48, eye: 0.34, speed: 0.5 }, dodge: { ticks: 16, safe: 10, speed: 0.12, rest: 42 }, kick: { damage: 12, reach: 0.7, push: 1.1, wait: 38 }, guns: ['bolt'], ammo: { cells: 0, flares: 0 }, most: { cells: 24, flares: 10 } }
 
 /** `alarm` is how many Mites come when a card is taken, and when the Array loses a plate. */
 export const MODES = {

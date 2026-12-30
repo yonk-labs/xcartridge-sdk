@@ -1,5 +1,6 @@
 import {debug,input,runtime,storage,ui} from './sdk.js'
 export const $=selector=>document.querySelector(selector)
+export const manifest=await (await fetch('./game.manifest.json')).json()
 export function board(size,action){
   return ui.tileButtons($('#stage'),size,size,i=>action('cell',i)).cells
 }
@@ -18,15 +19,21 @@ export const rulesOf=game=>({
   }
 })
 export async function play(game){
-  const manifest=await (await fetch('./game.manifest.json')).json()
   const fixed=manifest.scheduler==='fixed'
   document.title=$('h1').textContent=game.title
   $('#label').textContent=game.genre
-  $('#goal').textContent=game.goal
+  // The player's keys, pad buttons and touch choices. The tip names them, so it follows a change.
+  const buttons=game.bindings
+  input.touchStyle(buttons);void buttons.learnKeyboard()
+  function tip(){
+    const device=input.connectedPad()?'pad':matchMedia('(pointer:coarse)').matches?'touch':'keys'
+    $('#goal').textContent=game.goal+(game.tip&&device!=='touch'?' '+buttons.text(game.tip,device):'')
+  }
+  tip();buttons.onChange(tip);addEventListener('gamepadconnected',tip)
   let slot,old,damaged=false,revision=0,blocked=false
   try{
     slot=await storage.openSlot(manifest.id,'main',indexedDB,{keep:2,every:10})
-    ;({snapshot:old,damaged}=await storage.loadOrRepair(slot))
+    ;({snapshot:old,damaged}=await storage.loadOrRepair(slot,s=>!!runtime.createRuntime(manifest,rulesOf(game),103,s)))
     revision=old?.revision??0
     $('#save').textContent=damaged?(old?'Save was damaged · went back to an older one':'Save was damaged · started again'):'Saved · '+revision
   }catch{
@@ -101,10 +108,20 @@ export async function play(game){
     }else button.onclick=()=>act(name)
     $('nav').append(button)
   }
-  addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat)$('#pause').click()})
-  if(game.controls){
-    controls=input.bindInput($('nav'),game.controls,game.keys,()=>!gameLoop.paused)
-  }
+  // A game with held buttons reads keys and pad every frame. Its own name for an action is what gets saved.
+  const as=name=>game.commands?.[name]??name
+  if(game.controls)controls=input.bindInput($('nav'),game.controls,buttons.keys,()=>!gameLoop.paused&&!$('dialog[open]'))
+  // In the other games a key or pad button presses the button on screen with the same name.
+  input.listen(buttons,{
+    go(name,event){
+      const button=$('#'+as(name))
+      if(event?.repeat||$('dialog[open]')||!button||controls&&name!=='pause')return false
+      button.click()
+    },
+    // The stick steers a running game, so it only walks the buttons when there is one to choose.
+    menu:()=>!controls||gameLoop.paused?$('main'):$('nav button:not([data-action]):enabled')?$('nav'):$('#stage')
+  })
+  $('#controls').onclick=()=>{if(!blocked){pause();void input.openControls(buttons)}}
   addEventListener('blur',pause)
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
   game.setup?.(act)
@@ -113,10 +130,11 @@ export async function play(game){
   if(recorder){recorder.attach(gameLoop);debug.recorderPanel(recorder)}
   let lastSave=0
   function frame(now){
+    controls?.pollPad(input.connectedPad(),buttons.pad)
     if(!gameLoop.paused&&!game.finished(gameLoop.view())){
       const steps=gameLoop.frame(now,tick=>{
         const {move,button}=controls?.flush()??{move:[]}
-        gameLoop.enqueue({tick,seq:0,type:'frame',args:button?[...move,button]:move})
+        gameLoop.enqueue({tick,seq:0,type:'frame',args:(button?[...move,button]:move).filter(a=>a!=='pause').map(as)})
       })
       if(steps){
         draw()

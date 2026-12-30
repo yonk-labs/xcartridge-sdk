@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0-alpha.26",
+  "version": "2.0.0-alpha.27",
   "modules": {
     "contracts": {},
     "opponents": {},
@@ -119,7 +119,12 @@
         "quest-graph/src/quest-graph"
       ]
     },
-    "rpg-ui": {},
+    "rpg-ui": {
+      "dependencies": [
+        "input",
+        "inventory"
+      ]
+    },
     "tactics": {
       "seeds": [
         "strategy-core/src/grid",
@@ -188,6 +193,56 @@
         "quest-graph/src/quest-graph",
         "missions/src/requirement",
         "strategy-core/src/pathfind"
+      ]
+    },
+    "places": {
+      "seeds": [
+        "place-maps/src/places",
+        "place-maps/src/town",
+        "place-maps/src/interior",
+        "place-maps/src/vehicles",
+        "place-maps/src/jobs",
+        "common/src/rng"
+      ]
+    },
+    "places-view": {
+      "seeds": [
+        "place-maps/src/places",
+        "place-maps/src/town",
+        "place-maps/src/interior",
+        "place-maps/src/vehicles",
+        "place-view/src/engine",
+        "place-view/src/view",
+        "place-view/src/style",
+        "place-view/src/effects",
+        "place-view/src/follow"
+      ]
+    },
+    "people": {
+      "seeds": [
+        "people/src/people",
+        "people/src/library"
+      ]
+    },
+    "people-mainstreet": {
+      "seeds": [
+        "people/src/mainstreet"
+      ]
+    },
+    "sprites": {
+      "seeds": [
+        "people/src/sprites",
+        "people/src/player"
+      ]
+    },
+    "sprite-maker": {
+      "seeds": [
+        "people/src/sprite-maker",
+        "people/src/sheets",
+        "people/src/people",
+        "people/src/library",
+        "people/src/sprites",
+        "people/src/player"
       ]
     },
     "city": {

@@ -139,6 +139,8 @@ minute written as steps.
 - `{{sdk}} starters` lists the samples. Pick the closest by what the player does,
   not by theme.
 - `{{sdk}} components` lists the ready-made parts.
+- For a walkable town, houses to enter, a dungeon or a cave: `{{sdk}} maps <folder>` makes a page to pick one with
+  the person. It hands out the code.
 - For a game that is not on this SDK: keep its engine. List only the parts that would
   replace something weak, one at a time, and let the person choose.
 

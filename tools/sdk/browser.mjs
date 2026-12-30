@@ -17,7 +17,7 @@ const metadata = JSON.parse(execFileSync(process.execPath,['sdk/cli/bin.mjs','ne
 const server = createServer((req,res) => {
   const file = req.url.split('?')[0].slice(1) || 'index.html'
   if (!metadata.files.includes(file)) return res.writeHead(file === 'favicon.ico' ? 204 : 404).end()
-  res.writeHead(200,{'Content-Type':{'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.webp':'image/webp','.txt':'text/plain'}[extname(file)]})
+  res.writeHead(200,{'Content-Type':{'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.webp':'image/webp','.jpg':'image/jpeg','.glb':'model/gltf-binary','.txt':'text/plain'}[extname(file)]})
   res.end(readFileSync(join(dir,file)))
 })
 const cache = join(homedir(),'.cache/ms-playwright')
@@ -29,11 +29,16 @@ const reports = []
 try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const url = 'http://127.0.0.1:'+server.address().port+'/'
-  browser = await chromium.launch({executablePath,headless:true,args:['--autoplay-policy=document-user-activation-required']})
-  for (const [width,height] of [[390,844],[844,390]]) {
+  browser = await chromium.launch({executablePath,headless:true,args:['--autoplay-policy=document-user-activation-required',
+    // The city samples need a real graphics chip.
+    ...(flag?.startsWith('--city')?['--enable-gpu','--use-angle=gl-egl','--ignore-gpu-blocklist']:[])]})
+  // SDK_WIDTH=844 plays one size only.
+  for (const [width,height] of [[390,844],[844,390]].filter(([w])=>w===Number(process.env.SDK_WIDTH ?? w))) {
     const context = await browser.newContext({viewport:{width,height},hasTouch:true, isMobile:true,
       deviceScaleFactor:2,reducedMotion:width===390?'no-preference':'reduce'})
     context.on('page', p=>p.on('pageerror',err=>{ console.error(err.message); errors.push(String(err)) }))
+    // The last touches, printed when a playthrough fails: did the tap arrive, and what did it hit?
+    await context.addInitScript(()=>{ window.lastTouches=[]; for(const type of ['pointerdown','pointerup','pointercancel','click','contextmenu','blur']) addEventListener(type,e=>{ window.lastTouches.push([type,Math.round(e.timeStamp),e.target?.id||e.target?.tagName||'']); if(window.lastTouches.length>24)window.lastTouches.shift() },true) })
     const page = await context.newPage()
     page.setDefaultTimeout(5000)
     const ready = async () => page.waitForFunction(()=>window.tidepool)
@@ -84,7 +89,10 @@ try {
           ...seen.filter(el=>el.offsetHeight<44 || el.offsetWidth<44).map(el=>'under 44px: '+name(el)),
           ...seen.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>'text cut off: '+name(el))]
       }),[])
-      reports.push({width,height,...await play({page,context,url,width,height,shot,layout,assert})})
+      reports.push({width,height,...await play({page,context,url,width,height,shot,layout,assert}).catch(async e=>{
+        console.error('Last touches at '+width+': '+await page.evaluate(()=>JSON.stringify({now:Math.round(performance.now()),focus:document.hasFocus(),touches:window.lastTouches})).catch(String))
+        throw e
+      })})
       await context.close()
       continue
     }

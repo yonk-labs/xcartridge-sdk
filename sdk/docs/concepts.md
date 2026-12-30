@@ -140,6 +140,10 @@ still accepts commands, so throw away held input yourself. `decide` also works
 while paused, so a player can plan with the clock stopped. Call `resume()` to
 continue.
 
+If your `frame` callback can open a menu that pauses the game, check
+`game.paused` before you enqueue. That tick will not run, and its command would
+stay behind and clash with the next one.
+
 ## Determinism
 
 The same seed, the same rules and the same commands give the same state, as

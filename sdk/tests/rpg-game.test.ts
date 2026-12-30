@@ -10,9 +10,10 @@ import { tmpTestDir } from './tmp-test-dir.js'
 
 // Whole campaigns take a few seconds, and longer on a busy machine.
 vi.setConfig({ testTimeout: 60_000 })
-let R, D, Q, P, A, sdk, party
+let R, D, Q, P, A, sdk, party, P0
 beforeAll(async () => {
   const dir = join(tmpTestDir('sdk-ember-'), 'game')
+  P0 = dir
   sdkCommand(['new', 'ember-check', dir, '--starter', 'rpg'], process.cwd())
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   ;[R, D, Q, P, A, sdk] = await Promise.all(['rules', 'data', 'quests', 'places', 'auto', 'sdk'].map(f => import(pathToFileURL(join(dir, f + '.js')).href)))
@@ -341,4 +342,50 @@ test('no class has a dead stretch, on the short route or the long one', () => {
     expect(report.unchecked).toEqual([])
     expect(report.issues.map(i => i.type).filter(t => !KNOWN[route].includes(t)), cls + ' ' + route).toEqual([])
   }
+})
+
+describe('the item screens', () => {
+  let G
+  // art.js loads its pictures as soon as it is read, and node has none.
+  beforeAll(async () => {
+    vi.stubGlobal('Image', class { decode() { return Promise.resolve() } })
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) })
+    G = await import(pathToFileURL(join(P0, 'goods.js')).href)
+  })
+  // The player beside the thing, with one of everything, late enough for all of it to work.
+  function standing(id) {
+    let late
+    play('kindler', 3, { onStep: s => { if (!late && s.phase === 'map' && s.party.length === 3 && R.levelOf(s) >= 6) late = structuredClone(s); return s } })
+    const s = structuredClone(late), [map, thing] = id.split('/')
+    const spot = P.placeOf(map).things.find(t => t.id === thing)
+    Object.assign(s, { map, x: spot.x, y: spot.y + 1 }); s.bag.cash = 500
+    if (process.env.EMBER) writeFileSync(process.env.EMBER + '/' + thing + '.json', JSON.stringify(R.campaign.encode(s)))
+    return s
+  }
+  const views = [['bag', 'village/hesk'], ['shop', 'village/hesk', 'hesk'], ['craft', 'village/maren'], ['craft', 'village/cauldron'], ['chest', 'village/hesk']]
+  test.each(views)('%s at %s offers only what the rules allow', (name, at, shop) => {
+    const s = standing(at), sheet = { name, who: 'hero', shop }, view = G.goodsView(s, sheet), before = JSON.stringify(s)
+    expect(view.panes.length).toBeGreaterThan(0)
+    let asked = 0, allowed = 0
+    for (const from of view.panes) for (const thing of [...(from.things ?? []), ...(from.recipes ?? []), ...(Array.isArray(from.places) ? from.places : []).map(x => x.thing).filter(Boolean)]) {
+      const wishes = [{ do: 'craft' }, ...(thing.uses ?? []).map(u => ({ do: u.id })), ...view.panes.flatMap(to => Array.isArray(to.places) ? to.places.map(x => ({ to: to.id, place: x.id })) : [{ to: to.id }])]
+      for (const wish of from.recipes ? wishes.slice(0, 1) : wishes.slice(1)) {
+        const c = G.commandFor(s, sheet, { thing: thing.id, from: from.id, ...wish }); asked++
+        if (typeof c === 'string') { expect(c, JSON.stringify(wish)).not.toBe(''); continue }
+        allowed++; expect(R.campaign.legal(s, { type: c[0], args: c[1] }), JSON.stringify([thing.id, wish, c])).toBe(true)
+      }
+      if (thing.uses) for (const u of thing.uses) expect(typeof G.commandFor(s, sheet, { thing: thing.id, from: from.id, do: u.id }), u.id).toBe('object')
+      expect(thing.name && thing.icon, JSON.stringify(thing)).toBeTruthy()
+    }
+    expect(asked > 0 && (allowed > 0 || at === 'village/cauldron'), `${asked} asked, ${allowed} allowed`).toBe(true)
+    expect(JSON.stringify(s), 'looking changes nothing').toBe(before)
+  })
+  test('the cauldron finds its recipes in any order, and wastes nothing on a wrong mix', () => {
+    const s = standing('village/cauldron'), sheet = { name: 'craft', who: 'hero' }, id = key => s.bag.items.find(i => i.key === key && i.place === 'bag')?.id
+    for (const key of ['herb', 'tallow', 'ore']) if (!id(key)) s.bag.items.push({ id: s.bag.next = (s.bag.next ?? 900) + 1, key, count: 9, rank: 0, parts: [], place: 'bag' })
+    const mix = (...keys) => G.commandFor(s, sheet, { from: 'bench', do: 'mix', parts: keys.map(id) })
+    expect(mix('tallow', 'herb', 'herb')).toEqual(['craft', { key: 'red' }])
+    expect(mix('herb', 'ore', 'herb')).toEqual(['craft', { key: 'blue' }])
+    expect(mix('ore', 'ore', 'herb')).toMatch(/does nothing/)
+  })
 })

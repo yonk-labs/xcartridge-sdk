@@ -33,7 +33,7 @@ export default async ({ page, context, url, width, shot, layout, assert }) => {
   await page.locator('[data-route="0"]').tap(); await screen('play')
 
   // A held thumb button moves the postie, and a pause holds the clock.
-  const right = await page.locator('[data-action=R]').boundingBox()
+  const right = await page.locator('[data-action=right]').boundingBox()
   await page.evaluate(({ x, y }) => { const el = document.elementFromPoint(x, y); el.setPointerCapture = () => {}; el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, button: 0 })) }, { x: right.x + 30, y: right.y + 30 })
   await page.waitForFunction(() => window.skyPost.column() > 5)
   await layout(); await shot('play')

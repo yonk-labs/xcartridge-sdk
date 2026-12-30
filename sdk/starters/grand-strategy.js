@@ -1,5 +1,5 @@
-import {world} from './sdk.js'
-import {play,list,$} from './shell.js'
+import {world,input} from './sdk.js'
+import {play,list,$,manifest} from './shell.js'
 
 const player='Port',rivals=['Shoal','Reef','Cape']
 const status=(s,id)=>world.stanceBetween(s.map,player,id)
@@ -7,6 +7,7 @@ const allies=s=>rivals.filter(id=>status(s,id)==='ally').length
 const ended=s=>s.map.cycle>=9||allies(s)===3
 let render
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['pause']}),
   title:'Island Compact',genre:'Grand strategy  /  Treaty race',
   goal:'Unite three neighbors in nine seasons. A mission costs 3 and advances war → peace → pact → ally. Each season brings 1 plus 1 per ally. Neglected neighbors turn hostile on their deadline.',
   buttons:{mission:'Send mission · 3',trade:'Trade · +3'},setup(act){render=list(3,act)},

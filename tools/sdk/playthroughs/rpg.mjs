@@ -9,13 +9,14 @@ export default async function ({ page, context, url, width, shot, layout, assert
   const shown = selector => page.locator(selector + ':visible').count()
   const press = selector => page.locator(selector + ':visible').first().tap()
   const act = what => press(`[data-do=${what}]`)
+  const shut = () => press('#goods header .it-close')
   const done = []
   let s, dressed = 0
 
   // Every control has to be inside the window, unless it is in something that scrolls.
   const inside = async () => {
     await layout()
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.checkVisibility({ visibilityProperty: true }) && !b.closest('#sheet,#page,dialog') && !b.matches('.fighter')).filter(b => {
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.checkVisibility({ visibilityProperty: true }) && !b.closest('#sheet,#page,dialog,.it-rack,.it-rows,.it-grid,.it-tabs') && !b.matches('.fighter')).filter(b => {
       const r = b.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1
     }).map(b => b.textContent)), [], 'controls on screen')
   }
@@ -84,9 +85,23 @@ export default async function ({ page, context, url, width, shot, layout, assert
       await act('close')
     }
     await press('[data-sheet=bag]')
-    const wear = page.locator('#sheet [data-do=equip]'), better = () => wear.evaluateAll(all => all.findIndex(b => !b.parentElement.querySelector('.bad') && b.parentElement.querySelector('.good')))
-    for (let i = await better(); i >= 0; i = await better()) await wear.nth(i).tap()
-    await act('close')
+    // Everybody puts on what is better in one way and worse in none, read from the comparison on the card.
+    for (let turns = 0; turns < 40; turns++) {
+      const found = await page.evaluate(() => {
+        for (const tab of [null, ...[...document.querySelectorAll('#goods .it-tabs button[data-who]')].map(b => b.dataset.who)]) {
+          if (tab) document.querySelector(`#goods .it-tabs [data-who="${tab}"]`).click()
+          for (const key of [...document.querySelectorAll('#goods [data-key^="bag "]')].map(b => b.dataset.key)) {
+            document.querySelector(`#goods [data-key="${key}"]`).click()
+            const card = document.querySelector('#goods .it-card'), main = card.querySelector('.it-btn.it-main')
+            if (main?.textContent === 'Wear' && card.textContent.includes('▲') && !card.textContent.includes('▼')) return true
+          }
+        }
+        return false
+      })
+      if (!found) break
+      await press('#goods .it-card .it-main')
+    }
+    await shut()
   }
   // Plays on until `end` is true: talks, fights, and follows the goal card.
   async function playUntil(end, what) {
@@ -96,7 +111,7 @@ export default async function ({ page, context, url, width, shot, layout, assert
       if (s.phase === 'battle') { await fight(); continue }
       if (await talk() !== false) continue
       if (s.won + s.lost !== dressed) { dressed = s.won + s.lost; await prepare(); continue }
-      if (s.party.some(p => p.share < 0.75) && s.bag.items.some(x => x.key === 'bread')) { await press('[data-sheet=bag]'); await act('eat'); await act('close'); continue }
+      if (s.party.some(p => p.share < 0.75) && s.bag.items.some(x => x.key === 'bread')) { await press('[data-sheet=bag]'); await eat(); await shut(); continue }
       await act('walkTo')
       await page.waitForFunction(() => { const e = window.emberRoad; return e.screen() === 'battle' || (!e.busy() && (document.querySelector('#talk:not([hidden])') || document.querySelector('dialog[open]'))) }, undefined, { timeout: 25000 }).catch(() => {})
     }
@@ -104,6 +119,7 @@ export default async function ({ page, context, url, width, shot, layout, assert
     s = await view()
     throw Error(`Did not get to: ${what}. At ${s.map} ${s.x},${s.y}, ${s.won} won, ${s.lost} lost, ${JSON.stringify(s.log.paths)}`)
   }
+  const eat = async () => { const at = (await view()).bag.items.find(x => x.key === 'bread').id; await press(`#goods [data-key="bag ${at}"]`); await page.locator('#goods .it-card button:visible', { hasText: 'Eat' }).tap() }
   const has = (s, quest, step) => s.log.paths[quest]?.some(e => e.step === step)
   const count = (s, key) => s.bag.items.filter(x => x.key === key).reduce((n, x) => n + x.count, 0)
   // Goes somewhere from the journal, through fights and talk, until the wanted button is there.
@@ -136,13 +152,13 @@ export default async function ({ page, context, url, width, shot, layout, assert
 
   // ---- Line 1, with a weapon made on the way ----
   await playUntil(s => has(s, 'forge', 'free'), 'Corin set free')
-  await press('[data-sheet=bag]'); await picture('06-bag'); await act('close')
+  await press('[data-sheet=bag]'); await picture('06-bag'); await shut()
   await goFor('village/maren', '#talk [data-sheet=craft]')
   await press('#talk [data-sheet=craft]'); await picture('07-craft')
-  await page.locator('#sheet [data-do=craft]:enabled').first().tap()
+  await press('#goods .it-row:not(.it-no)'); await press('#goods .it-card .it-main')
   s = await view()
   assert.equal(s.made, 1, 'made something')
-  await act('close')
+  await shut()
   await prepare()
   await goFor('village/hesk', '#talk [data-do=rest]'); await act('rest')
   assert.equal((await view()).party[0].share, 1)
@@ -216,7 +232,7 @@ export default async function ({ page, context, url, width, shot, layout, assert
   await act('title'); await act('continue')
   // A save that fails is said on the map too, and goes away when saving works again.
   await page.evaluate(() => { window.realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new DOMException('Full', 'QuotaExceededError') } })
-  const pin = () => page.evaluate(() => { document.querySelector('#tools [data-sheet=bag]').click(); const eat = document.querySelector('#sheet [data-do=eat]:enabled, #sheet [data-do=unequip]:enabled, #sheet [data-do=equip]:enabled'); eat.click(); document.querySelector('#sheet .close').click() })
+  const pin = () => page.evaluate(() => { document.querySelector('#tools [data-sheet=bag]').click(); document.querySelector('#goods .it-is-hero .it-cell[data-key]').click(); const put = () => document.querySelector('#goods .it-card .it-main'); if (!put()) document.querySelector('#goods [data-key^="bag "]').click(); put().click(); document.querySelector('#goods header .it-close').click() })
   await pin(); await page.waitForSelector('#save:visible')
   assert.equal(await page.locator('#save').textContent(), 'Could not save')
   await picture('30-not-saved')

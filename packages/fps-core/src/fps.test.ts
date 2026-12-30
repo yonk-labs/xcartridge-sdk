@@ -110,6 +110,77 @@ describe('doors and keys', () => {
   })
 })
 
+describe('running, kneeling, dodging and kicking', () => {
+  const moves = { run: 1.6, crouch: { tall: 0.4, eye: 0.35, speed: 0.5 }, dodge: { ticks: 16, safe: 10, speed: 0.12, rest: 30 }, kick: { damage: 6, reach: 0.7, push: 1.2, wait: 30 } }
+  const long = (n: number) => ['#'.repeat(n), '#s' + '.'.repeat(n - 3) + '#', '#'.repeat(n)]
+  const far = (input: FpsInput, player: object = moves, n = 60) => { const w = worldOf(long(24), { player }), s = createState(w, 1); run(w, s, n, input); return { s, w, x: s.player.x - 1.5 } }
+  it('a game that names none of them plays as before', () => {
+    const all = { y: 1, run: true, crouch: true, dodge: true, kick: true }
+    expect(far(all, {}).s).toEqual(far({ y: 1 }, {}).s)
+  })
+  it('running is faster, only ahead, and firing stops it', () => {
+    const walk = far({ y: 1 }).x
+    expect(far({ y: 1, run: true }).x / walk).toBeCloseTo(1.6, 1)
+    expect(far({ y: 1, run: true, fire: true }).x).toBeCloseTo(walk, 5)
+    expect(far({ x: 1, run: true }).s.player.fast).toBe(false)
+  })
+  it('kneeling is slow and low, and running or dodging stands up again', () => {
+    const w = worldOf(long(24), { player: moves }), s = createState(w, 1)
+    run(w, s, 1, { crouch: true }); run(w, s, 20)
+    expect([s.player.duck, s.player.low, eyes(w, s.player).z]).toEqual([true, 1, 0.35])
+    const from = s.player.x; run(w, s, 60, { y: 1 })
+    expect((s.player.x - from) / far({ y: 1 }).x).toBeCloseTo(0.5, 1)
+    run(w, s, 20, { y: 1, run: true }); expect([s.player.duck, s.player.low]).toEqual([false, 0])
+    run(w, s, 1, { crouch: true }); run(w, s, 1, { dodge: true }); expect(s.player.duck).toBe(false)
+  })
+  it('behind something low, a kneeling player is safe from shots and can still fire over it', () => {
+    const hit = (duck: boolean) => {
+      const w = worldOf(['########', '#s....t#', '########'], { heights: ['00000000', '00100000', '00000000'], unit: 0.32, foes: { ...foes, turret: { ...foes.turret, tall: 0.75, hp: 500 } }, player: { ...moves, tall: 0.75, eye: 0.6 } }), s = createState(w, 1)
+      if (duck) run(w, s, 1, { crouch: true })
+      run(w, s, 600, {}); const hp = s.player.hp
+      s.player.aid = 0.2; const seen = run(w, s, 60, { fire: true })
+      return [hp < 100, seen.includes('hit')]
+    }
+    expect([hit(false), hit(true)]).toEqual([[true, true], [false, true]])
+  })
+  it('a dodge goes the way the player walks, nothing hurts at its start, and it needs a rest', () => {
+    const w = worldOf(['#######', '#.....#', '#..s..#', '#.....#', '#######'], { player: moves }), s = createState(w, 1), { x, y } = s.player
+    expect(run(w, s, 1, { x: 1, dodge: true })).toContain('dodge')
+    run(w, s, 15); expect(s.player.y - y).toBeGreaterThan(1); expect(s.player.x).toBeCloseTo(x, 5)
+    expect(run(w, s, 29, { dodge: true })).not.toContain('dodge')
+    // Standing still, it goes back.
+    const at = s.player.x; expect(run(w, s, 3, { dodge: true })).toContain('dodge'); run(w, s, 16); expect(s.player.x).toBeLessThan(at - 0.5)
+    const struck = (late: number) => {
+      const w = worldOf(long(12), { player: moves }), s = createState(w, 1); run(w, s, 1, { dodge: true }); run(w, s, late - 1)
+      s.shots.push({ x: s.player.x + 0.3, y: s.player.y, z: 0.3, vx: -0.1, vy: 0, vz: 0, by: 'turret', mine: false, damage: 7, splash: 0, life: 9 })
+      const seen = run(w, s, 1); return [s.player.hp, seen.includes('dodged')]
+    }
+    expect([struck(9), struck(10)]).toEqual([[100, true], [93, false]])
+  })
+  it('a kick hurts who is close in front, throws them back and breaks off their attack, but never twice in a row', () => {
+    const w = worldOf(long(12), { player: moves }), s = createState(w, 1), rat = addFoe(w, s, 'rat', 2.3, 1.5, true)
+    rat.ready = 0; run(w, s, 5); expect(rat.mode).toBe('windup')
+    run(w, s, 7, { kick: true }); expect([rat.hp, rat.mode]).toEqual([24, 'walk'])
+    const from = rat.x; run(w, s, 20); expect(rat.x - from).toBeGreaterThan(0.6)
+    expect(s.player.hp).toBe(100)
+    rat.x = 2.3; rat.ready = 1e9; run(w, s, 12, { kick: true }); expect(rat.hp).toBe(18); expect(rat.push).toBeUndefined()
+    // Not behind the player, not out of reach, and a brute goes on.
+    const miss = createState(w, 1), back = addFoe(w, miss, 'rat', 2.9, 1.5, true); run(w, miss, 8, { kick: true, turn: 0 }); expect(back.hp).toBe(30)
+    const wide = createState(w, 1), bull = addFoe(w, wide, 'bull', 2.4, 1.5, true); bull.ready = 0; run(w, wide, 5); expect(bull.mode).toBe('windup'); run(w, wide, 8, { kick: true }); expect([bull.hp, bull.mode]).toEqual([94, 'windup'])
+  })
+  it('a shot at somebody within reach always lands', () => {
+    for (const near of [0.55, 0.7, 1]) for (const look of [0, 0.15, -0.3]) {
+      const w = worldOf(long(12), { foes: { ...foes, rat: { ...foes.rat, tall: 0.75 } } }), s = createState(w, 1), rat = addFoe(w, s, 'rat', 1.5 + near, 1.5, true)
+      s.player.pitch = look; run(w, s, 1, { fire: true }); expect(rat.hp, `${near} ${look}`).toBe(20)
+    }
+  })
+  it('a save in the middle of any of them opens, and a wrong one is refused', () => {
+    const w = worldOf(long(12), { player: moves }), s = createState(w, 1); addFoe(w, s, 'rat', 2.2, 1.5, true)
+    for (let i = 0; i < 120; i++) { step(w, s, { y: i % 3 ? 1 : 0, run: i % 40 < 9, crouch: i % 31 === 0, dodge: i % 47 === 0, kick: i % 23 === 0 }); expect(checkState(w, JSON.parse(JSON.stringify(s)))).toEqual(s) }
+    for (const bad of [{ low: 2 }, { duck: 1 }, { boot: 1e9 }, { dash: null }, { dash: { left: 99, safe: 0, rest: 0, x: 0, y: 0 } }]) expect(() => checkState(w, { ...s, player: { ...s.player, ...bad } })).toThrow(/Broken save/)
+  })
+})
+
 describe('sight and shots', () => {
   it('walls, shut doors and ledges stop a line, and it says where', () => {
     const w = worldOf(['########', '#s.D..t#', '#...#..#', '########'], { heights: ['00000000', '00000000', '00400000', '00000000'] }), s = createState(w, 1)
@@ -147,6 +218,12 @@ describe('sight and shots', () => {
     const wall = worldOf(['###', '#s#', '###']), me = createState(wall, 1, { guns: ['mortar'], gun: 'mortar', ammo: { nails: 1 } })
     step(wall, me, { fire: true }); run(wall, me, 20)
     expect(me.player.hp).toBe(100 - Math.ceil(25 / 3))
+  })
+  it('reloads when asked right after a shot, while the gun still waits', () => {
+    const w = worldOf(HALL), s = createState(w, 1, { guns: ['clipper'], gun: 'clipper' })
+    step(w, s, { fire: true }); expect(s.player.clip.clipper).toBe(2); expect(s.player.ready).toBeGreaterThan(s.t + 1)
+    step(w, s, { reload: true }); step(w, s, {})
+    expect(s.player.reload).toBeGreaterThan(0)
   })
   it('clips empty, reload by themselves, and firing without a break spreads', () => {
     const w = worldOf(HALL), s = createState(w, 1, { guns: ['clipper'], gun: 'clipper' })
@@ -191,6 +268,22 @@ describe('foes', () => {
     dodge.player.x = 3.5
     for (let hits = 0; hits < 1 && dodge.t < 600; hits += +dodge.events.some(e => e.type === 'attack')) step(w, dodge, dodge.foes[0].mode === 'windup' ? { y: -1 } : {})
     expect(dodge.player.hp).toBe(100)
+  })
+  it('a group takes turns and keeps no time, and a replay is the same', () => {
+    const rows = ['############', '#s.........#', '#......t...#', '#......t...#', '#......t...#', '############'], pair = { ...foes, turret: { ...foes.turret, windup: 38, rest: 62, damage: 0.01 } }
+    const starts = (more: object, kind: object = {}) => {
+      const w = makeWorld({ map: makeMap({ rows, legend }), guns, items, foes: { ...pair, turret: { ...pair.turret, ...kind } }, ...more }), s = createState(w, 1), out: [number, number][] = []
+      for (let i = 0; i < 1500; i++) { step(w, s); for (const e of s.events) if (e.type === 'windup') out.push([s.t, e.foe!]) }
+      return out
+    }
+    const closest = (list: [number, number][]) => Math.min(...list.slice(1).map(([t], i) => t - list[i][0]))
+    expect(closest(starts({}))).toBe(0)
+    const apart = starts({ turns: 14 }, { spread: 24 })
+    expect(closest(apart)).toBeGreaterThanOrEqual(14)
+    const gaps = apart.filter(([, id]) => id === apart[0][1]).map(([t]) => t).map((t, i, all) => t - all[i - 1]).slice(1)
+    expect(new Set(gaps).size).toBeGreaterThan(3)
+    expect(starts({ turns: 14 }, { spread: 24 })).toEqual(apart)
+    expect(() => starts({ turns: -1 })).toThrow('turns'); expect(() => starts({}, { spread: -1 })).toThrow('foe')
   })
   it('a bolt can be sidestepped, and hits someone who stands still', () => {
     const w = worldOf(['##########', '#s......t#', '#........#', '##########']), still = createState(w, 1), quick = createState(w, 1)

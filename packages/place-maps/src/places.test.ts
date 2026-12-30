@@ -1,0 +1,428 @@
+import { describe, expect, it } from 'vitest'
+import { createState, explore, makeWorld, step, walkField, walkStep, bearing, type FpsState, type World } from '../../fps-core/src/fps.js'
+import { readFileSync } from 'node:fs'
+import { interior } from './interior.js'
+import { T } from './town.js'
+import { PLACE_ARTS, TURN_YAW, beltOf, ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot } from './places.js'
+
+const gun = { pop: { damage: 10, wait: 20 } }
+const shooter = (map: Parameters<typeof shooterMap>[0], at: { x: number; y: number }) => makeWorld({ map: shooterMap(map, [{ kind: 'start', x: at.x, y: at.y }]), guns: gun, foes: {}, items: {}, player: { ...PERSON, guns: ['pop'] } })
+/** Walks there with the real shooter rules, the way a player would. Returns the ticks it took, or -1. */
+function walkTo(world: World, s: FpsState, to: { x: number; y: number }, most = 6000) {
+  for (let t = 0; t < most; t++) {
+    if (Math.hypot(s.player.x - to.x, s.player.y - to.y) < 0.6) return t
+    const dir = walkStep(world, s, walkField(world, s, to.x, to.y), s.player.x, s.player.y) ?? { x: to.x - s.player.x, y: to.y - s.player.y }
+    // A door ahead has no way through until it opens, and it opens for someone who walks up to it.
+    Object.assign(s, step(world, s, { y: 1, turn: bearing(dir.x, dir.y) - s.player.yaw }))
+  }
+  return -1
+}
+
+const YARDS = ['harbor', 'industrial', 'camp', 'base']
+describe('a region', () => {
+  it('is the same every time for the same seed, and another place for another seed', () => {
+    const a = makeRegion({ seed: 5, era: 'west' })
+    expect(makeRegion({ seed: 5, era: 'west' })).toEqual(a)
+    expect(makeRegion({ seed: 6, era: 'west' }).map).not.toEqual(a.map)
+    expect(placeAt(a, 'u0')).toEqual(placeAt(makeRegion({ seed: 5, era: 'west' }), 'u0'))
+  })
+  it.each(ERAS)('has doors that work, in every %s town', era => {
+    TOWN_SHAPES.settings.forEach((setting, i) => {
+      const r = makeRegion({ seed: 11 + i, era, setting: setting as RegionOptions['setting'], water: TOWN_SHAPES.waters[i + 1] as RegionOptions['water'], size: i % 2 ? 'small' : 'standard' })
+      expect(checkRegion(r)).toEqual([])
+      expect(r.doors.length).toBeGreaterThanOrEqual(r.town.buildings.length + 2)
+      // A harbor or a camp has no homes, and the few lots of a small Main Street are all shops.
+      for (const kind of ['dungeon', 'cave', ...YARDS.includes(setting) ? [] : ['shop', ...era === 'mainstreet' ? [] : ['home']]]) expect(r.doors.some(d => d.place?.kind === kind), `${era} ${setting} ${kind}`).toBe(true)
+    })
+  })
+  it.each(YARDS)('builds a %s that works, whatever is asked of it', setting => {
+    const { types, terrains, sizes } = TOWN_SHAPES, rooms = new Set<string>()
+    let n = YARDS.indexOf(setting) * 40
+    for (const era of ERAS) for (const condition of ['intact', 'wartorn'] as const) {
+      n++
+      const r = makeRegion({ seed: 40 + n, era, setting: setting as RegionOptions['setting'], condition, type: types[n % types.length] as RegionOptions['type'], terrain: terrains[n % 3] as RegionOptions['terrain'], size: sizes[n % 3] as RegionOptions['size'], density: (['low', 'medium', 'high'] as const)[n % 3] })
+      expect(checkRegion(r), `${era} ${setting} ${40 + n}`).toEqual([])
+      expect(r.town.terrain).toBe(terrains[n % 3])
+      for (const d of r.doors) if (d.place) rooms.add(d.place.kind)
+      // Whoever fights here starts on free ground, and the army's trucks are in the way.
+      for (const s of playerStarts(r, r.start)) expect(walkable(r.map, s.x, s.y)).toBe(true)
+      for (const v of r.vehicles) expect(walkable(r.map, v.x, v.y), `${era} ${setting} ${v.name}`).toBe(false)
+    }
+    expect([...rooms]).toEqual(expect.arrayContaining({ harbor: ['office', 'shop'], industrial: ['office'], camp: ['military', 'office'], base: ['military', 'office', 'restaurant'] }[setting]!))
+  }, 30000)
+  it('gives an army the rooms of its time', () => {
+    const base = makeRegion({ seed: 7, era: 'modern', setting: 'base', terrain: 'desert' }), hq = base.doors.find(d => d.name === 'HQ')!
+    expect(placeAt(base, hq.id)).toMatchObject({ kind: 'military', name: 'Command HQ', era: 'modern' })
+    expect(new Set(base.vehicles.map(v => v.name)).size).toBeGreaterThan(1)
+    // An older army has an office there, in its own time.
+    const old = makeRegion({ seed: 7, era: 'west', setting: 'base' })
+    expect(placeAt(old, old.doors.find(d => d.name === 'HQ')!.id)).toMatchObject({ kind: 'office', era: 'west' })
+    expect(placeAt(old, old.doors.find(d => d.name === 'Armory')!.id)).toMatchObject({ kind: 'shop', name: 'Armory', era: 'west' })
+    expect(() => makeRegion({ setting: 'camp', terrain: 'moon' as never })).toThrow(/Unknown terrain: moon/)
+  })
+  it('gives Main Street its own shops, and lots without a roof that you can see across', () => {
+    const seen = new Map<string, string>()
+    for (let seed = 1; seed < 9; seed++) {
+      const r = makeRegion({ seed, era: 'mainstreet', setting: 'downtown', size: 'large', water: 'none' })
+      for (const d of r.doors) if (r.town.buildings.some(b => b.landmark && !b.civic && b.name === d.name)) seen.set(d.name, d.place?.kind ?? 'locked')
+      const lot = r.town.buildings.find(b => b.name === 'Skyview Drive-In')
+      if (lot) expect([r.map.tiles[lot.y * 2 + 2][lot.x * 2 + 2], walkable(r.map, lot.x * 2 + 2, lot.y * 2 + 2)]).toEqual([TILE.FENCE, false])
+    }
+    expect(seen.size).toBeGreaterThan(20)
+    expect([...seen].filter(([, kind]) => kind === 'locked')).toEqual([])
+    const r = makeRegion({ seed: 1, era: 'mainstreet', setting: 'downtown', size: 'large' }), bijou = r.doors.find(d => d.name === 'Bijou Theater')!, map = placeAt(r, bijou.id)
+    expect([map.era, map.art, map.props.some(p => p.piece === 'moviescreen')]).toEqual(['mainstreet', 'comic', true])
+  })
+  it('puts sports courts in large towns of today, with posts to walk round', () => {
+    const kinds = new Set<string>()
+    for (let seed = 1; seed < 7; seed++) {
+      const r = makeRegion({ seed, era: 'modern', setting: 'town', size: 'large' })
+      expect(checkRegion(r)).toEqual([])
+      for (const p of r.town.parks!) {
+        kinds.add(p.kind)
+        const cells = Array.from({ length: p.w * p.h * 4 }, (_, i) => r.map.tiles[p.y * 2 + Math.floor(i / (p.w * 2))][p.x * 2 + i % (p.w * 2)]), posts = cells.filter(t => t === TILE.COVER).length
+        expect(posts, `${seed} ${p.kind}`).toBeLessThan(30)
+        if (p.kind === 'basketball') expect(posts).toBe(2)
+      }
+    }
+    expect([...kinds].sort()).toEqual(['baseball', 'basketball'])
+  })
+  it('leaves ruins open to the street and gives them no door', () => {
+    const r = makeRegion({ seed: 3, era: 'fifties', condition: 'wartorn' }), ruins = r.town.buildings.flatMap((b, i) => b.ruined ? [{ b, id: 'b' + i }] : [])
+    expect(ruins.length).toBeGreaterThan(3)
+    const streets = reachable(r.map, r.start.x, r.start.y)
+    for (const { b, id } of ruins) {
+      expect(doorOf(r, id)).toBeUndefined()
+      expect([...streets].some(c => { const x = c % r.map.width >> 1, y = Math.floor(c / r.map.width) >> 1; return x > b.x && x < b.x + b.w - 1 && y > b.y && y < b.y + b.h - 1 }), b.name + id).toBe(true)
+    }
+    expect(checkRegion(r)).toEqual([])
+  })
+  it('lets a game change or lock what is behind a door', () => {
+    const r = makeRegion({ seed: 5, era: 'west', under: [], inside: (b, ask) => b.name === 'Bank' ? null : b.name === 'Saloon' ? { kind: 'restaurant', size: 'large', seed: 1, name: 'Saloon' } : ask })
+    expect(r.doors.some(d => d.hatch)).toBe(false)
+    expect(enterPlace(r, r.doors.find(d => d.name === 'Bank')!.id)).toBeNull()
+    expect(placeAt(r, r.doors.find(d => d.name === 'Saloon')!.id).size).toBe('large')
+  })
+})
+
+describe('parked vehicles', () => {
+  it('stop you along their whole length, and never shut a door in', () => {
+    for (const [era, setting, size] of [['nineties', 'city', 'standard'], ['west', 'town', 'standard'], ['fifties', 'downtown', 'small']] as const) {
+      const r = makeRegion({ seed: 3, era, setting, size }), long = r.vehicles.filter(v => v.long > 3)
+      expect(long.length).toBeGreaterThan(3)
+      const stopped = long.filter(v => { const a = Math.abs(Math.cos(v.turn)) > 0.5, d = v.long / 2 - 0.4; return [-d, d].every(o => !walkable(r.map, v.x + (a ? o : 0), v.y + (a ? 0 : o))) })
+      expect(stopped.length / long.length, era).toBeGreaterThan(0.85)
+      expect(checkRegion(r)).toEqual([])
+    }
+  })
+  it('thin out when a game asks for fewer', () => {
+    const count = (vehicles: number) => makeRegion({ seed: 3, era: 'nineties', setting: 'city', vehicles }).vehicles.length
+    expect(count(0.5)).toBeLessThan(count(1) * 0.7)
+    expect(count(0)).toBeLessThan(6)
+  })
+})
+
+describe('streets and alleys', () => {
+  it.each(['street', 'alley'] as const)('a %s is long and narrow, bends, and can be walked from end to end', setting => {
+    ERAS.forEach((era, i) => {
+      const r = makeRegion({ seed: 40 + i, era, setting, size: i % 2 ? 'small' : 'standard', water: TOWN_SHAPES.waters[i % 5] as RegionOptions['water'], condition: i % 3 ? 'intact' : 'wartorn' }), { width: w, height: h } = r.map
+      expect(w / h, era).toBeGreaterThan(1.8)
+      const seen = [...reachable(r.map, r.start.x, r.start.y)], across = seen.map(c => c % w)
+      expect(Math.min(...across), era).toBeLessThan(4)
+      expect(Math.max(...across), era).toBeGreaterThan(w - 5)
+      // Nobody can shoot down the whole of it, unless the war has opened the walls.
+      if (i % 3 === 0) return
+      const [west, east] = [seen.filter(c => c % w < 4), seen.filter(c => c % w > w - 5)].map(l => l.map(c => ({ x: c % w, y: Math.floor(c / w) })))
+      expect(west.some(a => east.some(b => canSee(r.map, a, b))), era).toBe(false)
+    })
+  })
+  it('hides the teams from each other, keeps every nook open, and lets no car reach into a wall', () => {
+    for (const setting of ['street', 'alley'] as const) for (const size of ['small', 'standard', 'large'] as const) for (let seed = 1; seed <= 24; seed++) {
+      const r = makeRegion({ seed, era: (['modern', 'comic', 'comicfuture', 'medieval'] as const)[seed % 4], setting, size, water: TOWN_SHAPES.waters[seed % 5] as RegionOptions['water'] }), { town, map } = r, id = `${setting} ${size} ${seed}`
+      expect(town.spawns.A.some(([a, b]) => town.spawns.B.some(([c, d]) => canSee(map, { x: a * 2, y: b * 2 }, { x: c * 2, y: d * 2 }))), id).toBe(false)
+      const open = reachable(map, r.start.x, r.start.y)
+      town.tiles.forEach((row, y) => row.forEach((t, x) => { if (t === T.PATH) expect([0, 1, 2, 3].some(k => open.has((y * 2 + (k >> 1)) * map.width + x * 2 + k % 2)), `${id}: nook ${x},${y}`).toBe(true) }))
+      for (const v of r.vehicles) {
+        const c = Math.abs(Math.cos(v.turn)), s = Math.abs(Math.sin(v.turn)), w = (v.long * c + v.wide * s) / 2, h = (v.long * s + v.wide * c) / 2
+        for (let y = Math.floor(v.y - h + 0.3); y <= v.y + h - 0.3; y++) for (let x = Math.floor(v.x - w + 0.3); x <= v.x + w - 0.3; x++) expect(town.tiles[y >> 1]?.[x >> 1], `${id}: ${v.name} in a wall at ${x},${y}`).not.toBe(T.WALL)
+      }
+    }
+  })
+  it('an alley has bins for cover where a street has cars', () => {
+    const cars = (setting: 'street' | 'alley') => makeRegion({ seed: 2, era: 'nineties', setting, civic: [] }).vehicles.length
+    expect(cars('street')).toBeGreaterThan(5)
+    expect(cars('alley')).toBe(0)
+  })
+})
+
+describe('drawn towns', () => {
+  it('have the streets of their own era, and rooms in ink behind the doors', () => {
+    for (const base of ['medieval', 'future'] as const) {
+      const plain = makeRegion({ seed: 9, era: base }), ink = makeRegion({ seed: 9, era: `comic${base}` })
+      expect(ink.map).toEqual(plain.map)
+      expect(ink.vehicles).toEqual(plain.vehicles)
+      expect(ink.doors).toEqual(plain.doors)
+      expect(placeAt(ink, 'b0')).toEqual({ ...placeAt(plain, 'b0'), art: 'comic' })
+    }
+    const city = makeRegion({ seed: 9, era: 'comic' })
+    expect(city.vehicles.length).toBeGreaterThan(5)
+    expect(city.doors.filter(d => ['Diner', 'Pharmacy', 'Pawn Shop'].includes(d.name)).map(d => placeAt(city, d.id)).map(m => m.era + m.art)).toEqual(Array(3).fill('seventiescomic'))
+  })
+  it('come as a cartoon and in soft colours too, with the streets of the city they are drawn from', () => {
+    for (const [era, base, room, art] of [['cel', 'comic', 'seventies', 'cel'], ['toon', 'modern', 'modern', 'toon']] as const) for (const setting of ['downtown', 'alley'] as const) {
+      const drawn = makeRegion({ seed: 4, era, setting }), plain = makeRegion({ seed: 4, era: base, setting })
+      expect([drawn.map, drawn.vehicles, drawn.doors]).toEqual([plain.map, plain.vehicles, plain.doors])
+      expect(drawn.town.era).toBe(era)
+      const door = drawn.doors.find(d => d.place)!.id
+      expect(placeAt(drawn, door)).toEqual({ ...placeAt(plain, door), era: room, art })
+    }
+  })
+  it('let one place in any town be drawn', () => {
+    const r = withPlace(makeRegion({ seed: 5, era: 'west' }), { id: 'x', name: 'Dream', place: { kind: 'cave', size: 'small', seed: 1, art: 'comic' } })
+    expect(placeAt(r, 'x').art).toBe('comic')
+    expect(PLACE_ARTS).toEqual(['comic', 'cel', 'toon'])
+    expect(() => withPlace(r, { id: 'y', name: 'Y', place: { kind: 'cave', size: 'small', seed: 1, art: 'oil' as 'comic' } })).toThrow('art')
+  })
+})
+
+describe('libraries and laboratories', () => {
+  it('open behind a door in every era, on every floor', () => {
+    for (const era of ERAS) {
+      let r = makeRegion({ seed: 5, era, size: 'small', under: [], inside: () => null })
+      for (const kind of ['library', 'lab'] as const) for (const size of ['small', 'medium', 'large'] as const) r = withPlace(r, { id: kind + size, name: kind, place: { kind, size, seed: 8 } })
+      expect(checkRegion(r), era).toEqual([])
+    }
+    const old = makeRegion({ seed: 5, era: 'victorian' }), door = old.doors.find(d => d.name === 'Library')!
+    expect(placeAt(old, door.id).kind).toBe('library')
+  })
+})
+
+describe('player starts', () => {
+  it('have no corner that only the outermost squares lead to, which a shooter closes', () => {
+    for (const era of ['west', 'medieval', 'nineties'] as const) for (const setting of ['rural', 'town', 'street'] as const) for (let seed = 1; seed <= 10; seed++) {
+      const { map, start, doors } = makeRegion({ seed, era, setting, size: 'small' }), inside = reachable(map, start.x, start.y, true), at = `${era} ${setting} ${seed}`
+      const edge = (c: number) => { const x = c % map.width, y = Math.floor(c / map.width); return !x || !y || x === map.width - 1 || y === map.height - 1 }
+      expect([...reachable(map, start.x, start.y)].filter(c => !edge(c) && !inside.has(c)), at).toEqual([])
+      expect(doors.filter(d => !inside.has(Math.floor(d.spot.y) * map.width + Math.floor(d.spot.x))), at).toEqual([])
+      if (seed > 1) continue
+      // More than there are roomy squares, so it has to take the narrow ones too.
+      const many = spread(map, start, map.width * map.height, 0)
+      expect([many.length, many.filter(c => edge(Math.floor(c.y) * map.width + Math.floor(c.x))).length], at).toEqual([inside.size, 0])
+    }
+  })
+  it('are the same with fewer vehicles, and never in one', () => {
+    for (let seed = 1; seed <= 20; seed++) for (const setting of ['rural', 'town', 'downtown'] as const) {
+      const ask = { seed, era: 'medieval', setting } as const, all = makeRegion(ask), few = makeRegion({ ...ask, vehicles: 0.1 })
+      expect(few.town.players, `${setting} ${seed}`).toEqual(all.town.players)
+      for (const [x, y] of all.town.players) for (const v of all.vehicles) {
+        const dx = x * 2 + 1 - v.x, dy = y * 2 + 1 - v.y, along = Math.abs(dx * Math.cos(v.turn) + dy * Math.sin(v.turn)), aside = Math.abs(dy * Math.cos(v.turn) - dx * Math.sin(v.turn))
+        expect(along < v.long / 2 && aside < v.wide / 2, `${setting} ${seed}: player in a ${v.name}`).toBe(false)
+      }
+    }
+  })
+  const apart = (l: { x: number; y: number }[]) => Math.min(...l.flatMap((a, i) => l.slice(0, i).map(b => Math.hypot(a.x - b.x, a.y - b.y))))
+  it('are 16 free squares in a town that anybody can walk between', () => {
+    ERAS.forEach((era, i) => TOWN_SHAPES.settings.forEach((setting, k) => {
+      const r = makeRegion({ seed: i * 7 + k, era, setting: setting as RegionOptions['setting'], size: 'small', condition: k % 2 ? 'wartorn' : 'intact' }), starts = playerStarts(r, r.start), seen = reachable(r.map, r.start.x, r.start.y)
+      expect(starts.length).toBe(16)
+      expect(new Set(starts.map(s => s.x + ' ' + s.y)).size, era + setting).toBe(16)
+      for (const s of starts) expect(safeSpot(r, s), era + setting).toEqual(s)
+      for (const s of starts) expect([-1, 0].every(a => [-1, 0].every(b => seen.has((s.y + b) * r.map.width + s.x + a))), era + setting).toBe(true)
+      expect(playerStarts(r, r.start, 3)).toEqual(starts.slice(0, 3))
+      expect(apart(starts.slice(0, 4))).toBeGreaterThan(r.map.height / 5)
+    }))
+  })
+  it('begin at the way in when they are inside', () => {
+    const r = makeRegion({ seed: 5, era: 'west' }), saloon = r.doors.find(d => d.name === 'Saloon')!, inside = enterPlace(r, saloon.id)!, starts = playerStarts(r, inside)
+    expect(starts[0]).toEqual(inside)
+    expect(starts.length).toBeGreaterThanOrEqual(4)
+    for (const s of starts) expect(safeSpot(r, s)).toEqual(s)
+  })
+})
+
+describe('going in and out', () => {
+  const r = makeRegion({ seed: 5, era: 'medieval' })
+  it('puts you back in front of the same door', () => {
+    for (const d of r.doors.filter(d => d.place)) {
+      const inside = enterPlace(r, d.id)!
+      expect(walkable(mapAt(r, inside), inside.x, inside.y)).toBe(true)
+      expect(takeExit(r, inside, 'out')).toEqual(d.spot)
+    }
+  })
+  it('puts you beside the stairs you came by, on every floor', () => {
+    const down = takeExit(r, enterPlace(r, 'u0')!, 1), up = takeExit(r, down, 0)
+    const stairs = (s: Spot, to: number) => placeAt(r, 'u0', s.level).exits.find(e => e.to === to)!.stand
+    expect([down.level, down.x, down.y]).toEqual([1, stairs(down, 0).x + 0.5, stairs(down, 0).y + 0.5])
+    expect([up.level, up.x, up.y]).toEqual([0, stairs(up, 1).x + 0.5, stairs(up, 1).y + 0.5])
+    expect(() => takeExit(r, up, 5)).toThrow('No way')
+  })
+  it('names every thing once, the same way each time', () => {
+    for (const d of r.doors.filter(d => d.place)) for (let level = 0; level < placeAt(r, d.id).levels; level++) {
+      const ids = thingsIn(r, { door: d.id, level }).map(t => t.id)
+      expect(new Set(ids).size).toBe(ids.length)
+      expect(thingsIn(makeRegion({ seed: 5, era: 'medieval' }), { door: d.id, level }).map(t => t.id)).toEqual(ids)
+    }
+  })
+  it('says who sits, and puts nobody inside a stove', () => {
+    const odd: string[] = [], sat = new Set<number>()
+    for (const era of ERAS) {
+      const r = makeRegion({ seed: 22, era, size: 'small' })
+      for (const d of r.doors.filter(d => d.place)) for (const t of thingsIn(r, { door: d.id, level: 0 })) {
+        if (!['keeper', 'customer', 'worker', 'guard', 'prisoner'].includes(t.kind)) continue
+        const map = placeAt(r, d.id), under = map.props.find(p => t.x > p.x && t.y > p.y && t.x < p.x + p.w && t.y < p.y + p.h)?.piece
+        if (t.seat) { sat.add(t.seat.high); if (!/chair|stool|bench|booth|sofa|couch|recliner|cushion|cinemaseat/.test(under ?? '')) odd.push(`${era} ${d.id} sits on ${under}`) } else if (!walkable(map, t.x, t.y)) odd.push(`${era} ${d.id} ${t.kind} in ${under}`)
+      }
+    }
+    expect(odd).toEqual([])
+    expect([...sat]).toEqual(expect.arrayContaining([0.47, 0.74]))
+  })
+  it('never leaves a loaded game in a wall', () => {
+    const good = enterPlace(r, 'u0')!
+    expect(safeSpot(r, JSON.parse(JSON.stringify(good)))).toEqual(good)
+    expect(safeSpot(r, { ...good, x: 0.5, y: 0.5 })).toEqual(good)
+    expect(safeSpot(r, { ...good, level: 9 })).toEqual(good)
+    const locked = r.doors.find(d => !d.place)!
+    for (const odd of [null, 7, {}, { ...good, door: 'gone' }, { ...good, door: locked.id }, { ...good, x: NaN }, { ...good, turn: 8 }, { ...r.start, x: -4 }]) expect(safeSpot(r, odd)).toEqual(r.start)
+  })
+})
+
+describe('the same map in other rules', () => {
+  const r = makeRegion({ seed: 5, era: 'west' })
+  it('can be walked in the shooter, from the street to the shop counter and back out', () => {
+    const shop = r.doors.find(d => d.place?.kind === 'shop')!, street = shooter(r.map, r.start), out = createState(street, 1)
+    expect(walkTo(street, out, shop.spot)).toBeGreaterThan(0)
+    const spot = enterPlace(r, shop.id)!, room = shooter(placeAt(r, shop.id), spot), s = createState(room, 1), things = thingsIn(r, spot)
+    const keeper = things.find(t => t.kind === 'keeper')!
+    let near = { x: 0, y: 0, d: 99 }
+    explore(room).cells.forEach((ok, c) => { const x = c % room.map.width + 0.5, y = Math.floor(c / room.map.width) + 0.5, d = Math.hypot(x - keeper.x, y - keeper.y); if (ok && d < near.d) near = { x, y, d } })
+    expect(near.d).toBeLessThan(3)
+    expect(walkTo(room, s, near)).toBeGreaterThan(0)
+    expect(walkTo(room, s, things.find(t => t.kind === 'out')!)).toBeGreaterThan(0)
+  })
+  it('lets the shooter reach every open square of a mine, through its doors', () => {
+    const map = placeAt(r, 'u0'), world = shooter(map, enterPlace(r, 'u0')!), cells = explore(world).cells
+    const missed = [...reachable(map, map.start.x, map.start.y)].filter(c => !cells[c] && c % map.width && c % map.width < map.width - 1)
+    expect(missed).toEqual([])
+  })
+  it('reads as letters, whole or in part', () => {
+    const rows = textMap(r.map)
+    expect([rows.length, rows[0].length]).toEqual([r.map.height, r.map.width])
+    rows.forEach((row, y) => [...row].forEach((c, x) => { if ('.+'.includes(c) !== walkable(r.map, x, y)) throw Error(`${x},${y}`) }))
+    expect(textMap(r.map, { x: 10, y: 4, w: 6, h: 3 })).toEqual(rows.slice(4, 7).map(row => row.slice(10, 16)))
+    expect(textMap(r.map, { x: -1, y: 0, w: 2, h: 1 })[0][0]).toBe('#')
+  })
+  it('sees over a table and not through a wall', () => {
+    const map = { width: 5, height: 1, tiles: [[TILE.FLOOR, TILE.COVER, TILE.FLOOR, TILE.WALL, TILE.FLOOR]] }
+    expect([canSee(map, { x: 0, y: 0 }, { x: 2, y: 0 }), canSee(map, { x: 0, y: 0 }, { x: 4, y: 0 })]).toEqual([true, false])
+  })
+})
+
+describe('places made to order', () => {
+  const r = makeRegion({ seed: 5, era: 'west' })
+  it('adds a dungeon of the day that works like any other door, and leaves the region alone', () => {
+    const more = withPlace(r, { id: 'job-1', name: 'Lost Vein', place: { kind: 'dungeon', size: 'small', seed: 77 }, hatch: true })
+    expect([more.doors.length, doorOf(r, 'job-1'), more.town]).toEqual([r.doors.length + 1, undefined, r.town])
+    expect(checkRegion({ ...more, doors: more.doors.slice(-1) })).toEqual([])
+    const inside = enterPlace(more, 'job-1')!
+    expect(takeExit(more, inside, 'out')).toMatchObject({ door: null, x: r.start.x, y: r.start.y })
+    expect(placeAt(more, 'job-1')).toEqual(placeAt(withPlace(makeRegion({ seed: 5, era: 'west' }), { id: 'job-1', name: 'Lost Vein', place: { kind: 'dungeon', size: 'small', seed: 77 } }), 'job-1'))
+    expect(placeAt(more, 'job-1').name).toBe('Lost Vein')
+  })
+  it('says what is wrong with an ask', () => {
+    expect(() => withPlace(r, { id: 'b0', name: 'x', place: { kind: 'cave', size: 'small', seed: 1 } })).toThrow('already has a door b0')
+    expect(() => withPlace(r, { id: 'new', name: 'x', place: { kind: 'castle' as 'cave', size: 'small', seed: 1 } })).toThrow('Unknown place: castle')
+    expect(() => withPlace(r, { id: 'new', name: 'x', place: { kind: 'cave', size: 'small', seed: 1, look: 'cheese' } })).toThrow('Unknown look: cheese. Pick one of lava')
+    expect(() => withPlace(r, { id: 'new', name: 'x', place: { kind: 'cave', size: 'small', seed: 1, light: 'sun' } })).toThrow('Unknown light: sun')
+    expect(() => makeRegion({ setting: 'village' as 'town' })).toThrow('Unknown setting: village. Pick one of rural')
+    expect(() => makeRegion({ era: 'space' as 'west' })).toThrow('Unknown era: space')
+  })
+  it('lets you arrive with the room in front of you', () => {
+    for (const door of r.doors.filter(d => d.place)) for (const spot of [enterPlace(r, door.id)!, takeExit(r, enterPlace(r, door.id)!, 'out')]) {
+      const yaw = TURN_YAW[spot.turn], ahead = (d: number) => walkable(mapAt(r, spot), spot.x + Math.cos(yaw) * d, spot.y + Math.sin(yaw) * d)
+      expect(ahead(1) && (!ahead(-2) || door.hatch), `${door.name} ${JSON.stringify(spot)}`).toBe(true)
+    }
+  })
+  it('can look like ice without becoming another map, and knows every look and light the picture has', () => {
+    const cave = { kind: 'cave', size: 'small', seed: 3 } as const, more = withPlace(withPlace(r, { id: 'a', name: 'A', place: cave }), { id: 'b', name: 'A', place: { ...cave, look: 'ice', light: 'crystal' } })
+    const { look, light, ...plain } = placeAt(more, 'b'), { look: none, light: dark, ...same } = placeAt(more, 'a')
+    expect([look, light, none, dark]).toEqual(['ice', 'crystal', undefined, undefined])
+    expect(plain).toEqual(same)
+    const drawn = readFileSync(new URL('../../place-view/src/engine.ts', import.meta.url), 'utf8')
+    const names = (list: string) => [...drawn.split(`const ${list} = {\n`)[1].split('\n};')[0].matchAll(/^  (\w+):/gm)].map(m => m[1])
+    expect([names('SURFACES'), names('LAMPS')]).toEqual([PLACE_LOOKS, PLACE_LIGHTS])
+  })
+  it('spreads foes over open floor, away from the way in and from each other', () => {
+    for (const id of ['u0', 'b0', 'u1']) {
+      const map = placeAt(r, id), from = { x: map.start.x + 0.5, y: map.start.y + 0.5 }, spots = spread(map, from, 6, 4), seen = reachable(map, from.x, from.y), far = (a: any, b: any) => Math.hypot(a.x - b.x, a.y - b.y)
+      expect(spots).toEqual(spread(map, from, 6, 4))
+      for (const s of spots) expect([seen.has(Math.floor(s.y) * map.width + Math.floor(s.x)), far(s, from) >= 4]).toEqual([true, true])
+      expect(spots.map(s => far(s, from))).toEqual(spots.map(s => far(s, from)).sort((a, b) => a - b))
+      expect(Math.min(...spots.flatMap((a, i) => spots.slice(i + 1).map(b => far(a, b))))).toBeGreaterThan(1.4)
+    }
+    // A saloon full of tables still has a place for everyone who was asked for.
+    for (const d of r.doors.filter(d => d.place?.kind === 'shop')) {
+      const map = placeAt(r, d.id), from = { x: map.start.x + 0.5, y: map.start.y + 0.5 }, spots = spread(map, from, 5, 4)
+      expect([d.name, spots.length, new Set(spots.map(s => `${s.x},${s.y}`)).size]).toEqual([d.name, 5, 5])
+    }
+    expect(spread({ width: 3, height: 3, tiles: Array.from({ length: 3 }, () => [TILE.FLOOR, TILE.FLOOR, TILE.FLOOR]) }, { x: 1.5, y: 1.5 }, 5)).toEqual([])
+  })
+})
+
+describe('people who walk about', () => {
+  const r = makeRegion({ seed: 5, era: 'west' }), doors = r.doors.filter(d => !d.hatch)
+  it('walk the shortest way, on free squares, and never through a corner', () => {
+    const way = walkWay(r.map, doors[0].spot, doors[4].spot)
+    expect([way[0], way.at(-1)]).toEqual([doors[0].spot, doors[4].spot].map(({ x, y }) => ({ x, y })))
+    way.slice(1).forEach((b, i) => {
+      const a = way[i]
+      expect(walkable(r.map, b.x, b.y) && walkable(r.map, a.x, b.y) && walkable(r.map, b.x, a.y)).toBe(true)
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(2.2)
+    })
+    expect(walkWay(r.map, doors[0].spot, { x: 0, y: -4 })).toEqual([])
+    expect(walkWay(r.map, doors[0].spot, doors[0].spot).length).toBe(1)
+  })
+  it('follow a round that needs only the time: wait, walk on, and start again', () => {
+    const [a, b] = [doors[0].spot, doors[4].spot], round = makeRound(r.map, [{ x: a.x, y: a.y, wait: 3, look: { x: a.x + 1, y: a.y } }, { x: b.x, y: b.y, wait: 2 }], 1.2)
+    expect(roundAt(round, 1)).toEqual({ x: a.x, y: a.y, yaw: 0, stop: 0, round: 0 })
+    expect(roundAt(round, round.long + 1)).toEqual({ x: a.x, y: a.y, yaw: 0, stop: 0, round: 1 })
+    let last = roundAt(round, 0), stops = new Set([0])
+    for (let t = 0.1; t < round.long * 1.5; t += 0.1) {
+      const now = roundAt(round, t)
+      expect(Math.hypot(now.x - last.x, now.y - last.y)).toBeLessThanOrEqual(0.121)
+      expect(walkable(r.map, now.x, now.y)).toBe(true)
+      stops.add(now.stop); last = now
+    }
+    expect([...stops].sort()).toEqual([-1, 0, 1])
+    expect(() => makeRound(r.map, [{ x: a.x, y: a.y, wait: 1 }, { x: 0, y: -3, wait: 1 }])).toThrow('cannot get from')
+  })
+})
+
+describe('repairs of the builders', () => {
+  it('no keeper of a library shares a square with a customer, and every door of a gun range opens on a floor', () => {
+    for (const size of ['medium', 'large'] as const) for (let seed = 1; seed <= 40; seed++) {
+      const library = (interior as any)({ kind: 'library', era: 'japan', size, seed }), keeper = library.spots.find((s: any) => s.type === 'keeper')
+      expect(library.spots.filter((s: any) => s.x === keeper.x && s.y === keeper.y).map((s: any) => s.type), `library ${size} ${seed}`).toEqual(['keeper'])
+      const { tiles } = (interior as any)({ kind: 'shop', name: 'Gun Range', era: 'modern', size, seed })
+      const wall = (x: number, y: number) => tiles[y]?.[x] === undefined || tiles[y][x] === T.WALL
+      tiles.forEach((row: number[], y: number) => row.forEach((t, x) => { if (t === T.DOOR) expect(!wall(x - 1, y) && !wall(x + 1, y) || !wall(x, y - 1) && !wall(x, y + 1) || y === tiles.length - 1, `range ${size} ${seed}: door ${x},${y}`).toBe(true) }))
+    }
+  })
+})
+
+describe('for a game seen from the side', () => {
+  it('there is a way through every column of an alley and a street, and only of those', () => {
+    for (const setting of ['alley', 'street'] as const) for (let seed = 1; seed < 7; seed++) {
+      const region = makeRegion({ seed, era: 'nineties', setting, size: 'small' }), belt = beltOf(region), free = reachable(region.map, region.start.x, region.start.y)
+      expect(belt).toHaveLength(region.map.width)
+      belt.slice(4, -4).forEach(({ top, end }, i) => { let open = 0; for (let y = top; y < end; y++) if (free.has(y * region.map.width + i + 4)) open++; expect([setting, seed, i, open > 1]).toEqual([setting, seed, i, true]) })
+    }
+    expect(() => beltOf(makeRegion({ seed: 1, era: 'nineties' }))).toThrow('Only a street or an alley')
+  })
+  it('a room can leave furniture out, and stands otherwise as it did', () => {
+    const ask = { kind: 'restaurant', name: 'Bar', size: 'medium', seed: 1 } as const, home = makeRegion({ seed: 1, era: 'nineties', setting: 'alley' })
+    const [full, bare] = [ask, { ...ask, clear: ['table', 'chair'] }].map(place => placeAt(withPlace(home, { id: 'x', name: 'Bar', place }), 'x')!), kept = full.props.filter(p => !['table', 'chair'].includes(p.piece))
+    expect(kept.length).toBeLessThan(full.props.length)
+    expect(bare.props).toEqual(kept)
+    expect(reachable(bare, bare.start.x, bare.start.y).size).toBeGreaterThan(reachable(full, full.start.x, full.start.y).size)
+  })
+})

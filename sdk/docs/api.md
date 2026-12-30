@@ -1,9 +1,9 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.26 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.27 by `npm run docs:api`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
-[contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
+[contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
 
 ## contracts
 
@@ -133,16 +133,29 @@ Types: `SaveSlot`
 
 | Export | What it does |
 | --- | --- |
+| `STANDARD` | The same thing is on the same button in every game. |
 | `bindInput(root, config, keys, active)` | Controls opt in via data-action. |
+| `canBind(code)` | Keys nobody can give away: Escape leaves, digits pick from a row, and the browser keeps F-keys and Control for itself. |
 | `class TapLatch` | Latches taps and held directions between fixed ticks and resolves them into one action per tick. |
 | `connectedPad()` | The first gamepad in use, or null. |
+| `controlsScreen(host, controls, has?)` | The screen where a player changes keys, mouse and pad buttons, and how looking around and touch feel. |
+| `createBindings(__0)` | Which action each key, mouse button and pad button is. |
 | `decodeTape(text, maxTicks)` | Decodes a string from encodeTape back into per-tick input values, throwing on bad or overlong text. |
 | `encodeTape(frames, maxTicks)` | Run-length encodes per-tick input values into a URL-safe string. |
+| `listen(controls, __1)` | Everything a menu, card or map game needs: `go` hears an action for each key, mouse button, wheel turn and pad button, and returns false when it did nothing with it. |
 | `mapPointer(target, on, slop?)` | Tap, drag, pinch and wheel on a map or board, for mouse, touch and pen. |
+| `moveFocus(x, y, root?)` | Moves the focus to the nearest button in a direction, for a pad or arrow keys. |
+| `noFling(target)` | Put it on anything a finger drags across: a look area, a stick, a map. |
+| `onPress(button, go)` | Runs `go` when a button is pressed, also while another finger holds a stick. |
+| `openControls(controls, has?, title?)` | Opens the controls screen in a window over the game, with its own Done button. |
+| `padNames(id?)` | The words on the buttons of a pad, which differ by maker. |
+| `shooterControls(__0)` | Mouse, keys, touch and gamepad for a first or third-person game, as one answer per tick. |
 | `standardPad(deadZone?)` | Poll once per display frame. |
 | `stick(dx, dy, radius, deadZone?)` | Converts a drag offset into an x and y direction of length 0 to 1, with a dead zone. |
+| `touchStyle(controls, root?)` | Puts the player's choices for touch on the page: the class `lefty`, and `--touch` for the size of buttons. |
+| `walkMenu(from, __1?)` | Walks through the buttons of an open menu with a pad. |
 
-Types: `Point`, `TickInput`
+Types: `Action`, `BindingsOptions`, `Bindings`, `ControlOptions`, `Point`, `ShooterControlsOptions`, `ShooterDevice`, `StandardAction`, `TickInput`
 
 ## render-canvas
 
@@ -154,7 +167,7 @@ Types: `Point`, `TickInput`
 | `frameObjective(player, target, min, max, targetInset?)` | Frame one screen axis in CSS pixels. |
 | `idlePolicy(idleFps?)` | Skip identical frames. |
 | `interpolate(a, b, alpha)` | Returns the value between `a` and `b` at `alpha`, clamped to 0..1. |
-| `resolutionController(maxDpr?, windowSize?)` | Change pixel cost only after a sustained trend. |
+| `resolutionController(maxDpr?, windowSize?, __2?)` | Change pixel cost only after a sustained trend. |
 | `stackLabel(taken, label, height)` | Moves a centred label up until it covers none already in `taken`, adds it there and returns its y. |
 | `warmup<>(items, prepare, signal, budgetMs?)` | Runs `prepare` on every item, yielding to the event loop whenever the time budget is used, until done or aborted. |
 
@@ -445,14 +458,20 @@ Types: `Bag`, `CheckOptions`, `ClaimResult`, `FinishResult`, `GateContext`, `Ite
 
 ## rpg-ui
 
-`import { … } from '@xcartridge/rpg-ui'`
+`import { … } from '@xcartridge/rpg-ui'` · needs `input`, `inventory`
 
 | Export | What it does |
 | --- | --- |
+| `RARITY` | How rare a thing is, from plain to best. |
+| `cannotFor(rules, state, wish)` | `cannot` for a game that keeps its goods in an `inventory`: it tries the wish on a copy. |
 | `compareStats(before, after)` | Returns the stats that differ between two stat sets, with each change and a label. |
+| `iconAt(folder)` | Backgrounds for icons that are files in one folder. |
+| `itemScreen(host, __1)` | Fills `host` with item screens. |
 | `panel(root)` | Returns a render function that draws rows with action buttons under `root`, reusing nodes by row id. |
+| `stepsFor(state, wish)` | What a wish means for an `inventory`: the steps for `transactBatch`. |
+| `thingsIn(rules, state, place, look)` | The loose things of the pack or the storage, for a grid. |
 
-Types: `Button`, `Row`
+Types: `Button`, `ItemScreenOptions`, `ItemView`, `Pane`, `Place`, `Recipe`, `Row`, `Thing`, `Wish`
 
 ## tactics
 
@@ -522,8 +541,10 @@ Types: `Body`, `PlatformerConfig`, `PlatformerState`, `PlatformerWorld`, `Status
 | `inMark(world, s, mark, body)` | True when the middle of a body is inside a floor mark, at about its height, with no wall between. |
 | `makeMap(source)` | Reads a map from rows of text. |
 | `makeWorld(world)` | Checks a game's data and puts it together. |
+| `mapMoved(world, s)` | Whether the map has changed under a saved state: it has another size or other doors, or somebody stands in a wall now. |
 | `slide(world, s, b, dx, dy, radius)` | Moves a body and slides it along whatever it meets. |
 | `solid(world, s, cell)` | True when a wall or a door that is not fully open fills the cell. |
+| `stature(world, p)` | How tall the player is now and how high the eyes are: less while kneeling. |
 | `step(world, s, input?)` | Moves the game on by one tick. |
 | `trace(world, s, from, to)` | Follows a straight line through walls, shut doors and floors, and says where it stops. |
 | `turnTo(from, to)` | The shortest turn from one angle to another, from -PI to PI. |
@@ -669,6 +690,123 @@ Types: `AwardStanding`, `BracketMatch`, `CalendarIssue`, `CalendarOptions`, `Cap
 | `warCount(world, id)` | Count wars a nation is currently fighting (test/soak convenience). |
 
 Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`, `FactionStanceChange`, `Faction`, `FoundFaction`, `Json`, `NationAction`, `NationBrain`, `Nation`, `ReferenceKind`, `SoakStats`, `Stance`, `WorldDriver`, `WorldEvent`, `WorldState`
+
+## places
+
+`import { … } from '@xcartridge/places'`
+
+| Export | What it does |
+| --- | --- |
+| `ERAS` | Every era a town can have. |
+| `PERSON` | Player sizes for the `fps` module at this scale: about 1.8 m tall, walking at a quick 4 m a second. |
+| `PLACE_ARTS` | The ways to draw a place: `art` in a PlaceAsk or a style. |
+| `PLACE_KINDS` | Every kind of place that can be behind a door or underground. |
+| `PLACE_LIGHTS` | What can light a place instead of its era's lamps: `light` in a PlaceAsk. |
+| `PLACE_LOOKS` | What a place can look like instead of its era: `look` in a PlaceAsk. |
+| `TILE` | Tile numbers by name. |
+| `TOWN_SHAPES` | Every choice of the town options, for a menu or a test that tries them all. |
+| `TURN_YAW` | A turn as an angle for the shooter and the 3D view: `yaw: TURN_YAW[spot.turn]`. |
+| `beltOf(region)` | The way through a street or an alley: for every column of the map the first row of the way and the first row past it. |
+| `canSee(map, a, b)` | True when nothing between two squares blocks the view. |
+| `checkRegion(region)` | Looks for anything wrong: a door nobody can stand at, a floor with no way on, a thing out of reach. |
+| `dice(seed)` | The same numbers in the same order for the same seed: `next()` is from 0 to 1, `pick(list)` takes one of a list. |
+| `doorOf(region, id)` | The door with this id. |
+| `enterPlace(region, doorId)` | Where you stand after going in through a door, or null when it is locked. |
+| `entryOf(region, door, level?)` | The way in to a floor: the door for the first one, the stairs for the others. |
+| `farSquare(map, from, steps?)` | One roomy square about `steps` steps away, for a boss, a prize or a last stand. |
+| `makeJobs<>(__0)` | A board of contracts, quests or calls. |
+| `makeRegion(options?)` | Builds a town, the doors in it, and the ways underground. |
+| `makeRound(map, stops, speed?)` | Plans a round for a shopper, a guard or a walker. |
+| `mapAt(region, spot)` | The map someone at `spot` is walking on. |
+| `nearestTo<>(list, to)` | The one that is nearest to a point. |
+| `nextStep(region, at, to)` | Where to go next on this map to get to `to`: its door, the way out, the stairs, or the goal itself. |
+| `openSquares(map, from)` | Every square someone can walk to, as the middles of the squares, the shortest walk first. |
+| `placeAt(region, doorId, level?)` | One floor of the place behind a door. |
+| `playerStarts(region, at, count?)` | Starts for up to 16 players on the map someone at `at` is on, player 1 first. |
+| `reachable(map, x, y, inside?)` | Every square that can be walked to from x, y, as `y * width + x`. |
+| `roundAt(round, seconds)` | Where someone on a round is at a moment. |
+| `safeSpot(region, value)` | Checks a spot from a save. |
+| `shooterMap(map, things)` | The same map for the `fps` module. |
+| `shopRounds(map, keeper, count?)` | Rounds for the customers of a shop: in at the door, along the shelves, to the counter, and out. |
+| `shoppersAt(rounds, seconds)` | The customers in the shop at this second. |
+| `spread(map, from, count, least?)` | Squares to put foes, guards or prizes on, the nearest to `from` first. |
+| `streetRounds(region, count?, skip?)` | Rounds for people on the street, from door to door. |
+| `takeExit(region, spot, to)` | Where you stand after taking an exit: back on the street, or beside the matching stairs on another floor. |
+| `textMap(map, area?)` | The same map as rows of letters, for turn-based and tile games: `#` blocks sight and steps, `o` is low cover, `=` a fence or bars, `~` water, `+` a door, `.` open floor. |
+| `thingsIn(region, spot)` | Everyone and everything that matters on a map: doors on the street, and inside the people, foes, loot, chests, stairs and the way out. |
+| `vehicleAt(town, x, y)` | The vehicle on a square of the town generator's map, or null when there is none, or only a barrel or a crate. |
+| `walkWay(map, from, to)` | The shortest walk between two squares, as points to pass, both ends included. |
+| `walkable(map, x, y)` | True when someone can stand on the square at x, y. |
+| `walkersAt(rounds, seconds)` | Where the people on the street are at this second. |
+| `wallSquares(map, from)` | Squares in front of a wall that faces the room, the shortest walk first: for a notice board, a phone or a lever. |
+| `withPlace(region, extra)` | The same region with one more place in it, for a job, a quest or a dungeon of the day. |
+
+Types: `Building`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `PlaceArt`, `PlaceAsk`, `PlaceEra`, `PlaceKind`, `PlaceMap`, `PlaceSize`, `PlaceThing`, `PlayMap`, `RegionOptions`, `Region`, `Round`, `SavedJob`, `Shopper`, `Spot`, `Town`, `Turn`, `Vehicle`
+
+## places-view
+
+`import { … } from '@xcartridge/places-view'`
+
+| Export | What it does |
+| --- | --- |
+| `PLAIN_SURFACES` | Things without a picture of their own. |
+| `ROOM_SURFACES` | Surfaces of rooms, caves and dungeons. |
+| `STYLES` | Styles to start from. |
+| `TOWN_SURFACES` | Surfaces of the street, by the name of their folder in the art. |
+| `artOf(style)` | Which looks and surfaces a style needs from the art, on top of what its era has. |
+| `checkStyle(style, __1?)` | Throws when something in a style has no meaning, and says where. |
+| `createEffects(__0)` | Shots, sparks, smoke, dust and blood in one draw call, from pictures it paints itself. |
+| `createPlaceView(host, __1)` | Makes the view inside `host`, an element with a size. |
+| `roomParts(room, base)` | The same in the words of the drawing code. |
+| `roomStyle(style, place)` | What a style says about one place: `all`, then its kind, then the name on its door. |
+
+Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `Paint`, `PlacePlants`, `PlaceQuality`, `PlaceStyle`, `PlaceView`, `RoomStyle`, `SurfaceStyle`, `ViewOptions`
+
+## people
+
+`import { … } from '@xcartridge/people'`
+
+| Export | What it does |
+| --- | --- |
+| `AIMS` | The move whose first moment is a gun held on its mark. |
+| `eraOf(era)` | The library's era for an era of `places`. |
+| `loadPeople(__0)` | Loads the people of one art folder. |
+| `mixOf(m, stride, long?)` | Which moves make up one moment, how much of each, and how far through it is. |
+| `movesFor(kind?)` | Which moves a person of this kind needs. |
+| `portrait(__0)` | Draws somebody on a canvas of your own, for a pack or a shop screen, with the renderer the game has already. |
+| `styleOf(era, art?)` | How people are drawn in a place of this era, with this `art` in its style. |
+
+Types: `CrowdWant`, `LiveMove`, `LivePerson`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
+
+## people-mainstreet
+
+`import { … } from '@xcartridge/people-mainstreet'`
+
+| Export | What it does |
+| --- | --- |
+| `mainstreet(__given)` | The cartoon people of Main Street. |
+
+## sprites
+
+`import { … } from '@xcartridge/sprites'`
+
+| Export | What it does |
+| --- | --- |
+| `Sprites` | Loads sprite sheets. |
+| `billboards(THREE)` | Gives the class that stands sprites up in a three.js scene: `new Billboard(sprites, 'walk')`. |
+
+Types: `Billboard`, `SpriteActor`, `SpriteData`, `SpritePicture`, `SpriteSet`
+
+## sprite-maker
+
+`import { … } from '@xcartridge/sprite-maker'`
+
+| Export | What it does |
+| --- | --- |
+| `makeSheets(people, want, __2?)` | Draws somebody from every side. |
+| `zipSheets(people, sheets, more?)` | One zip: the images, `sprites.json`, lists for Phaser and PixiJS, and how to use them. |
+
+Types: `SheetOptions`, `Sheets`
 
 ## city
 

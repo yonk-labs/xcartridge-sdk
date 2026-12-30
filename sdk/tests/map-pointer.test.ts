@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest'
-import { mapPointer } from '../input/index.js'
+import { mapPointer, noFling, onPress } from '../input/index.js'
 
 type Send = (type: string, x: number, y: number, id?: number, extra?: object) => boolean
 const first = (send: Send, x: number, y: number, id: number) => send('pointerdown', x, y, id, { isPrimary: true })
@@ -15,7 +15,7 @@ function setup(options: { grab?: boolean } = {}) {
     grab: options.grab ? from => { log.push('grab ' + n(from)); return (p, state) => log.push(state + ' ' + n(p)) } : undefined,
   })
   const send = (type: string, x: number, y: number, id = 1, extra: object = {}) =>
-    el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, cancelable: true, ...extra }), { pointerId: id, pointerType: 'mouse', isPrimary: !!(extra as { isPrimary?: boolean }).isPrimary }))
+    el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, cancelable: true, ...extra }), { pointerId: id, pointerType: (extra as { pointerType?: string }).pointerType ?? 'mouse', isPrimary: !!(extra as { isPrimary?: boolean }).isPrimary }))
   return { el, log, send, dispose }
 }
 
@@ -77,10 +77,44 @@ test('the wheel zooms at the pointer, hover follows the mouse, and dispose remov
   expect(log.splice(0)).toEqual(['zoom 1.16 5,6', 'zoom 0.86 5,6', 'zoom 0.70 5,6'])
   send('pointermove', 7, 8); send('pointerleave', 0, 0)
   expect(log.splice(0)).toEqual(['hover 7,8', 'hover out'])
+  // A finger that lifts leaves the page too. That must not undo what it tapped.
+  const finger = { pointerType: 'touch' }
+  send('pointerdown', 7, 8, 1, finger); send('pointerup', 7, 8, 1, finger); send('pointerleave', 7, 8, 1, finger)
+  expect(log.splice(0)).toEqual(['tap 7,8'])
   expect(el.style.touchAction).toBe('none')
   send('pointerdown', 10, 10); send('pointermove', 40, 10); log.length = 0
   dispose(); dispose()
   expect(log.splice(0)).toEqual(['cancel 40,10'])
   send('pointerdown', 1, 1); send('pointerup', 1, 1)
   expect([wheel(5), log, el.style.touchAction]).toEqual([false, [], ''])
+})
+
+test('a button pressed with a second finger works without a click, and a click is never counted twice', () => {
+  const button = document.createElement('button')
+  let presses = 0
+  const stop = onPress(button, () => presses++)
+  const touch = () => button.dispatchEvent(new Event('touchstart', { cancelable: true, bubbles: true }))
+  expect([touch(), presses]).toEqual([false, 1]) // cancelled, so the browser sends no click after it
+  button.click()
+  expect(presses).toBe(2)
+  button.disabled = true
+  touch(); button.click()
+  expect(presses).toBe(2)
+  button.disabled = false
+  stop(); touch(); button.click()
+  expect(presses).toBe(2)
+})
+
+test('a drag area keeps the browser from taking a quick drag for a fling, and leaves its buttons alone', () => {
+  const area = document.createElement('div'), button = area.appendChild(document.createElement('button')), fire = document.createElement('button')
+  const stopped = (el: Element) => !el.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }))
+  const off = noFling(area)
+  noFling(fire)
+  expect([stopped(area), stopped(button), stopped(fire)]).toEqual([true, false, true])
+  off()
+  expect(stopped(area)).toBe(false)
+  const { el, dispose } = setup()
+  expect(stopped(el)).toBe(true)
+  dispose()
+  expect(stopped(el)).toBe(false)
 })

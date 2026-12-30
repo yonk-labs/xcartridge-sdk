@@ -1,3 +1,4 @@
+export * from './items.js'
 // Keyed native controls keep keyboard focus when a purchase, grant or respec
 // changes the panel. Labels come from the game and are always rendered as text.
 export type Button = { id:string; label:string; disabled?:boolean; title?:string; run:()=>void }

@@ -1,0 +1,174 @@
+/* A video shop at night: dark glass, neon tubes, and a pager. */
+:root { --night: #120a2b; --glass: rgb(20 11 46 / .86); --line: #5c3fa8; --text: #f1ecff; --pink: #ff2fa8; --deep: #cf137c; --cyan: #19e6ff; --yellow: #ffe23d; --lcd: #b9d8a2; --lcd-ink: #14260f; font: 15px/1.4 Verdana, "DejaVu Sans", Tahoma, Geneva, sans-serif; color: var(--text) }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: var(--night); overscroll-behavior: none; -webkit-tap-highlight-color: transparent }
+body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; background: linear-gradient(#0a0520, #3a1660 60%, #8d2f80 60%, #1c1038) }
+h1, h2, p, ol, ul { margin: 0; padding: 0; list-style: none }
+[hidden] { display: none !important }
+#view, #front { position: fixed; inset: 0 }
+#view canvas { display: block }
+/* Two thumbs on two buttons are a pinch to the browser. While playing the page must not zoom. */
+#front, [data-screen=play] { touch-action: none }
+#sight { position: fixed; left: 50%; top: 50%; width: 200px; height: 200px; margin: -100px 0 0 -100px; pointer-events: none }
+#rim { position: fixed; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgb(255 20 70 / .7)) }
+body:not([data-screen=play]) :is(#sight, #rim, #stick, #chart, #offer) { display: none }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+button { font: inherit; font-weight: 700; color: var(--text); background: #2a1a5e; border: 2px solid var(--cyan); border-radius: 12px; min-height: 48px; min-width: 48px; padding: 8px 16px; cursor: pointer; touch-action: manipulation }
+button:hover { background: #38247a }
+button:active { transform: scale(.97) }
+button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px }
+button:disabled { opacity: .62; cursor: default }
+button.big { background: var(--deep); border-color: #ff9bd6; color: #fff; font-size: 1.12rem; min-height: 56px; box-shadow: 0 0 22px rgb(255 47 168 / .5) }
+button.big:hover { background: #e2228d }
+
+/* One screen at a time. */
+main > section, #hud, #hands { display: none }
+[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=talk] #talk, [data-screen=goods] #goods, [data-screen=calls] #calls, [data-screen=settings] #settings, [data-screen=paused] #paused, [data-screen=result] #result { display: flex }
+[data-screen=play] #hud { display: block }
+[data-screen=play] #hands { display: flex }
+
+#title { position: fixed; inset: 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; padding: 4vh max(5vw, 24px); background: linear-gradient(90deg, rgb(10 5 32 / .8), transparent 62%) }
+h1 { font: italic 900 clamp(3.6rem, 11vw, 8.6rem)/.86 Impact, "Arial Black", "Archivo Black", sans-serif; letter-spacing: -.01em; color: #fff; text-shadow: 0 0 6px #ffb3de, 0 0 22px var(--pink), 0 0 60px var(--pink), 5px 5px 0 rgb(255 47 168 / .55) }
+#title p { max-width: 25em; font-weight: 700; margin: 10px 0 6px; text-shadow: 0 1px 4px #000, 0 0 12px #000 }
+#title button { width: min(100%, 290px) }
+
+#hud { position: fixed; inset: 0; pointer-events: none; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)) }
+#hud button { pointer-events: auto; padding: 4px 13px; background: var(--glass); border-color: var(--line) }
+#body { position: absolute; background: var(--glass); border: 2px solid var(--line); border-radius: 12px; padding: 7px 10px; min-width: 146px; font-size: .9rem }
+#hp { display: block; position: relative; isolation: isolate; height: 24px; line-height: 24px; border-radius: 6px; overflow: hidden; background: #3b2a55; text-align: center; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000 }
+#hp::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #17875a; transform-origin: left; transform: scaleX(var(--part, 1)) }
+#hp.low::before { background: #d01f45 }
+/* The roll: full and bright when it is ready. */
+#ready { display: block; height: 6px; margin: 5px 0 4px; border-radius: 3px; background: linear-gradient(var(--cyan), var(--cyan)) left / calc(var(--part, 1) * 100%) 100% no-repeat #3b2a55 }
+#ready.wait { filter: saturate(.4) brightness(.7) }
+#kit { white-space: pre; font-weight: 700 }
+#tops { position: absolute; right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px }
+/* What to do next comes on the pager. */
+#goal, .page { background: linear-gradient(#c6e2b0, var(--lcd)); color: var(--lcd-ink); font-family: "Courier New", "Liberation Mono", ui-monospace, monospace; font-weight: 700; border: 5px solid #1b1726; border-radius: 9px; box-shadow: inset 0 2px 5px rgb(0 0 0 / .4), 0 0 0 1px #4a4263 }
+#goal { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(48vw, 40em); padding: 5px 12px; font-size: 1rem; line-height: 1.2 }
+#goal i { flex: none; width: 22px; height: 22px; background: var(--lcd-ink); clip-path: polygon(50% 0, 100% 92%, 50% 68%, 0 92%); transform: rotate(var(--way, 0rad)) }
+#goal.near i, #goal.none i { visibility: hidden; width: 0; margin-left: -10px }
+#boss { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 62px); transform: translateX(-50%); width: min(44vw, 420px); font-weight: 700; font-size: .88rem; text-align: center; text-shadow: 0 1px 3px #000, 0 0 6px #000 }
+#boss i { display: block; height: 14px; border: 2px solid #fff; border-radius: 7px; background: #3b2a55 linear-gradient(var(--pink), var(--pink)) left / calc(var(--part, 1) * 100%) 100% no-repeat }
+#hint { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 31em); text-align: center; background: var(--glass); border: 2px solid var(--pink); border-radius: 12px; padding: 7px 14px; font-weight: 700 }
+#hint:empty { display: none }
+#chart { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none }
+#chart canvas { width: min(92vw, 1000px); height: min(66vh, 700px); border-radius: 14px; border: 2px solid var(--cyan); background: rgb(11 6 32 / .86) }
+
+#stick { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgb(25 230 255 / .7); background: rgb(20 11 46 / .35); pointer-events: none }
+#stick i { position: absolute; left: 29px; top: 29px; width: 50px; height: 50px; border-radius: 50%; background: rgb(25 230 255 / .75); transform: translate(var(--x), var(--y)) }
+#offer { position: fixed; left: 50%; bottom: max(20%, 118px); transform: translateX(-50%); max-width: min(60vw, 25em); color: #1c1200; background: var(--yellow); border-color: #fff6b8; touch-action: none }
+#offer:active { transform: translate(-50%, 2px) }
+#offer.shut { color: var(--text); background: #4a4263; border-color: #8c83ab }
+#hands { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none }
+#hands button { pointer-events: auto }
+/* The player chose the stick for the right thumb. */
+.lefty #hands { right: auto; left: max(12px, env(safe-area-inset-left)); align-items: flex-start }
+#tools { display: flex; gap: 8px }
+#tools button { width: calc(70px * var(--touch, 1)); height: calc(58px * var(--touch, 1)); padding: 2px; font-size: .76rem; line-height: 1.05; background: rgb(92 78 150 / .92) center 2px / 60px 36px no-repeat; border-color: var(--line); display: flex; align-items: flex-end; justify-content: center; text-shadow: 0 1px 2px #000 }
+#tools button[aria-pressed=true] { border-color: var(--yellow); box-shadow: 0 0 0 2px var(--yellow) }
+#tools button.none { filter: grayscale(1); opacity: .75 }
+#heal { min-width: 70px; padding: 4px 10px; font-size: .84rem; background: var(--glass); border-color: #37d69a }
+#fire { border-radius: 50%; touch-action: none }
+/* Dodge, duck and kick: a column beside the fire button, for the same thumb. */
+#moves { position: fixed; right: calc(max(12px, env(safe-area-inset-right)) + 10px + 104px * var(--touch, 1)); bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column-reverse; gap: 8px }
+.lefty #moves { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 10px + 104px * var(--touch, 1)) }
+#moves button { width: calc(64px * var(--touch, 1)); height: calc(64px * var(--touch, 1)); padding: 0; border-radius: 50%; font-size: .84rem; background: rgb(12 92 120 / .84); touch-action: none }
+#moves button[hidden] { display: none }
+#moves [aria-pressed=true], #melee { color: #1c1200; background: var(--yellow) }
+#dodge.wait { opacity: .5 }
+#stick.run { border-color: var(--yellow) }
+#fire { width: calc(104px * var(--touch, 1)); height: calc(104px * var(--touch, 1)); background: rgb(207 19 124 / .84); border-color: #ff9bd6; font-size: 1.12rem }
+#fire.down { background: var(--yellow); color: #1c1200 }
+@media (hover: hover) and (pointer: fine) { #fire, #moves { display: none } }
+
+/* The pack, the locker and the shops fill the screen, in the neon of the video rental. */
+#goods { position: fixed; inset: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--night) }
+#goods > div { flex: 1; min-width: 0 }
+#goods .items { --back: var(--night); --slab: #1d1140; --cell: #2a1a5e; --edge: var(--line); --ink: var(--text); --dim: #bcb0e4; --main: var(--pink); --mainink: #1c0318; --good: #5dffa8; --bad: #ff8fa3; --round: 12px; --gold: var(--yellow); --face: Impact, "Arial Black", "Archivo Black", sans-serif; font-family: Verdana, "DejaVu Sans", Tahoma, Geneva, sans-serif }
+#goods button { transform: none }
+[data-screen=goods] #save:not(.bad) { display: none }
+/* A long list scrolls under its button. */
+/* The dark rim hides the rows that scroll past below it. */
+#talk-done { position: sticky; bottom: -4px; box-shadow: 0 0 0 16px rgb(24 13 54) }
+.card { position: fixed; z-index: 1; inset: 0; margin: auto; width: min(92vw, 430px); height: fit-content; max-height: calc(100dvh - 24px); overflow: auto; flex-direction: column; gap: 10px; padding: 18px; background: rgb(24 13 54 / .95); border: 2px solid var(--pink); border-radius: 18px; box-shadow: 0 0 0 1px #ffb3de inset, 0 0 40px rgb(255 47 168 / .35), 0 14px 50px rgb(0 0 0 / .6) }
+.card > * { flex: none }
+h2 { font: italic 900 1.75rem/1.08 Impact, "Arial Black", "Archivo Black", sans-serif; letter-spacing: .01em; color: #fff; text-shadow: 0 0 14px var(--pink) }
+.card button:not(.big) { border-color: var(--line) }
+/* Whoever talks stays in the picture, beside the card. */
+#talk { margin: auto max(3vw, 16px) auto auto }
+#plan { width: 100%; height: 200px; background: #0b0620; border-radius: 10px }
+#words { display: grid; gap: 8px }
+#pages { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)) }
+#calls { width: min(94vw, 760px) }
+.card .page { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 4px; text-align: left; border-color: #0c0915 }
+.card .page:hover { background: #d8efc6 }
+.page small { font-size: .8rem }
+.page b { font-size: 1.05rem; line-height: 1.15 }
+.page span { font-size: .86rem }
+.page i { margin-top: auto; font-style: normal; font-size: 1.2rem }
+#options { display: grid; gap: 8px }
+#options button { display: flex; justify-content: space-between; gap: 12px; text-align: left }
+#options b { color: var(--cyan) }
+#modes { display: flex; gap: 8px }
+#modes button { flex: 1; padding: 8px 6px }
+.card #modes button[aria-pressed=true] { background: var(--yellow); border-color: #fff6b8; color: #1c1200 }
+#keys, #setup-note { font-size: .84rem }
+@media (hover: none) { #keys { display: none } }
+#stars { font-size: 2.2rem; line-height: 1; color: var(--yellow); letter-spacing: .1em }
+#tally li { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 5px 4px }
+
+/* A thumb that comes down while it fades belongs to the stick. */
+#curtain { position: fixed; inset: 0; pointer-events: none; display: grid; place-items: center; text-align: center; padding: 20px; background: #0a0520; font: italic 900 2rem/1.1 Impact, "Arial Black", "Archivo Black", sans-serif; text-shadow: 0 0 18px var(--cyan); opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s }
+.moving #curtain { opacity: 1; visibility: visible; transition: none }
+#save { position: fixed; left: 10px; bottom: max(6px, env(safe-area-inset-bottom)); background: var(--glass); border-radius: 8px; padding: 2px 8px; pointer-events: none }
+#save.bad { z-index: 2 }
+#save:empty, [data-screen=play] #save:not(.bad) { display: none }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  #title { align-items: center; justify-content: flex-end; text-align: center; padding: 20px 20px max(7vh, 40px); background: linear-gradient(rgb(10 5 32 / .55), transparent 30%, transparent 48%, rgb(10 5 32 / .9) 74%) }
+  h1 { margin: 2vh 0 auto; font-size: min(19.5vw, 8rem) }
+  h1 wbr { display: none }
+  #talk { margin: auto auto max(10px, env(safe-area-inset-bottom)); max-height: 64dvh }
+  #goal { top: calc(max(10px, env(safe-area-inset-top)) + 92px); max-width: 94vw; font-size: .94rem }
+  /* Three buttons beside the health. */
+  #body { min-width: 124px }
+  #tops { gap: 6px }
+  #tops button { padding-inline: 9px }
+  /* Below the goal, which can take two lines. */
+  #chart { top: calc(max(10px, env(safe-area-inset-top)) + 150px); place-items: start center }
+  #chart canvas { height: min(56vh, 700px) }
+  #boss { top: calc(max(10px, env(safe-area-inset-top)) + 158px); width: 78vw }
+  /* The guns go up the side, so they do not cover Ray. */
+  #tools { flex-direction: column-reverse }
+  /* Above both thumbs. Where a thumb comes to rest, it would press the button and not walk. */
+  #offer { bottom: 34%; max-width: 74vw }
+}
+/* A phone on its side: less height, so smaller gaps and more columns. */
+@media (max-height: 480px) {
+  h1 { font-size: 4.4rem }
+  #title { padding: 10px max(24px, env(safe-area-inset-left)) 26px; gap: 8px }
+  #title p { margin: 4px 0; font-size: .88rem; max-width: 27em }
+  #title button { min-height: 44px }
+  .card { width: min(94vw, 690px); padding: 12px 16px; gap: 8px }
+  .card h2 { font-size: 1.4rem }
+  .card .big { min-height: 48px }
+  #options { grid-template-columns: 1fr 1fr }
+  #talk { width: min(58vw, 520px); margin-right: max(10px, env(safe-area-inset-right)) }
+  [data-screen=paused] #paused { display: grid; grid-template-columns: 1.2fr 1fr 1fr; align-items: stretch }
+  #plan { grid-area: 1 / 1 / 5 / 2; height: 100%; min-height: 200px }
+  #paused h2, #paused p, #paused .big { grid-column: 2 / -1 }
+  #fire { position: fixed; bottom: max(12px, env(safe-area-inset-bottom)) }
+  #fire { width: calc(92px * var(--touch, 1)); height: calc(92px * var(--touch, 1)); right: max(12px, env(safe-area-inset-right)) }
+  /* No room for a column here, so they lie in a row. */
+  #moves { right: calc(max(12px, env(safe-area-inset-right)) + 10px + 92px * var(--touch, 1)); bottom: max(12px, env(safe-area-inset-bottom)); flex-direction: row-reverse; gap: 6px }
+  #moves button { width: calc(58px * var(--touch, 1)); height: calc(58px * var(--touch, 1)) }
+  .lefty #fire { right: auto; left: max(12px, env(safe-area-inset-left)) }
+  .lefty #moves { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 10px + 92px * var(--touch, 1)); flex-direction: row }
+  /* The guns stand above both thumbs' buttons, first aid beside the pager. */
+  #hands { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px + 92px * var(--touch, 1)); gap: 8px }
+  #goal { max-width: 40vw; font-size: .88rem }
+  #boss { top: calc(max(10px, env(safe-area-inset-top)) + 56px); width: 36vw }
+  #offer { bottom: 14px; max-width: 38vw }
+}

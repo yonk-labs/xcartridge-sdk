@@ -1,0 +1,487 @@
+// Towns you can walk, and what is behind each door. Rules only: nothing here draws.
+// A square is about 1.2 m everywhere, the scale of the interiors. The town generator works in squares twice that size,
+// so `region.map` is its town with every square split in four. Every position below is in small squares.
+import { CIVIC, ERAS as TOWN_ERAS, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, generate, lineOfSight } from './town.js'
+import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior } from './interior.js'
+import { MILITARY, MOTORED, PROPS, SERVICE, SHAPE, VEHICLES } from './vehicles.js'
+
+/** The last seven are drawn, not painted: `comic` is a city of the 1970s in ink and `cel` the same city as a cartoon of the 1980s, `toon` is the
+ *  modern town, and `comicmedieval`, `comicjapan` and `comicfuture` are those towns in ink. Streets and names are those of the plain era.
+ *  `mainstreet` is a cheerful small town of the 1950s with shops, signs and people of its own. */
+export type Era = 'medieval' | 'castle' | 'japan' | 'west' | 'victorian' | 'fifties' | 'nineties' | 'modern' | 'future' | 'comic' | 'comicmedieval' | 'comicjapan' | 'comicfuture' | 'cel' | 'toon' | 'mainstreet'
+/** How a place is drawn: with ink and printed dots, as a television cartoon, or as a soft modern one. */
+export type PlaceArt = 'comic' | 'cel' | 'toon'
+/** The era of a room. Behind the doors of a `comic` or `cel` town it is the seventies. */
+export type PlaceEra = Exclude<Era, 'comic' | 'comicmedieval' | 'comicjapan' | 'comicfuture' | 'cel' | 'toon'> | 'seventies'
+/** `military` is a supply room, a command HQ, a missile silo or a hospital, by `name`. It is modern in every town. */
+export type PlaceKind = 'shop' | 'restaurant' | 'home' | 'hotel' | 'office' | 'library' | 'lab' | 'prison' | 'dungeon' | 'sewer' | 'cave' | 'military'
+export type PlaceSize = 'small' | 'medium' | 'large'
+/** What to build behind a door. The same ask always gives the same place. */
+export type PlaceAsk = {
+  kind: PlaceKind; size: PlaceSize; seed: number; name?: string
+  /** Other walls, floors and rock than the era's own, one of PLACE_LOOKS. It changes the picture, not the map. */
+  look?: string
+  /** Other lamps than the era's own, one of PLACE_LIGHTS. */
+  light?: string
+  /** Drawn, not painted. Every place in a drawn town is, without asking. It changes the picture, not the map. */
+  art?: PlaceArt
+  /** Furniture to leave out, by piece: `['table', 'chair']` turns a bar into an arena. `placeAt(...).props` lists the pieces. */
+  clear?: string[]
+}
+/** Which way someone faces: 0 down the map, 1 right, 2 up, 3 left. */
+export type Turn = 0 | 1 | 2 | 3
+/** A turn as an angle for the shooter and the 3D view: `yaw: TURN_YAW[spot.turn]`. */
+export const TURN_YAW = [Math.PI / 2, 0, -Math.PI / 2, Math.PI]
+/** Where someone stands: the street when `door` is null, or a floor of the place behind that door. Plain values, made to be saved. */
+export type Spot = { door: string | null; level: number; x: number; y: number; turn: Turn }
+export type Building = { name: string; landmark: boolean; civic?: string; kind?: string; x: number; y: number; w: number; h: number; floors: number; door: [number, number]; ruined?: boolean; yard?: boolean; parking?: [number, number] }
+/** What the town generator gives, in its own large squares. The 3D view draws this. */
+export type Town = { seed: number; era: Era; setting: string; size: string; condition: string; width: number; height: number; tiles: number[][]; buildings: Building[]; spawns: { A: [number, number][]; B: [number, number][] }; players: [number, number][]; lot: { x: number; y: number; w: number; h: number } | null
+  terrain?: string
+  /** A basketball court and a baseball field, in large and huge modern and 1990s towns. */
+  parks?: { kind: string; x: number; y: number; w: number; h: number }[]
+  /** What stands in a camp or base, a harbor, or a factory district. The view draws from it. */
+  military?: { gate: [number, number]; motor: boolean; vehicles: { name: string; x: number; y: number }[]; [more: string]: unknown }
+  industrial?: { modern: boolean; vehicles: { name: string; x: number; y: number }[]; [more: string]: unknown }
+  harbor?: { shore: number; road: number; modern: boolean; piers: { x: number; y: number; w: number; h: number }[]; [more: string]: unknown } }
+/** Any map a player walks on. `tiles[y][x]` is one of `TILE`. */
+export type PlayMap = { width: number; height: number; tiles: number[][] }
+/** The inside of a place, one floor of it. */
+export type PlaceMap = PlayMap & {
+  seed: number; era: PlaceEra; kind: PlaceKind; size: PlaceSize; name: string; level: number; levels: number; underground: boolean
+  rooms: { type: string; x: number; y: number; w: number; h: number }[]
+  props: { piece: string; x: number; y: number; w: number; h: number; turn: Turn }[]
+  exits: { x: number; y: number; to: 'out' | number; stand: { x: number; y: number; turn: Turn } }[]
+  spots: { type: string; x: number; y: number }[]
+  look?: string; light?: string; art?: PlaceArt
+  start: { x: number; y: number; turn: Turn }
+  /** Where players start, the first on `start`. `playerStarts` gives them as spots. */
+  players: [number, number][]
+}
+export type Door = {
+  id: string; name: string
+  /** Where you stand on the street in front of it, facing away from it. */
+  spot: Spot
+  /** What is inside, or null when it stays locked. */
+  place: PlaceAsk | null
+  /** A way down in open ground, not a door in a wall. */
+  hatch: boolean
+  /** Its square on the town generator's own map, for drawing. */
+  tile: [number, number]
+}
+/** A parked vehicle: its middle and size in small squares, and its angle in radians. */
+export type Vehicle = { name: string; tile: [number, number]; x: number; y: number; long: number; wide: number; turn: number }
+export type Region = { town: Town; map: PlayMap; doors: Door[]; vehicles: Vehicle[]; start: Spot }
+export type RegionOptions = {
+  seed?: number; era?: Era
+  /** `street` and `alley` are long and narrow, to fight through from one end to the other. Their size is their length. */
+  setting?: 'rural' | 'town' | 'downtown' | 'city' | 'street' | 'alley'
+    /** A harbor with piers and ships, a factory district with stacked containers, an army camp with tents, or a walled army base. */
+    | 'harbor' | 'industrial' | 'camp' | 'base'
+  /** The ground around a harbor, a factory district, a camp or a base. It changes the picture and how thick the trees stand. */
+  terrain?: 'woodland' | 'desert' | 'jungle'
+  size?: 'small' | 'standard' | 'large' | 'huge'
+  type?: 'village' | 'crossroads' | 'walled'; density?: 'low' | 'medium' | 'high'
+  water?: 'none' | 'river' | 'canals' | 'lake' | 'coast'; condition?: 'intact' | 'wartorn'
+  /** Church, courthouse, police and fire station. 'auto' lets the seed choose. */
+  civic?: 'auto' | ('church' | 'court' | 'police' | 'fire')[]
+  neighborhoods?: boolean
+  /** The share of parked vehicles, carts and barrels to keep, 0 to 1. Fewer is faster to draw. */
+  vehicles?: number
+  /** The ways underground. By default a dungeon and a cave, and a sewer in the eras that have them. */
+  under?: PlaceKind[]
+  /** Changes what is behind a door. Return the ask to use, or null to lock it. */
+  inside?: (building: Building, ask: PlaceAsk | null) => PlaceAsk | null
+}
+/** Someone or something on a map. The id stays the same for the same seed, so a save can list the ones that are done. */
+export type PlaceThing = { id: string; kind: string; x: number; y: number; to?: 'out' | number
+  /** For somebody whose place is a chair, a stool or a bench: the way it faces and how high it is in metres. Draw them sitting,
+   *  as with `person.move({ sit: seat.high })`, or they stand inside it. */
+  seat?: { turn: Turn; high: number } }
+
+/** Tile numbers by name. */
+export const TILE: Readonly<Record<'GRASS' | 'ROAD' | 'PATH' | 'FLOOR' | 'WALL' | 'DOOR' | 'TREE' | 'WATER' | 'BRIDGE' | 'PLAZA' | 'FIELD' | 'FENCE' | 'COVER' | 'RAMPART' | 'RUBBLE' | 'CRATER', number>> = T
+/** Every era a town can have. */
+export const ERAS = Object.keys(TOWN_ERAS) as Era[]
+/** Every kind of place that can be behind a door or underground. */
+export const PLACE_KINDS = KINDS as PlaceKind[]
+/** The ways to draw a place: `art` in a PlaceAsk or a style. */
+export const PLACE_ARTS = (ARTS as string[]).slice(1) as PlaceArt[] // the first is 'realistic', which a map leaves out
+/** What a place can look like instead of its era: `look` in a PlaceAsk. */
+export const PLACE_LOOKS = ['lava', 'stone', 'sandstone', 'canyon', 'marble', 'obsidian', 'jade', 'ice', 'overgrown', 'rusted', 'derelict']
+/** What can light a place instead of its era's lamps: `light` in a PlaceAsk. */
+export const PLACE_LIGHTS = ['torch', 'candle', 'lantern', 'paper', 'gas', 'bulb', 'fluorescent', 'worklight', 'daylight', 'moonlight', 'neon', 'lava', 'crystal', 'toxic', 'arcane', 'alarm']
+/** Every choice of the town options, for a menu or a test that tries them all. */
+export const TOWN_SHAPES = { settings: Object.keys(TOWN_SETTINGS), sizes: Object.keys(SIZE_AREA), types: TYPES as string[], terrains: TERRAINS as string[], waters: TOWN_WATERS as string[], civic: Object.keys(CIVIC) }
+
+const NAMES = PLACE_NAMES as Partial<Record<PlaceKind, Partial<Record<PlaceEra, string[]>>>>
+const build = interior as unknown as (ask: PlaceAsk & { era: Era; level: number }) => PlaceMap, lay = generate as unknown as (ask: object) => Town
+const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const
+const SEWERS: PlaceEra[] = ['victorian', 'fifties', 'mainstreet', 'seventies', 'nineties', 'modern', 'future']
+/** The era behind the doors of a town. */
+const roomEra = (era: Era): PlaceEra => (drawnEra(era)?.[0] ?? era) as PlaceEra
+
+/** True when someone can stand on the square at x, y. */
+export const walkable = (map: PlayMap, x: number, y: number): boolean => WALKABLE.has(map.tiles[Math.floor(y)]?.[Math.floor(x)])
+/** True when nothing between two squares blocks the view. It reads the same both ways. A shut door blocks it. */
+export const canSee = (map: PlayMap, a: { x: number; y: number }, b: { x: number; y: number }): boolean =>
+  lineOfSight(map, Math.floor(a.x), Math.floor(a.y), Math.floor(b.x), Math.floor(b.y))
+
+/** Every square that can be walked to from x, y, as `y * width + x`. With `inside` it keeps off the outermost squares, which `shooterMap` closes. */
+export function reachable(map: PlayMap, x: number, y: number, inside = false): Set<number> {
+  const seen = new Set<number>()
+  if (!walkable(map, x, y)) return seen
+  const line = [Math.floor(y) * map.width + Math.floor(x)]
+  seen.add(line[0])
+  for (let i = 0; i < line.length; i++) for (const [a, b] of DIRS) {
+    const nx = line[i] % map.width + a, ny = Math.floor(line[i] / map.width) + b, next = ny * map.width + nx
+    if (inside && (nx < 1 || ny < 1 || nx > map.width - 2 || ny > map.height - 2)) continue
+    if (nx >= 0 && nx < map.width && !seen.has(next) && walkable(map, nx, ny)) { seen.add(next); line.push(next) }
+  }
+  return seen
+}
+
+type Point = { x: number; y: number }
+/** The shortest walk between two squares, as points to pass, both ends included. Empty when there is no way. */
+export function walkWay(map: PlayMap, from: Point, to: Point): Point[] {
+  const at = (p: Point) => Math.floor(p.y) * map.width + Math.floor(p.x), start = at(from), end = at(to), came = new Map<number, number>([[end, end]]), line = [end]
+  if (!walkable(map, from.x, from.y) || !walkable(map, to.x, to.y)) return []
+  for (let i = 0; i < line.length && !came.has(start); i++) {
+    const x = line[i] % map.width, y = Math.floor(line[i] / map.width)
+    // Straight steps first, so a way only cuts a corner when both squares beside it are free.
+    for (const [a, b] of [...DIRS, [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const next = (y + b) * map.width + x + a
+      if (came.has(next) || !walkable(map, x + a, y + b) || a && b && !(walkable(map, x + a, y) && walkable(map, x, y + b))) continue
+      came.set(next, line[i]); line.push(next)
+    }
+  }
+  if (!came.has(start)) return []
+  const way: Point[] = [{ x: from.x, y: from.y }]
+  for (let c = start; c !== end;) { c = came.get(c)!; way.push(c === end ? { x: to.x, y: to.y } : { x: c % map.width + 0.5, y: Math.floor(c / map.width) + 0.5 }) }
+  return way
+}
+/** A walk that repeats: go to each stop, stand there `wait` seconds facing `look`, go on, and start again. */
+export type Round = { long: number; legs: { from: number; to: number; way: Point[]; far: number[]; stop: number; yaw: number | null }[] }
+/** Plans a round for a shopper, a guard or a walker. `speed` is in squares a second. It throws when a stop cannot be reached. */
+export function makeRound(map: PlayMap, stops: (Point & { wait: number; look?: Point })[], speed = 1.1): Round {
+  const legs: Round['legs'] = []
+  let time = 0
+  stops.forEach((stop, i) => {
+    const next = stops[(i + 1) % stops.length], way = walkWay(map, stop, next)
+    if (!way.length) throw Error(`A round cannot get from ${stop.x},${stop.y} to ${next.x},${next.y}`)
+    const far = [0]
+    for (let k = 1; k < way.length; k++) far.push(far[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].y - way[k - 1].y))
+    legs.push({ from: time, to: time + stop.wait, way: [way[0]], far: [0], stop: i, yaw: stop.look ? Math.atan2(stop.look.y - stop.y, stop.look.x - stop.x) : null })
+    time += stop.wait
+    legs.push({ from: time, to: time + far[far.length - 1] / speed, way, far, stop: -1, yaw: null })
+    time += far[far.length - 1] / speed
+  })
+  return { long: time, legs }
+}
+/** The way through a street or an alley: for every column of the map the first row of the way and the first row past it. At a bend
+ *  both legs count. Nooks beside the way do not. */
+export function beltOf(region: Region): { top: number; end: number }[] {
+  const { town, map } = region
+  if (!['street', 'alley'].includes(town.setting)) throw Error('Only a street or an alley has one way through')
+  const way = new Set([T.ROAD, T.COVER, T.BRIDGE, T.PLAZA, T.RUBBLE, T.CRATER] as number[])
+  return Array.from({ length: map.width }, (_, x) => {
+    const rows = map.tiles.map((row, y) => way.has(row[x]) ? y : -1).filter(y => y >= 0)
+    return { top: rows[0], end: rows[rows.length - 1] + 1 }
+  })
+}
+/** Where someone on a round is at a moment. It needs only the time, so a save does not have to hold it. `stop` is the
+ *  number of the stop they stand at, or -1 on the way. `round` counts how often they have been round. */
+export function roundAt(round: Round, seconds: number): Point & { yaw: number | null; stop: number; round: number } {
+  const time = ((seconds % round.long) + round.long) % round.long, leg = round.legs.find(l => time < l.to) ?? round.legs[round.legs.length - 1], times = Math.floor(seconds / round.long)
+  if (leg.stop >= 0 || leg.way.length < 2) return { ...leg.way[0], yaw: leg.yaw, stop: Math.max(0, leg.stop), round: times }
+  const gone = (time - leg.from) / (leg.to - leg.from) * leg.far[leg.far.length - 1], k = Math.max(1, leg.far.findIndex(f => f >= gone)), a = leg.way[k - 1], b = leg.way[k], part = (gone - leg.far[k - 1]) / (leg.far[k] - leg.far[k - 1] || 1)
+  return { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part, yaw: Math.atan2(b.y - a.y, b.x - a.x), stop: -1, round: times }
+}
+
+/** Length, height and width of the vehicles that are drawn without a model, in large squares. */
+const OWN: Record<string, number[]> = { truck: [3.1, 1.6, 1.26], tank: [2.8, 1.4, 1.52] }
+/** The vehicle on a square of the town generator's map, or null when there is none, or only a barrel or a crate. */
+export function vehicleAt(town: Town, x: number, y: number): Vehicle | null {
+  const at = (x: number, y: number) => town.tiles[y]?.[x], lot = town.lot, war = town.condition === 'wartorn', era = baseEra(town.era), motors = MOTORED.test(era)
+  // The army and the freight yards park by a list, always along the map's height.
+  const parked = town.military?.vehicles.find(v => v.x === x && v.y === y) ?? town.industrial?.vehicles.find(v => v.x === x && v.y + 1 === y)
+  if (parked) {
+    const own = OWN[parked.name], [length, , width] = own ?? (SHAPE as Record<string, number[]>)[parked.name], times = own ? 2 : (PROPS as Record<string, number[]>)[parked.name][0] / (SHAPE as Record<string, number[]>)[parked.name][1] * 2
+    return { name: parked.name, tile: [x, y], x: x * 2 + 1, y: y * 2 + 1, long: length * times, wide: width * times, turn: -Math.PI / 2 }
+  }
+  if (at(x, y) !== T.COVER || town.military || town.industrial || town.harbor) return null // the rest there is crates and sandbags
+  const noise = (n: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7 + town.seed) * 43758.5453; return v - Math.floor(v) }
+  const station = town.buildings.find(b => b.parking?.[0] === x && b.parking[1] === y)
+  if (!station && (town.setting === 'alley' || !motors && noise(3) >= 0.45)) return null // an alley has bins and crates
+  const lengthOf = (name: string) => (PROPS as Record<string, number[]>)[name][0] / (SHAPE as Record<string, number[]>)[name][1]
+  const parking = !!lot && x >= lot.x && x < lot.x + lot.w && y >= lot.y && y < lot.y + lot.h
+  let list = (station ? (SERVICE as Record<string, string[]>)[station.civic!] : war && motors && noise(2) < 0.4 ? MILITARY : (VEHICLES as Record<string, string[]>)[town.era] ?? (VEHICLES as Record<string, string[]>)[era])
+  if (parking) list = list.filter(n => lengthOf(n) <= 2.2) // nothing longer than a stall
+  if (town.setting === 'street') list = list.filter(n => lengthOf(n) < 4) // a long truck would reach into a wall where the street bends
+  // It points the way the road runs.
+  const road = (tile: number) => tile === T.ROAD || tile === T.BRIDGE || tile === T.COVER
+  const across = road(at(x - 1, y)) && road(at(x + 1, y)) || !(road(at(x, y - 1)) && road(at(x, y + 1))) && noise(4) < 0.5
+  const name = list[Math.floor(noise(5) * list.length)], [long, , wide] = (SHAPE as Record<string, number[]>)[name], size = lengthOf(name) * 2
+  return { name, tile: [x, y], x: x * 2 + 1, y: y * 2 + 1, long: long * size, wide: wide * size, turn: (parking || !across ? Math.PI / 2 : 0) + (noise(7) < 0.5 ? Math.PI : 0) }
+}
+
+// Buildings of a camp, a base, a harbor or a factory district that are not named in the lists of the rooms. The army's own rooms are modern.
+const ARMY: Record<string, string> = { HQ: 'Command HQ', Command: 'Command HQ', Signals: 'Command HQ', Infirmary: 'Military Hospital', Stores: 'Military Supply Room', Armory: 'Military Supply Room', Supply: 'Military Supply Room' }
+const WORK: Record<string, PlaceKind> = { HQ: 'office', Command: 'office', 'Harbor office': 'office', Customs: 'office', Office: 'office', 'Fish market': 'shop', Chandlery: 'shop', 'Mess hall': 'restaurant', Armory: 'shop', Stores: 'shop', Supply: 'shop' }
+/** Lots of Main Street without a roof: a drive-in and a fair. */
+const OPEN_LOTS = new Set(['Skyview Drive-In', 'Wonder Wheel'])
+/** What a building most likely holds, from its name, its job and its footprint. */
+function guess(town: Town, b: Building, seed: number): PlaceAsk | null {
+  const named = PLACE_KINDS.find(k => NAMES[k]?.[roomEra(town.era)]?.includes(b.name))
+  const kind = named ?? (b.name === 'House' ? 'home' : b.civic === 'police' || b.name === 'Sheriff' ? 'prison' : b.civic === 'court' || /\b(Hall|Council)$/.test(b.name) && b.civic !== 'fire' ? 'office' : (town.military || town.harbor || town.industrial) && Object.hasOwn(WORK, b.name) ? WORK[b.name] : null)
+  if (town.military && ['modern', 'nineties', 'future'].includes(roomEra(town.era)) && Object.hasOwn(ARMY, b.name)) return { kind: 'military', size: b.w * b.h < 60 ? 'small' : 'medium', seed, name: ARMY[b.name] }
+  if (!kind) return null
+  return { kind, size: b.w * b.h < 36 ? 'small' : 'medium', seed, ...(b.name === 'House' ? {} : { name: b.name }) }
+}
+
+/** Builds a town, the doors in it, and the ways underground. The same options always give the same region. */
+export function makeRegion(options: RegionOptions = {}): Region {
+  const { under, inside, ...ask } = options
+  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', TOWN_SHAPES.sizes], ['terrain', TOWN_SHAPES.terrains]] as [keyof RegionOptions, string[]][])
+    if (options[name] !== undefined && !list.includes(options[name] as string)) throw Error(`Unknown ${name}: ${options[name]}. Pick one of ${list.join(', ')}`)
+  const town = lay({ civic: 'auto', ...ask })
+  const shut = town.tiles.map(row => [...row])
+  for (const b of town.buildings) if (!b.ruined) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) shut[y][x] = town.era === 'mainstreet' && OPEN_LOTS.has(b.name) ? T.FENCE : T.WALL
+  const coarse = { width: town.width, height: town.height, tiles: shut }
+  const map = { width: town.width * 2, height: town.height * 2, tiles: shut.flatMap(row => { const wide = row.flatMap(t => [t, t]); return [wide, [...wide]] }) }
+  const [sx, sy] = town.spawns.A[0], open = reachable(coarse, sx, sy)
+  const street = (x: number, y: number, turn: Turn): Spot => ({ door: null, level: 0, x: x * 2 + 1, y: y * 2 + 1, turn })
+  const doors: Door[] = [], seedOf = (n: number) => (Math.imul(town.seed + 1, 7919) + n * 104729) >>> 0
+
+  town.buildings.forEach((b, i) => {
+    if (b.ruined) return // an open shell: walk in from the street
+    const [x, y] = b.door, turn = DIRS.findIndex(([a, c]) => { const nx = x + a, ny = y + c; return nx < b.x || ny < b.y || nx >= b.x + b.w || ny >= b.y + b.h }) as Turn
+    const [a, c] = DIRS[turn], place = guess(town, b, seedOf(i))
+    if (!open.has((y + c) * town.width + x + a)) return
+    doors.push({ id: 'b' + i, name: b.name, spot: street(x + a, y + c, turn), place: inside ? inside(b, place) : place, hatch: false, tile: [x, y] })
+  })
+
+  // A way down needs room all round it, so it never stands in a street's only lane or in front of a door.
+  const cx = town.width / 2, cy = town.height / 2, taken: [number, number][] = [...doors.map(d => d.tile), [sx, sy]]
+  const roomy = (x: number, y: number, by: number) => [-1, 0, 1].every(j => [-1, 0, 1].every(i => open.has((y + j) * town.width + x + i) && x + i > 0 && x + i < town.width - 1))
+    && taken.every(([a, b]) => Math.max(Math.abs(a - x), Math.abs(b - y)) > by)
+  ;(under ?? ['dungeon', 'cave', ...(SEWERS.includes(roomEra(town.era)) ? ['sewer' as const] : [])]).forEach((kind, i) => {
+    let best: { x: number; y: number; score: number } | undefined
+    for (const by of [2, 1]) if (!best) shut.forEach((row, y) => row.forEach((tile, x) => {
+      const paved = tile === T.ROAD || tile === T.PLAZA
+      if (!roomy(x, y, by)) return
+      const far = Math.hypot((x - cx) / cx, (y - cy) / cy), apart = Math.min(...taken.slice(doors.length + 1).map(([a, b]) => Math.hypot(a - x, b - y)), 20) / 20
+      // A manhole is in a street near the middle. A mine or a cave is out on open ground, away from the others.
+      const score = kind === 'sewer' ? +paved * 2 - far : +!paved * 2 + far + apart
+      if (!best || score > best.score) best = { x, y, score }
+    }))
+    if (!best) return
+    const id = 'u' + i, name = NAMES[kind]?.[roomEra(town.era)]?.[0] ?? kind[0].toUpperCase() + kind.slice(1)
+    taken.push([best.x, best.y])
+    doors.push({ id, name, spot: street(best.x, best.y, 0), place: { kind, size: 'small', seed: seedOf(1000 + i), name }, hatch: true, tile: [best.x, best.y] })
+  })
+
+  // A vehicle is longer than its own square, so the ones it reaches are in the way too. One that would cut off a door or a corner gives way.
+  // Nobody starts under a parked car: then the nearest square clear of them all will do. Not on the edge, which a shooter closes.
+  const vehicles = town.tiles.flatMap((row, y) => row.flatMap((_, x) => vehicleAt(town, x, y) ?? [])), half = (v: Vehicle) => { const along = Math.abs(Math.cos(v.turn)) > 0.5; return [(along ? v.long : v.wide) / 2, (along ? v.wide : v.long) / 2] }
+  const clear = (s: Spot) => vehicles.every(v => { const [w, h] = half(v); return Math.abs(s.x - v.x) > w + 0.7 || Math.abs(s.y - v.y) > h + 0.7 })
+  const first = street(sx, sy, 1), start = clear(first) ? first : [...open].map(c => [c % town.width, Math.floor(c / town.width)]).filter(([x, y]) => x > 0 && y > 0 && x < town.width - 1 && y < town.height - 1).map(([x, y]) => street(x, y, 1)).filter(clear).sort((a, b) => Math.hypot(a.x - first.x, a.y - first.y) - Math.hypot(b.x - first.x, b.y - first.y))[0] ?? first
+  const extra = new Map<Vehicle, number[]>(), near = (x: number, y: number, s: Spot) => Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) < 1.8
+  for (const v of vehicles) {
+    const [w, h] = half(v), cells: number[] = []
+    for (let j = Math.floor(v.y - h); j < v.y + h; j++) for (let i = Math.floor(v.x - w); i < v.x + w; i++)
+      if (Math.abs(i + 0.5 - v.x) < w + 0.2 && Math.abs(j + 0.5 - v.y) < h + 0.2 && walkable(map, i, j) && ![start, ...doors.map(d => d.spot)].some(s => near(i, j, s))) cells.push(j * map.width + i)
+    extra.set(v, cells)
+  }
+  // The posts of a hoop and the net behind home plate. They are thinner than a square, and like a car they give way when they close something off.
+  for (const p of town.parks ?? []) {
+    const flip = p.h > p.w, w = Math.max(p.w, p.h) - 0.64, h = Math.min(p.w, p.h) - 0.64, reach = w / 8 + 1.05, cells = new Set<number>()
+    const post = (u: number, v: number) => { const [x, y] = flip ? [p.x + 0.32 + h - v, p.y + 0.32 + u] : [p.x + 0.32 + u, p.y + 0.32 + v]; if (walkable(map, x * 2, y * 2)) cells.add(Math.floor(y * 2) * map.width + Math.floor(x * 2)) }
+    if (p.kind === 'basketball') { post(0.16, h / 2); post(w - 0.16, h / 2) }
+    else for (let d = 0.67; d <= reach; d += 0.25) { post(0.16, h - d); post(d, h - 0.16) }
+    extra.set({ name: p.kind, tile: [p.x, p.y], x: p.x * 2 + p.w, y: p.y * 2 + p.h, long: 0, wide: 0, turn: 0 }, [...cells].filter(c => ![start, ...doors.map(d => d.spot)].some(s => near(c % map.width, Math.floor(c / map.width), s))))
+  }
+  const kept = new Map([...extra].flatMap(([, cells]) => cells.map(c => [c, map.tiles[Math.floor(c / map.width)][c % map.width]] as const)))
+  const put = (cells: number[], tile?: number) => cells.forEach(c => { map.tiles[Math.floor(c / map.width)][c % map.width] = tile ?? kept.get(c)! })
+  for (const cells of extra.values()) put(cells, T.COVER)
+  for (;;) {
+    const seen = reachable(map, start.x, start.y, true), corner = [...reachable(map, start.x, start.y)].map(c => ({ x: c % map.width, y: Math.floor(c / map.width) })).find(c => c.x && c.y && c.x < map.width - 1 && c.y < map.height - 1 && !seen.has(c.y * map.width + c.x))
+    const cut = doors.find(d => !seen.has(Math.floor(d.spot.y) * map.width + Math.floor(d.spot.x)))?.spot ?? corner
+    const closest = cut && [...extra.keys()].sort((a, b) => Math.hypot(a.x - cut.x, a.y - cut.y) - Math.hypot(b.x - cut.x, b.y - cut.y))[0]
+    if (!closest) break
+    put(extra.get(closest)!)
+    extra.delete(closest)
+  }
+  return { town, map, doors, vehicles, start }
+}
+
+/** The door with this id. */
+export const doorOf = (region: Region, id: string | null): Door | undefined => region.doors.find(d => d.id === id)
+
+// Built when first asked for. It only remembers answers that can never change.
+const built = new WeakMap<Region, Map<string, PlaceMap>>()
+/** One floor of the place behind a door. Throws when the door is locked or unknown. */
+export function placeAt(region: Region, doorId: string, level = 0): PlaceMap {
+  let known = built.get(region)
+  if (!known) built.set(region, known = new Map())
+  const key = doorId + '/' + level
+  let map = known.get(key)
+  if (!map) {
+    const place = doorOf(region, doorId)?.place
+    if (!place) throw Error(`Nothing is behind door ${doorId}`)
+    map = { ...build({ ...place, era: region.town.era, level }), look: place.look, light: place.light } as PlaceMap
+    if (place.clear) map = cleared(map, place.clear)
+    known.set(key, map)
+  }
+  return map
+}
+/** The same room without some of its furniture. Where a piece stood is floor, unless another one stands there too. */
+function cleared(map: PlaceMap, pieces: string[]): PlaceMap {
+  const goes = (p: PlaceMap['props'][number]) => pieces.includes(p.piece), props = map.props.filter(p => !goes(p)), tiles = map.tiles.map(row => [...row])
+  const covers = (x: number, y: number) => props.some(p => x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h)
+  for (const p of map.props.filter(goes)) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) if (!covers(x, y) && (tiles[y][x] === T.COVER || tiles[y][x] === T.TREE)) tiles[y][x] = T.FLOOR
+  return { ...map, props, tiles }
+}
+/** The same region with one more place in it, for a job, a quest or a dungeon of the day. The same ask always builds the
+ *  same place, so a save only needs the ask. `spot` is where you stand to go in; by default the region's own start.
+ *  With `hatch` the view draws a way down there. */
+export function withPlace(region: Region, extra: { id: string; name: string; place: PlaceAsk; spot?: Spot; hatch?: boolean }): Region {
+  const { id, name, place, spot = region.start, hatch = false } = extra
+  if (doorOf(region, id)) throw Error(`This region already has a door ${id}`)
+  for (const [what, value, all] of [['place', place.kind, KINDS], ['look', place.look, PLACE_LOOKS], ['light', place.light, PLACE_LIGHTS], ['art', place.art, PLACE_ARTS]] as [string, string | undefined, string[]][])
+    if (value !== undefined && !all.includes(value)) throw Error(`Unknown ${what}: ${value}. Pick one of ${all.join(', ')}`)
+  return { ...region, doors: [...region.doors, { id, name, spot: { ...spot }, place: { ...place, name: place.name ?? name }, hatch, tile: [Math.floor(spot.x / 2), Math.floor(spot.y / 2)] }] }
+}
+/** Squares to put foes, guards or prizes on, the nearest to `from` first. Each has open floor all around, stands at least
+ *  `least` away from `from`, and is as far as it can be from the others. The same map always gives the same squares. */
+export function spread(map: PlayMap, from: { x: number; y: number }, count: number, least = 4): { x: number; y: number }[] {
+  const far = [...reachable(map, from.x, from.y, true)].map(c => ({ x: c % map.width + 0.5, y: Math.floor(c / map.width) + 0.5 }))
+    .filter(c => Math.hypot(c.x - from.x, c.y - from.y) >= least)
+  // Squares with room all around come first. A room full of tables has few, so then a free square on each side will do, or any.
+  const roomy = (most: number) => far.filter(c => [-1, 0, 1].every(dy => [-1, 0, 1].every(dx => Math.abs(dx) + Math.abs(dy) > most || walkable(map, c.x + dx, c.y + dy))))
+  const open = [2, 1, 0].map(roomy).find((list, i) => i === 2 || list.length >= count)!
+  // How far each square is from the door and from everyone placed so far.
+  const room = open.map(c => Math.hypot(c.x - from.x, c.y - from.y) * 0.9), out: { x: number; y: number }[] = []
+  while (out.length < Math.min(count, open.length)) {
+    let best = 0
+    for (let i = 1; i < room.length; i++) if (room[i] > room[best]) best = i
+    out.push(open[best])
+    for (let i = 0; i < room.length; i++) room[i] = Math.min(room[i], Math.hypot(open[i].x - open[best].x, open[i].y - open[best].y))
+  }
+  return out.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))
+}
+/** The map someone at `spot` is walking on. */
+export const mapAt = (region: Region, spot: Pick<Spot, 'door' | 'level'>): PlayMap => spot.door === null ? region.map : placeAt(region, spot.door, spot.level)
+
+const inPlace = (door: string, level: number, at: { x: number; y: number; turn: Turn }): Spot => ({ door, level, x: at.x + 0.5, y: at.y + 0.5, turn: at.turn })
+/** Where you stand after going in through a door, or null when it is locked. */
+export function enterPlace(region: Region, doorId: string): Spot | null {
+  return doorOf(region, doorId)?.place ? inPlace(doorId, 0, placeAt(region, doorId).start) : null
+}
+/** Where you stand after taking an exit: back on the street, or beside the matching stairs on another floor. */
+export function takeExit(region: Region, spot: Spot, to: 'out' | number): Spot {
+  if (spot.door === null || !placeAt(region, spot.door, spot.level).exits.some(e => e.to === to)) throw Error(`No way to ${to} from here`)
+  if (to === 'out') return { ...doorOf(region, spot.door)!.spot }
+  const next = placeAt(region, spot.door, to)
+  return inPlace(spot.door, to, next.exits.find(e => e.to === spot.level)?.stand ?? next.start)
+}
+/** Starts for up to 16 players on the map someone at `at` is on, player 1 first. They are as far apart as they can be for any
+ *  number, so a game for three uses the first three. A small place has room for 4 and a medium one for 8. */
+export function playerStarts(region: Region, at: Pick<Spot, 'door' | 'level'>, count = 16): Spot[] {
+  const map = mapAt(region, at), facing = (x: number, y: number): Turn => { const a = map.width / 2 - x, b = map.height / 2 - y; return Math.abs(a) > Math.abs(b) ? (a > 0 ? 1 : 3) : b > 0 ? 0 : 2 }
+  if (at.door !== null) {
+    const { players, start } = map as PlaceMap
+    return players.slice(0, count).map(([x, y], i) => inPlace(at.door!, at.level, { x, y, turn: i ? facing(x, y) : start.turn }))
+  }
+  // A parked car can reach over a start. Then the nearest square of the street that is free will do.
+  const { town } = region, open = reachable(map, region.start.x, region.start.y), free: [number, number][] = []
+  for (let y = 1; y < town.height - 1; y++) for (let x = 1; x < town.width - 1; x++) if ([0, 1].every(j => [0, 1].every(i => open.has((y * 2 + j) * map.width + x * 2 + i)))) free.push([x, y])
+  return town.players.slice(0, count).map(([a, b]) => {
+    const far = ([x, y]: [number, number]) => Math.hypot(x - a, y - b), [x, y] = free.splice(free.reduce((best, c, i) => far(c) < far(free[best]) ? i : best, 0), 1)[0]
+    return { door: null, level: 0, x: x * 2 + 1, y: y * 2 + 1, turn: facing(x * 2 + 1, y * 2 + 1) }
+  })
+}
+/** Checks a spot from a save. One that is no longer a place to stand becomes the way in, or the start of the town. */
+export function safeSpot(region: Region, value: unknown): Spot {
+  const s = value as Spot, whole = !!s && typeof s === 'object' && [s.x, s.y].every(Number.isFinite) && [0, 1, 2, 3].includes(s.turn) && Number.isInteger(s.level) && s.level >= 0
+  const door = whole && s.door !== null ? doorOf(region, s.door) : undefined
+  if (!whole || (s.door !== null && !door?.place)) return { ...region.start }
+  if (door && s.level >= placeAt(region, door.id).levels) return enterPlace(region, door.id)!
+  if (walkable(mapAt(region, s), s.x, s.y)) return { door: s.door, level: s.level, x: s.x, y: s.y, turn: s.turn }
+  return door ? enterPlace(region, door.id)! : { ...region.start }
+}
+
+/** Close enough to talk over a counter, open a chest or be seen: two squares. */
+const nearby = (map: PlayMap, seen: Set<number>, at: { x: number; y: number }) => [-2, -1, 0, 1, 2].some(j => [-2, -1, 0, 1, 2].some(i => {
+  const x = Math.floor(at.x) + i, y = Math.floor(at.y) + j
+  return x >= 0 && x < map.width && seen.has(y * map.width + x)
+}))
+
+const SEATS: Record<string, number> = { chair: 0.47, stool: 0.74, bench: 0.48, booth: 0.46, sofa: 0.54, armchair: 0.53, couch: 0.5, recliner: 0.5, wingchair: 0.53, barberchair: 0.58, cushion: 0.11, cinemaseat: 0.52 }
+const FOLK = new Set(['keeper', 'customer', 'worker', 'guard', 'prisoner'])
+/** The squares around one, the nearest first. */
+const RING = [-2, -1, 0, 1, 2].flatMap(a => [-2, -1, 0, 1, 2].map(b => [a, b])).filter(([a, b]) => a || b).sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]))
+/** Everyone and everything that matters on a map: doors on the street, and inside the people, foes, loot, chests, stairs and
+ *  the way out. Kinds inside: keeper, customer, worker, guard, prisoner, patient (in a hospital bed), bed, shooter, enemy, boss, loot, chest, stairs, out. */
+export function thingsIn(region: Region, spot: Pick<Spot, 'door' | 'level'>): PlaceThing[] {
+  if (spot.door === null) return region.doors.map(d => ({ id: d.id, kind: d.hatch ? 'hatch' : 'door', x: d.spot.x, y: d.spot.y }))
+  const map = placeAt(region, spot.door, spot.level), at = `${spot.door}/${spot.level}/`, seen = reachable(map, map.start.x, map.start.y)
+  const all: PlaceThing[] = [
+    ...map.spots.map(s => {
+      const here = { x: s.x + 0.5, y: s.y + 0.5 }, seat = map.props.find(p => Object.hasOwn(SEATS, p.piece) && s.x >= p.x && s.y >= p.y && s.x < p.x + p.w && s.y < p.y + p.h)
+      // The generator puts furniture on some of the places it keeps for people. They stand on the nearest free square then.
+      const free = !seat && FOLK.has(s.type) && !walkable(map, here.x, here.y) ? RING.map(([a, b]) => ({ x: here.x + a, y: here.y + b })).find(c => walkable(map, c.x, c.y) && !map.exits.some(e => Math.floor(c.x) === e.stand.x && Math.floor(c.y) === e.stand.y)) : null
+      return { id: `${at}${s.type}-${s.x}-${s.y}`, kind: s.type, ...free ?? here, ...seat && { seat: { turn: seat.turn as Turn, high: SEATS[seat.piece] } } }
+    }),
+    ...map.props.filter(p => p.piece === 'chest').map(p => ({ id: `${at}chest-${p.x}-${p.y}`, kind: 'chest', x: p.x + 0.5, y: p.y + 0.5 })),
+    ...map.exits.map(e => ({ id: `${at}to-${e.to}`, kind: e.to === 'out' ? 'out' : 'stairs', x: e.stand.x + 0.5, y: e.stand.y + 0.5, to: e.to })),
+  ]
+  // The generator may name a spot twice, or put one where nobody can get to it.
+  return all.filter((t, i) => all.findIndex(o => o.id === t.id) === i && nearby(map, seen, t))
+}
+
+/** Looks for anything wrong: a door nobody can stand at, a floor with no way on, a thing out of reach. Empty means none.
+ *  It builds every floor of every place, so use it in a test and not in the game. */
+export function checkRegion(region: Region): string[] {
+  const bad: string[] = [], streets = reachable(region.map, region.start.x, region.start.y)
+  if (!streets.size) bad.push('nobody can stand at the start')
+  const key = (map: PlayMap, x: number, y: number) => Math.floor(y) * map.width + Math.floor(x)
+  for (const d of region.doors) {
+    if (!streets.has(key(region.map, d.spot.x, d.spot.y))) bad.push(`${d.name} (${d.id}) cannot be reached`)
+    if (!d.place) continue
+    for (let level = 0; level < placeAt(region, d.id).levels; level++) {
+      const map = placeAt(region, d.id, level), from = level ? takeExit(region, { ...enterPlace(region, d.id)!, level: level - 1 }, level) : enterPlace(region, d.id)!
+      const seen = reachable(map, from.x, from.y), things = thingsIn(region, { door: d.id, level })
+      if (!seen.size) bad.push(`nobody can stand where they arrive in ${d.name}, floor ${level}`)
+      for (const t of things) if (!nearby(map, seen, t)) bad.push(`${t.id} in ${d.name} is out of reach`)
+      for (const to of [level ? level - 1 : 'out', ...(level < map.levels - 1 ? [level + 1] : [])]) if (!things.some(t => t.to === to)) bad.push(`${d.name}, floor ${level} has no way to ${to}`)
+    }
+  }
+  return bad
+}
+
+/** Low things and drops you cannot walk over, but can see and shoot over. Higher than the 0.3 step of the `fps` module. */
+const LOW = 0.6
+/** The same map for the `fps` module. Furniture, fences and water are floor too high to climb, so shots pass over them.
+ *  `things` must hold one `start`. Use the people sizes of `PERSON`, because these squares are 1.2 m. */
+export function shooterMap(map: PlayMap, things: { kind: string; x: number; y: number }[]) {
+  const walls: string[] = [], floors: number[] = [], doors: { cell: number; kind: string; key: string }[] = []
+  map.tiles.forEach((row, y) => row.forEach((tile, x) => {
+    const edge = !x || !y || x === map.width - 1 || y === map.height - 1
+    const solid = tile === T.WALL || tile === T.TREE || tile === T.RAMPART
+    walls.push(solid ? 'wall' : edge ? 'edge' : '')
+    floors.push(!solid && !WALKABLE.has(tile) ? LOW : 0)
+    if (tile === T.DOOR && !edge) doors.push({ cell: y * map.width + x, kind: 'door', key: '' })
+  }))
+  return { width: map.width, height: map.height, walls, floors, doors, things: things.map(t => ({ kind: t.kind, x: t.x, y: t.y })) }
+}
+/** Player sizes for the `fps` module at this scale: about 1.8 m tall, walking at a quick 4 m a second. */
+export const PERSON = { radius: 0.27, tall: 1.5, eye: 1.44, step: 0.3, speed: 0.056 }
+
+/** The same map as rows of letters, for turn-based and tile games: `#` blocks sight and steps, `o` is low cover, `=` a fence
+ *  or bars, `~` water, `+` a door, `.` open floor. Give `area` to cut out a part, such as one street for a fight. */
+export function textMap(map: PlayMap, area: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: map.width, h: map.height }): string[] {
+  const letter = (tile: number | undefined) => tile === undefined || tile === T.WALL || tile === T.TREE || tile === T.RAMPART ? '#'
+    : tile === T.COVER ? 'o' : tile === T.FENCE ? '=' : tile === T.WATER ? '~' : tile === T.DOOR ? '+' : '.'
+  return Array.from({ length: area.h }, (_, j) => Array.from({ length: area.w }, (_, i) => letter(map.tiles[area.y + j]?.[area.x + i])).join(''))
+}

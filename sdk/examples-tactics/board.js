@@ -1,6 +1,6 @@
 // Draws the battlefield and plays events. It never changes the rules' state.
 // On a tall screen the pass runs up the page. On a wide screen the same map is turned, so the pass runs to the right.
-import { ui } from './sdk.js'
+import { input, ui } from './sdk.js'
 import { FOES, PROPS } from './data.js'
 import { near } from './battle.js'
 
@@ -16,6 +16,9 @@ const BLUE = '#4f9be0', RUST = '#cf5a3c', GOLD = '#f0c04f'
 const FOOT = 0.84, HEAD = 0.42
 
 export function createBoard(canvas, cells, onTap) {
+  // One tab stop for the whole board. A pad's cross only reaches tab stops, so with one every tile is a stop.
+  const rest = () => input.connectedPad() ? 0 : -1
+  addEventListener('gamepadconnected', () => { for (const button of cells.children) button.tabIndex = 0 })
   const ctx = canvas.getContext('2d'), stage = ui.playback()
   let b = null, size = 40, pad = 12, wide = false, ground = null, shown = [], props = [], marks = [], overlay = {}, floats = [], tweens = [], banner = null
   let still = false, fast = false, stale = true
@@ -46,7 +49,7 @@ export function createBoard(canvas, cells, onTap) {
       const button = document.createElement('button'), i = buttons.length
       button.type = 'button'
       button.dataset.cell = i
-      button.tabIndex = -1
+      button.tabIndex = rest()
       button.onclick = () => { focusCell(i, false); onTap(i) }
       cells.append(button)
       buttons.push(button)
@@ -59,7 +62,7 @@ export function createBoard(canvas, cells, onTap) {
     sync()
   }
   function focusCell(c, focus = true) {
-    for (const button of buttons) button.tabIndex = -1
+    for (const button of buttons) button.tabIndex = rest()
     buttons[c].tabIndex = 0
     if (focus) buttons[c].focus({ preventScroll: true })
   }

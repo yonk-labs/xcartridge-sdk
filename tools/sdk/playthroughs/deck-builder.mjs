@@ -257,7 +257,7 @@ export default async function ({ page, context, url, width, height, shot, layout
   assert.equal(await page.locator('.foe.aim').count(), 1)
   await page.keyboard.press('Enter')
   assert.equal((await view()).stats.cards, 1)
-  await page.keyboard.press('e'); await page.waitForTimeout(520); await page.keyboard.press('e')
+  await page.keyboard.press('t'); await page.waitForTimeout(520); await page.keyboard.press('t')
   assert.equal((await view()).f.turn, 2)
   done.push('keys')
 

@@ -1,5 +1,5 @@
-import {logistics,economy} from './sdk.js'
-import {play,list,$} from './shell.js'
+import {logistics,economy,input} from './sdk.js'
+import {play,list,$,manifest} from './shell.js'
 
 // The six months use identical trip math for the preview and the ledger.
 const routes=[{name:'Ridge',distance:6,fare:4,handling:2},{name:'Docks',distance:15,fare:6,handling:2}]
@@ -12,6 +12,7 @@ function report(s){
 }
 let render
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['pause']}),
   title:'Freight Line',genre:'Transport tycoon  /  Dispatch',
   goal:'Earn 222 cash in six months. Tap vehicles to switch routes. Each month has 16 hours. Vehicles load in order and pay upkeep even if idle.',
   buttons:{buy:'Buy truck · 24',ship:'Run month'},setup(act){render=list(4,act)},

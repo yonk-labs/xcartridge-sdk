@@ -1,7 +1,6 @@
-// The screen: menus, clock, saves and sound. Rules live in rules.js, the picture in draw.js, hands in controls.js.
-import { debug, rendercanvas, runtime, storage, ui } from './sdk.js'
+// The screen: menus, clock, saves and sound. Rules live in rules.js and the picture in draw.js.
+import { debug, input, rendercanvas, runtime, storage, ui } from './sdk.js'
 import { AIM_HELP, LEVELS, ITEMS, MODES, DRONES, TOOLS, TOOL_LIST, station, clock, hintAt, dronesOn, worldOf } from './rules.js'
-import { createControls } from './controls.js'
 import { bossOf, loadArt, painter } from './draw.js'
 import { sounds } from './sound.js'
 
@@ -13,7 +12,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
-  ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot))
+  ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, station, 1, old))) // An older copy only counts when these rules can open it.
   revision = saved?.revision ?? 0
 } catch { slot = null }
 const note = (text, bad = false) => { if ($('save').textContent !== text) $('save').textContent = text; $('save').classList.toggle('bad', bad) }
@@ -62,20 +61,24 @@ if (recorder) { recorder.attach(game); debug.recorderPanel(recorder) }
 
 // ---- Settings stay on this device and out of the save ----
 const coarse = matchMedia('(pointer: coarse)').matches
-const chosen = { sound: true, music: true, pace: 1, invert: false, aid: coarse ? 2 : 1, mode: 'normal' }
+const chosen = { sound: true, music: true, aid: coarse ? 2 : 1, mode: 'normal' }
 try { Object.assign(chosen, JSON.parse(localStorage.getItem(manifest.id + ':settings'))) } catch { /* blocked or broken: use the defaults */ }
-const PACE = [['Slow', 0.6], ['Normal', 1], ['Fast', 1.5], ['Very fast', 2.2]]
-if (!PACE[chosen.pace]) chosen.pace = 1
 if (!AIM_HELP[chosen.aid]) chosen.aid = 1
 if (!Object.hasOwn(MODES, chosen.mode)) chosen.mode = 'normal'
 const noise = sounds()
-const settings = { get speed() { return PACE[chosen.pace][1] }, get invert() { return chosen.invert }, get aid() { return chosen.aid } }
+// Which button does what. A player can change all of it, and every hint reads it from here.
+const buttons = input.createBindings({
+  id: manifest.id, actions: ['up', 'down', 'left', 'right', 'turnLeft', 'turnRight', 'lookUp', 'lookDown', 'fire', 'run', 'crouch', 'dodge', 'melee', 'reload', 'next', 'previous', 'map', 'pause'],
+  labels: { up: 'Walk ahead', down: 'Walk back', left: 'Step left', right: 'Step right', next: 'Next tool', previous: 'Last tool' },
+})
+input.touchStyle(buttons); void buttons.learnKeyboard()
+/** Fills in the buttons that work now, on what the player is using. */
+const tell = words => buttons.text(words, controls.device)
 const keep = () => { try { localStorage.setItem(manifest.id + ':settings', JSON.stringify(chosen)) } catch { /* private mode: forget it on reload */ } }
 const OPTIONS = [
   ['sound', 'Sound', () => chosen.sound ? 'On' : 'Off', () => { chosen.sound = !chosen.sound }],
   ['music', 'Music', () => chosen.music ? 'On' : 'Off', () => { chosen.music = !chosen.music }],
-  ['pace', 'Look speed', () => PACE[chosen.pace][0], () => { chosen.pace = (chosen.pace + 1) % PACE.length }],
-  ['invert', 'Look up and down', () => chosen.invert ? 'Inverted' : 'Normal', () => { chosen.invert = !chosen.invert }],
+  ['controls', 'Controls', () => 'Change', () => { void input.openControls(buttons, { look: true, touch: true }) }],
   ['aid', 'Aim help', () => AIM_HELP[chosen.aid][0], () => { chosen.aid = (chosen.aid + 1) % AIM_HELP.length }],
 ]
 for (const [key, name, value, change] of OPTIONS) {
@@ -101,12 +104,13 @@ function show(next, focus) {
   noise.quiet(next === 'paused' || document.hidden)
   if (focus) $(focus).focus({ preventScroll: true })
 }
-const controls = createControls({
-  field: $('front'), knob: $('stick'), fire: $('fire'), settings, active: () => screen === 'play' && !blocked,
+const controls = input.shooterControls({
+  field: $('front'), knob: $('stick'), fire: $('fire'), bindings: buttons, guns: TOOL_LIST, active: () => screen === 'play' && !blocked,
+  actions: ['run', 'crouch', 'dodge', 'melee'], early: { dodge: 9 }, // A dodge pressed a moment too early still counts.
   on: {
     lost: () => pause(),
     toggle(what) { if (what === 'pause') pause(); else map() },
-    device(name) { recorder?.event('controls', { name }); if (name === 'drag') say('The mouse stays free. Drag to look, right button or Space to fire.', 4) },
+    device(name) { recorder?.event('controls', { name }); if (name === 'drag') say(buttons.text('The mouse stays free. Drag to look, right button or {fire} to fire.', 'drag'), 4) },
   },
 })
 // The browser only gives the mouse to a click, so ask while handling one.
@@ -225,8 +229,10 @@ const asking = ui.askFirst()
 $('play').onclick = e => state.run && !state.run.over ? resume(e) : state.games ? levels() : begin(0, e)
 $('levels-open').onclick = levels
 $('levels-back').onclick = title
-$('pause').onclick = pause
-$('chart-open').onclick = map
+// Pressed while the other thumb walks, so not with onclick.
+input.onPress($('pause'), pause)
+input.onPress($('chart-open'), map)
+for (const what of ['crouch', 'dodge', 'melee']) input.onPress($(what), () => controls.press(what))
 $('resume').onclick = resume
 $('leave').onclick = () => title()
 $('back').onclick = levels
@@ -253,12 +259,14 @@ $('erase').onclick = () => {
   levels()
 }
 addEventListener('keydown', e => {
-  if (e.repeat || !(e.code === 'Escape' || e.code === 'KeyP')) return
-  if (screen === 'play') pause()
+  // During play the controls hear everything themselves.
+  if (e.repeat || buttons.actionOf(e) !== 'pause') return
   // Escape first gives the mouse back, which pauses. Some browsers then send the key as well.
-  else if (screen === 'paused' && performance.now() - stopped > 300) resume()
+  if (screen === 'paused' && performance.now() - stopped > 300) resume()
   else if (screen === 'settings') $('settings-back').click()
 })
+const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fire} to fire. {up} {left} {down} {right} to walk, and hold {run} to run. {dodge} dodges, {crouch} ducks, {melee} kicks. {turnLeft} and {turnRight} turn. 1 2 3 or {next} for tools, {reload} to reload, {map} for the map, {pause} to pause.', 'mouse') }
+keyLine(); buttons.onChange(keyLine)
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(); if (dirty) save() }
@@ -270,7 +278,7 @@ addEventListener('resize', fit)
 const toolButtons = TOOL_LIST.map((id, i) => {
   const button = document.createElement('button')
   button.type = 'button'; button.dataset.tool = id
-  button.onclick = () => controls.choose(i)
+  input.onPress(button, () => controls.choose(i))
   $('tools').append(button)
   return button
 })
@@ -286,12 +294,13 @@ function drawTools() {
     button.setAttribute('aria-label', `${TOOLS[id].name}, ${left} left`)
   })
 }
+const WALK = 'Walk with {up} {left} {down} {right}. Hold {run} to run.'
 const TEACH = {
-  mouse: ['Move the mouse to look around.', 'Walk with W A S D.', 'Hold the left button to fire.'],
-  drag: ['Drag to look around.', 'Walk with W A S D.', 'Hold Space or the right button to fire.'],
-  keys: ['Turn with the left and right arrows, or click for the mouse.', 'Walk with the up arrow or W A S D.', 'Hold Space to fire.'],
-  touch: ['Drag on the right side to look around.', 'Drag on the left side to walk.', 'Hold Fire to shoot. Drag on it to aim.'],
-  pad: ['Look around with the right stick.', 'Walk with the left stick.', 'Hold the right trigger to fire.'],
+  mouse: ['Move the mouse to look around.', WALK, 'Hold {fire} to fire.'],
+  drag: ['Drag to look around.', WALK, 'Hold {fire} or the right button to fire.'],
+  keys: ['Turn with {turnLeft} and {turnRight}, or click for the mouse.', WALK, 'Hold {fire} to fire.'],
+  touch: ['Drag on the {lookSide} side to look around.', 'Drag on the {walkSide} side to walk, further to run.', 'Hold Fire to shoot. Drag on it to aim.'],
+  pad: ['Look around with the right stick.', 'Walk with the left stick. {run} runs.', 'Hold {fire} to fire.'],
 }
 function hud(now) {
   const run = state.run, p = run.fps.player
@@ -301,10 +310,14 @@ function hud(now) {
   $('hp').setAttribute('aria-label', 'Health ' + Math.ceil(p.hp))
   write($('kit'), `Heat packs ${run.packs}` + (p.keys.length ? '\nCard: ' + p.keys.join(', ') : ''))
   drawTools()
+  $('crouch').setAttribute('aria-pressed', !!p.duck)
+  $('dodge').classList.toggle('wait', !!(p.dash?.left || p.dash?.rest))
+  // A kick is only offered to a thumb while somebody is close enough for it.
+  $('melee').hidden = !run.fps.foes.some(f => f.mode !== 'broken' && Math.hypot(f.x - p.x, f.y - p.y) < 1.3)
   const boss = bossOf(run)
   $('boss').hidden = boss === null
   if (boss !== null) $('boss').style.setProperty('--part', boss)
-  write($('hint'), run.wait ? (run.packs ? 'Your suit gave out. Back to the last heater.' : 'Your suit gave out. That was the last heat pack.') : now < until ? said : lesson ? (TEACH[controls.device] ?? TEACH.keys)[lesson.step] : hintAt(run))
+  write($('hint'), run.wait ? (run.packs ? 'Your suit gave out. Back to the last heater.' : 'Your suit gave out. That was the last heat pack.') : now < until ? said : lesson ? tell((TEACH[controls.device] ?? TEACH.keys)[lesson.step]) : hintAt(run))
 }
 function teach(args) {
   if (!lesson) return
@@ -312,7 +325,7 @@ function teach(args) {
   lesson.walked += Math.hypot(args[0], args[1]) / 100
   if (lesson.step === 0 && lesson.turned > 0.9) lesson.step = 1
   if (lesson.step === 1 && lesson.walked > 45) lesson.step = 2
-  if (lesson.step === 2 && args[4] & 1) lesson = null
+  if (lesson.step === 2 && args[4] & 1) { lesson = null; say(controls.device === 'touch' ? 'Dodge when they aim at you. Duck to hide and to shoot straighter. Up close, kick.' : tell('{dodge} dodges when they aim at you. {crouch} ducks, to hide and to shoot straighter. Up close, {melee} kicks.'), 7) }
 }
 const PICKED = { patch: 'Patch kit: suit repaired', supply: 'Supplies: cells and flares', orange: 'Orange card. Something heard that.', blue: 'Blue card. Something heard that.', arc: 'Arc coil. ' + TOOLS.arc.note, flare: 'Flare launcher. ' + TOOLS.flare.note }
 let warned = 0
@@ -362,7 +375,7 @@ function frame(now) {
     // The callback runs before each tick, so what happened in every tick is seen even when two run in one frame.
     game.frame(now, tick => {
       take(now)
-      const p = state.run.fps.player, args = controls.tick(p.guns, p.gun)
+      const p = state.run.fps.player, args = [...controls.tick(p.guns, p.gun), chosen.aid]
       teach(args)
       game.enqueue({ tick, seq: 0, type: 'go', args })
     })
@@ -378,11 +391,7 @@ function frame(now) {
 }
 // A gamepad walks through the buttons of a menu.
 function menu(pad) {
-  if (pad.start && screen === 'paused') return resume()
-  if (!(pad.up || pad.down || pad.ok)) return
-  const list = [...document.querySelectorAll('main > section button:enabled')].filter(b => b.offsetParent), at = list.indexOf(document.activeElement)
-  if (pad.ok) (list[at] ?? list[0])?.click()
-  else list[(at + (pad.down ? 1 : -1) + list.length) % list.length]?.focus()
+  input.walkMenu(pad, { start: () => { if (screen === 'paused') resume() }, back: () => { if (screen === 'settings') $('settings-back').click(); else if (screen === 'levels') title() } })
 }
 
 // The graphics chip can be taken away at any time, by sleep, a driver or another tab. The game waits and says so.

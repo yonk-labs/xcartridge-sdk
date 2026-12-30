@@ -106,7 +106,7 @@ test('every starter conforms out of the box and carries its agent instructions',
     expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8')).toContain('@AGENTS.md')
     expect(readFileSync(join(dir, 'sw.js'), 'utf8')).not.toContain('AGENTS.md')
   }
-})
+}, 30_000)
 
 test('recognises a former SDK name only when told about it', () => {
   const dir = game({

@@ -107,11 +107,11 @@ export function result(s) {
     <nav>${won && next < MAPS.length && run.mode !== 'stand' ? button(`Next: ${MAPS[next].name}`, 'start', { cls: 'main', data: { map: next, mode: isOpen(s, next, run.mode) ? run.mode : 'normal' } }) : ''}${button(won ? 'Play again' : 'Try again', 'start', { cls: won && next < MAPS.length ? '' : 'main', data: { map: run.map, mode: run.mode } })}${button('All maps', 'maps')}</nav></div>`
 }
 
-export function menu(s, { settings, sure }) {
+export function menu(s, { settings, sure, keys }) {
   return `<div class="pair">${button('Sound: ' + (settings.sound ? 'on' : 'off'), 'sound')}${button('Music: ' + (settings.music ? 'on' : 'off'), 'music')}</div>
     <div class="pair">${button(sure === 'again' ? 'Tap again to restart' : 'Restart this map', 'again', { cls: sure === 'again' ? 'danger' : '' })}${button(sure === 'leave' ? 'Tap again to give up' : 'Leave this map', 'leave', { cls: sure === 'leave' ? 'danger' : '' })}</div>
-    ${button('Title screen', 'title')}<p class="dim">The title screen keeps this game. You can go on later.</p>
+    <div class="pair">${button('Controls', 'controls')}${button('Title screen', 'title')}</div><p class="dim">The title screen keeps this game. You can go on later.</p>
     <h3>How it works</h3><ul class="help"><li>Tap a wooden deck to build. Tap a guard to raise it, aim it or sell it.</li><li>You can build while the game is paused.</li><li>Each guard grows twice. The second time you choose between two forms.</li><li>Send the next wave early for extra coins.</li></ul>
     <h3>Pests you have met</h3>${s.met.length ? s.met.map(kind => foeCard(kind)).join('') : '<p>None yet.</p>'}
-    <p class="keys">Keys: arrows move between decks, Enter opens one, 1 to 4 pick, E pays, X goes back, S sells, N sends a wave, F speed, Space pause, Escape menu.</p>`
+    <p class="keys">${keys}</p>`
 }

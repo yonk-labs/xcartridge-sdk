@@ -366,7 +366,7 @@ async function desk({ context, url, code, tools, assert }) {
   await shot('result')
   const { run } = await view()
 
-  // The browser says no to the mouse: drag to look, Space to fire.
+  // The browser says no to the mouse: drag to look, F to fire.
   await page.evaluate(() => { HTMLElement.prototype.requestPointerLock = () => Promise.reject(new DOMException('No', 'NotAllowedError')) })
   await page.locator('#next').click(); await screen('play')
   await page.waitForFunction(() => document.querySelector('#hint').textContent.includes('mouse stays free'), undefined, { timeout: 5000 })
@@ -379,8 +379,8 @@ async function desk({ context, url, code, tools, assert }) {
   await page.keyboard.press('Digit1')
   await page.waitForFunction(() => { const s = window.clockCellar.view().run.fps; return s.player.gun === 'rivet' && s.player.clip.rivet > 0 && !s.player.reload && s.t >= s.player.ready }, undefined, { timeout: 5000 })
   const loaded = (await view()).run.fps.player.clip.rivet
-  await page.keyboard.press('Space')
-  await page.waitForFunction(n => window.clockCellar.view().run.fps.player.clip.rivet < n, loaded, { timeout: 3000 }).catch(() => { throw Error('Space fires') })
+  await page.keyboard.press('KeyF')
+  await page.waitForFunction(n => window.clockCellar.view().run.fps.player.clip.rivet < n, loaded, { timeout: 3000 }).catch(() => { throw Error('F fires') })
   await shot('no-lock')
   await page.locator('#pause').click(); await screen('paused')
   // Keys only.

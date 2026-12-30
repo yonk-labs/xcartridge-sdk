@@ -1,5 +1,5 @@
-import {runtime,waves,progression} from './sdk.js'
-import {play,canvas,$} from './shell.js'
+import {runtime,waves,progression,input} from './sdk.js'
+import {play,canvas,$,manifest} from './shell.js'
 
 const c=canvas(360,240)
 const director=waves.createDirector({threats:[{id:'drone',counters:['range']}],waves:[],cadence:180,specialistProbability:0,rng:()=>0})
@@ -9,10 +9,12 @@ function initial(){
     director:waves.setPortent({...director.state,lastWaveAt:-180},'drone'),offer:null}
 }
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['up','down','left','right','pause']}),
   title:'Star Drift',genre:'Survivor  /  Orbital debris',
-  goal:'Survive 30 seconds. Hold arrows or move with WASD. Guns target the nearest drone. Pick repairs or rapid fire between swarms.',
+  goal:'Survive 30 seconds. Hold the arrow buttons or steer. Guns target the nearest drone. Pick repairs or rapid fire between swarms.',
+  tip:'Move with {up}, {left}, {down} and {right}.',
   buttons:{left:'←',up:'↑',down:'↓',right:'→',repair:'Repair +2',rapid:'Faster fire'},
-  hold:['left','up','down','right'],controls:{priority:[],opposites:[['left','right'],['up','down']]},keys:{KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'},
+  hold:['left','up','down','right'],controls:{priority:[],opposites:[['left','right'],['up','down']]},
   init:initial,finished:done,
   update(s,{type,args}){
     if(done(s))return s

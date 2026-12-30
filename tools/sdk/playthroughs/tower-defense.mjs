@@ -201,7 +201,7 @@ export default async function ({ page, context, url, width, shot, layout, assert
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter')
   await page.keyboard.press('1'); await page.keyboard.press('e')
   assert.equal((await view()).run.towers.length, 1)
-  await page.keyboard.press('s'); await page.keyboard.press('e'); assert.equal((await view()).run.towers.length, 0)
+  await page.keyboard.press('Backspace'); await page.keyboard.press('e'); assert.equal((await view()).run.towers.length, 0)
   await page.keyboard.press('x'); await page.keyboard.press('Space'); assert.ok(await page.evaluate(() => window.reedWatch.held()))
   await page.keyboard.press('n'); assert.equal((await view()).run.wave, 1)
   await page.keyboard.press('Escape'); assert.ok(await page.locator('#resume').isVisible()); await page.keyboard.press('Escape')

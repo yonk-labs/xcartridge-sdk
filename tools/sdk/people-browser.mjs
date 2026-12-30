@@ -1,0 +1,195 @@
+// Tries the people in a real browser: poses, feet, blows, guns, colours, crowds, Main Street, sprite sheets, and what is left when they go.
+// And the effects.
+//   node tools/sdk/people-browser.mjs
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { homedir, tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { build } from 'esbuild'
+import { chromium } from 'playwright-core'
+
+const work = mkdtempSync(join(tmpdir(), 'people-'))
+await build({ stdin: { contents: "export * as people from './sdk/people/index.ts'; export { mainstreet } from './sdk/people-mainstreet/index.ts'; export * as sprites from './sdk/sprites/index.ts'; export * as maker from './sdk/sprite-maker/index.ts'; export { createEffects } from './sdk/places-view/index.ts'; export * as THREE from './sdk/examples-city-fps/three.js'; export { GLTFLoader } from './sdk/examples-city-fps/three.js'", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: join(work, 'page.js'), logLevel: 'error' })
+const type = { '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp' }
+const server = createServer((req, res) => {
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = path === '/page.js' ? join(work, path) : join('packages/people/art', path)
+  if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end('<link rel="icon" href="data:,"><script type="module">import * as all from "./page.js"; window.all = all</script>')
+  if (path.includes('/broken/') && path.endsWith('.glb') || !existsSync(file.replace('/broken', ''))) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': type[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file.replace('/broken', '')))
+})
+await new Promise(done => server.listen(0, '127.0.0.1', done))
+const cache = join(homedir(), '.cache/ms-playwright')
+const executablePath = process.env.CHROMIUM_PATH || [chromium.executablePath(), ...(existsSync(cache) ? readdirSync(cache).sort().reverse().map(d => join(cache, d, 'chrome-linux64/chrome')) : [])].find(existsSync)
+const browser = await chromium.launch({ executablePath, args: ['--enable-gpu', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] }), failed = [], errors = []
+const check = (name, ok, more = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${more ? '  ' + more : ''}`); if (!ok) failed.push(name) }
+/** One page of its own for each part, so they run side by side. */
+async function part(run, arg) {
+  const page = await browser.newPage({ viewport: { width: 400, height: 400 } })
+  page.setDefaultTimeout(50000); page.on('pageerror', e => errors.push(String(e)))
+  await page.goto(`http://127.0.0.1:${server.address().port}/`); await page.waitForFunction(() => window.all)
+  await page.evaluate(() => {
+    const { THREE, GLTFLoader, people } = window.all, renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50)
+    renderer.setSize(400, 400); document.body.append(renderer.domElement); scene.background = new THREE.Color('#808080'); scene.add(new THREE.HemisphereLight('#fff', '#999', 3)); camera.position.set(0, 0.8, 7); camera.lookAt(0, 0.7, 0)
+    window.t = { THREE, people, renderer, scene, camera, load: more => people.loadPeople({ THREE, GLTFLoader, renderer, art: './', quality: 'low', ...more }), draw: () => renderer.render(scene, camera),
+      bones: p => { const b = {}; p.root.updateMatrixWorld(true); p.root.traverse(o => { if (o.isBone) b[{ RightHand: 'hand_r', Head: 'head', LeftToeBase: 'ball_l', RightToeBase: 'ball_r' }[o.name.replace(/^mixamorig:?/, '')] ?? o.name] = o.getWorldPosition(new THREE.Vector3()) }); return b },
+      /** The average colour of a part of the picture that is not background. */
+      colour(x0, x1) { const gl = renderer.getContext(), w = renderer.domElement.width, h = renderer.domElement.height, d = new Uint8Array(w * h * 4); t.draw(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); const s = [0, 0, 0]; let n = 0; for (let y = 0; y < h; y++) for (let x = x0 * w | 0; x < x1 * w; x++) { const i = (y * w + x) * 4; if (Math.abs(d[i] - 128) + Math.abs(d[i + 1] - 128) + Math.abs(d[i + 2] - 128) > 24) { n++; for (let k = 0; k < 3; k++) s[k] += d[i + k] } } return { n, rgb: s.map(v => Math.round(v / Math.max(1, n))) } } }
+  })
+  try { return await page.evaluate(run, arg) } finally { await page.close() }
+}
+try {
+  await Promise.all([
+    part(async () => {
+      const lib = await t.load(), out = {}
+      for (const want of [{ look: 'west-sheriff' }, { look: 'west-saloon-dancer' }, { look: 'castle-knight', weapon: 'sword' }, { ready: 'hazmat-zombie' }]) {
+        const p = lib.make(want), at = m => { p.move(m); const b = t.bones(p); const face = new t.THREE.Quaternion(); p.root.traverse(o => { if (o.isBone && /^(mixamorig:?)?head$/i.test(o.name)) o.getWorldQuaternion(face) }); return [...['hand_r', 'head', 'ball_l', 'ball_r'].map(n => b[n]), face].map(v => v.toArray().map(n => n.toFixed(4))).join() }
+        await p.ready
+        const one = { time: 3.3, walked: 2.2, pace: 1, glance: 0.5 }, first = at(one), again = at(one) === first; at({ time: 9, swing: 0.5, glance: -1 }); at({ time: 4, down: 1 }); const same = again && at(one) === first, slide = {}
+        for (const [name, pace, speed] of [['walk', 1, 1.2], ['jog', 1.6, 2.4]]) {
+          let last, bad = 0, n = 0, low = 9; const feet = () => { const b = t.bones(p); return [b.ball_l, b.ball_r] }
+          for (let i = 0; i < 60; i++) { p.root.position.z = 0; p.move({ time: 0, walked: i / 20, pace }); low = Math.min(low, ...feet().map(f => f.y)) }
+          for (let i = 0; i < 200; i++) { const d = i / 60 * speed; p.root.position.z = d; p.move({ time: i / 60, walked: d, pace }); const f = feet(); if (last) for (const s of [0, 1]) if (f[s].y < low + 0.02 && last[s].y < low + 0.02) { bad += Math.abs(f[s].z - last[s].z) * 60; n++ } last = f }
+          slide[name] = Math.round(bad / n / speed * 100)
+        }
+        p.root.position.z = 0; p.move({ time: 0 }); const tall = t.bones(p).head.y; p.move({ time: 0, down: 1 }); out[want.look ?? want.ready] = { same, slide, tall: +tall.toFixed(2), lying: +t.bones(p).head.y.toFixed(2) }; p.dispose()
+      }
+      return out
+    }).then(out => { for (const [who, r] of Object.entries(out)) { check(`${who}: the same numbers give the same pose`, r.same); /* The builder's own bodies are what the moves were made for. */ check(`${who}: feet keep to the ground`, Math.max(r.slide.walk, r.slide.jog) <= (who.includes('zombie') ? 15 : 10), `${r.slide.walk}% walking, ${r.slide.jog}% running`); check(`${who}: stands tall and falls down`, r.tall > 1.2 && r.tall < 1.7 && r.lying < 0.45, `${r.tall}, then ${r.lying}`) } }),
+    part(async () => {
+      const lib = await t.load({ weapons: { stick: { hold: 'one', grip: [0, 0.05], v: [-10, 0, 0, 10, 0, 0, 0, 500, 0], f: [['#aa7744', 0, 1, 2]] } } }), out = {}, V = t.THREE.Vector3, D = 180 / Math.PI
+      const p = lib.make({ look: 'west-outlaw', weapon: 'revolver' }, { moves: ['punch', 'other-punch', 'knockback'] }), at = m => { p.move(m); return t.bones(p) }
+      await p.ready
+      const way = up => { at({ time: 0, aim: 1, up }); const end = p.muzzle(), hand = t.bones(p).hand_r; return { up: Math.atan2(end.y - hand.y, end.z - hand.z) * D, far: end.distanceTo(hand) } }
+      out.aim = [0, 0.4, -0.4].map(way); at({ time: 0, aim: 1, walked: 0.6, pace: 1 }); out.moving = p.muzzle().z
+      const right = at({ time: 0, act: 'punch', at: 0.3 }), left = at({ time: 50, act: 'other-punch', at: 0.3 }); out.punch = [right.hand_r.z - right.head.z, left.hand_l.z - left.head.z, right.hand_r.z, left.hand_l.z]
+      out.flat = at({ time: 90, act: 'knockback', at: 1 }).head.y
+      // On a chair and a bar stool the hips are over the seat and the feet in front of it. On one knee the feet stay where they were.
+      const stood = at({ time: 0 }); out.sit = [0.47, 0.74].map(sit => { const b = at({ time: 0, sit }); return [b.pelvis.y - sit / 1.2, b.foot_l.y - stood.foot_l.y, b.foot_l.z - b.pelvis.z, b.calf_l.y - sit / 1.2] })
+      const low = at({ time: 0, kneel: 1 }); out.kneel = [stood.head.y - low.head.y, low.foot_l.distanceTo(stood.foot_l), low.foot_r.distanceTo(stood.foot_r)]; out.up = at({ time: 0 }).head.y - stood.head.y
+      const steps = [0, 0.25, 0.5, 0.75].map(k => at({ time: 100 + k * 40, act: 'punch', at: 0.3, upper: true, walked: k * 1.3, pace: 1 })); out.legs = Math.max(...steps.map(b => b.ball_l.z)) - Math.min(...steps.map(b => b.ball_l.z)); out.arm = Math.min(...steps.map(b => b.hand_r.z))
+      try { p.move({ time: 0, act: 'kick', at: 0 }); out.unknown = 'accepted' } catch (e) { out.unknown = String(e) }
+      await p.arm(null); out.bare = p.muzzle(); await p.arm('stick'); at({ time: 200 }); out.stick = p.muzzle()?.distanceTo(t.bones(p).hand_r); await p.arm('winchester'); at({ time: 220, aim: 1 }); out.long = p.muzzle().distanceTo(t.bones(p).hand_r)
+      // A crown goes round the brow of heads of every kind. A body of a game's own is loaded once, and moves like the others.
+      out.crowns = []
+      for (const who of [{ look: 'west-outlaw' }, { ready: 'old-boss' }, { ready: 'patch-rider' }]) { const q = lib.make(who), ring = new t.THREE.Mesh(new t.THREE.BoxGeometry(2, 0.01, 2)); q.crown(ring); await q.ready; q.move({ time: 0 }); q.root.updateMatrixWorld(true); const s = ring.getWorldScale(new V()), y = ring.getWorldPosition(new V()).y - t.bones(q).head.y; out.crowns.push([s.x, s.z, y]); q.dispose() }
+      let asked = 0; const plain = window.fetch; window.fetch = (...a) => { if (String(a[0]).endsWith('road-warrior.low.glb')) asked++; return plain(...a) }; const own = [1, 2].map(() => lib.make({ file: './library/people/road-warrior.low.glb' }, { moves: ['punch'] })); await Promise.all(own.map(q => q.ready)); own[1].move({ time: 0, act: 'punch', at: 0.3 })
+      out.own = [asked, t.bones(own[1]).hand_r.z]
+      const seen = lib.make({ look: 'west-sheriff', weapon: 'revolver' }, { headless: true }); await seen.ready; seen.move({ time: 0, aim: 1 }); let size = 1; seen.root.traverse(o => { if (o.isBone && o.name === 'head') size = o.scale.x }); out.headless = size
+      return out
+    }).then(r => {
+      check('whoever sits is on the seat, with the feet on the floor in front of it', r.sit.every(([seat, floor, ahead]) => seat > 0 && seat < 0.2 && Math.abs(floor) < 0.35 && ahead > 0.2) && Math.abs(r.sit[0][1]) < 0.03, r.sit.map(s => s.map(n => n.toFixed(2)).join('/')).join(' '))
+      check('whoever kneels is lower by a good part, and the feet stay where they were', r.kneel[0] > 0.3 && r.kneel[1] < 0.03 && r.kneel[2] < 0.03 && Math.abs(r.up) < 0.001, r.kneel.map(n => n.toFixed(2)).join('/'))
+      check('a gun points where it is aimed', r.aim.every((a, i) => Math.abs(a.up - [0, 23, -23][i]) < 14 && a.far > 0.08 && a.far < 0.4) && r.moving > 0.3, r.aim.map(a => a.up.toFixed(0)).join())
+      check('a punch reaches out, with either hand', r.punch[0] > 0.35 && r.punch[1] > 0.35 && Math.abs(r.punch[2] - r.punch[3]) < 0.12, r.punch.map(n => n.toFixed(2)).join())
+      check('legs walk on under a blow of the arms', r.legs > 0.3 && r.arm > 0.3, `${r.legs.toFixed(2)}, ${r.arm.toFixed(2)}`)
+      check('somebody knocked down lies flat', r.flat < 0.35, r.flat.toFixed(2)); check('a move nobody asked for is named', /Ask for the move kick/.test(r.unknown), r.unknown.slice(0, 60))
+      check('what is in the hand can change, to things of a game too', r.bare === null && r.stick > 0.2 && r.stick < 0.5 && r.long > 0.4, `${r.stick?.toFixed(2)}, ${r.long.toFixed(2)}`)
+      check('a crown fits every head', r.crowns.every(([x, z, y]) => x > 0.055 && x < 0.2 && z > 0.055 && z < 0.2 && y > 0.02 && y < 0.2), JSON.stringify(r.crowns.map(c => c.map(n => +n.toFixed(3)))))
+      check('two of a body of your own load it once', r.own[0] === 1 && r.own[1] > 0.3, r.own.join()); check('a view through their own eyes has no head in it', r.headless < 0.01)
+    }),
+    part(async () => {
+      const { createEffects } = window.all, before = t.renderer.info.memory.textures, fx = createEffects({ THREE: t.THREE, parent: t.scene, drawn: true, unit: 1 }), at = { x: 0, y: 0.7, z: 0 }, way = { x: 1, y: 0, z: 0 }, out = { calls: [] }
+      const busy = () => { fx.flash(at, way, 1); fx.blow(at, way); fx.dust(at, 5); fx.pieces(at, ['#ff0000'], 6); fx.burst(at, 1); fx.impact(at, way); fx.tracer(at, { x: 2, y: 1, z: 0 }) }
+      const none = t.colour(0, 1).n
+      for (const drawn of [true, false]) { fx.restyle(drawn); fx.clear(); busy(); fx.glint(at, 1); fx.step(1 / 60, t.camera); const n = fx.count, shown = t.colour(0, 1).n; const calls = t.renderer.info.render.calls; for (let i = 0; i < 240; i++) fx.step(1 / 60, t.camera); out.calls.push({ n, shown: shown - none, calls, left: fx.count, after: t.colour(0, 1).n - none }) }
+      for (let i = 0; i < 300; i++) busy(); fx.step(1 / 60, t.camera); out.full = fx.count; fx.dispose(); t.draw(); out.textures = t.renderer.info.memory.textures - before
+      return out
+    }).then(r => {
+      for (const [i, c] of r.calls.entries()) check(`effects ${i ? 'in light' : 'in ink'} show in one draw call, and end`, c.n > 20 && c.shown > 500 && c.calls === 1 && c.left === 0 && c.after === 0, JSON.stringify(c))
+      check('effects never grow past their room, and give it back', r.full <= 220 && r.textures <= 0, `${r.full}, ${r.textures}`)
+    }),
+    part(async () => {
+      const lib = await t.load(), a = lib.make({ look: 'medieval-farmer' }), b = lib.make({ look: 'medieval-farmer' }), out = {}
+      await Promise.all([a.ready, b.ready]); a.root.position.x = -0.8; b.root.position.x = 0.8; t.scene.add(a.root, b.root); a.move({ time: 1 }); b.move({ time: 1 })
+      out.before = [t.colour(0, 0.5), t.colour(0.5, 1)]; a.tint(2, 0.4, 0.4); out.tinted = [t.colour(0, 0.5), t.colour(0.5, 1)]
+      lib.restyle('toon'); a.move({ time: 1 }); b.move({ time: 1 }); out.toon = [t.colour(0, 0.5), t.colour(0.5, 1)]
+      await lib.setQuality('high'); out.medium = [t.colour(0, 0.5), t.colour(0.5, 1)]; out.bodies = [a, b].map(p => { let n = 0; p.root.traverse(m => { if (m.isSkinnedMesh) n++ }); return n })
+      const things = [0, 1].map(() => new t.THREE.Object3D()); a.hold(things[0]); a.wear(things[1]); a.move({ time: 1 }); a.root.updateMatrixWorld(true); const bones = t.bones(a), where = things.map(o => o.getWorldPosition(new t.THREE.Vector3())); out.held = where[0].distanceTo(bones.hand_r); out.worn = where[1].distanceTo(bones.head)
+      return out
+    }).then(r => {
+      const red = c => c.rgb[0] - c.rgb[2], near = (a, b) => a.rgb.every((v, i) => Math.abs(v - b.rgb[i]) < 3)
+      check('a tint reaches one person only', red(r.tinted[0]) > red(r.before[0]) + 40 && near(r.tinted[1], r.before[1]), JSON.stringify([r.before.map(c => c.rgb), r.tinted.map(c => c.rgb)]))
+      check('the drawing style changes everybody, and a tint stays', !near(r.toon[1], r.before[1]) && red(r.toon[0]) > red(r.toon[1]) + 40)
+      check('the quality changes everybody, and nobody is there twice', r.bodies.join() === '1,1' && r.medium.every(c => c.n > 2000), r.bodies.join())
+      check('things in hand and on the head go where those go', r.held < 0.2 && r.worn < 0.05, `${r.held.toFixed(2)}, ${r.worn.toFixed(2)}`)
+    }),
+    part(async () => {
+      const lib = await t.load(), counts = [], { memory } = t.renderer.info; let worst = 0, last = performance.now(), on = true
+      const tick = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (on) requestAnimationFrame(tick) }
+      for (let i = 0; i < 6; i++) {
+        const cast = lib.dealt({ era: 'nineties', role: 'civilian', count: 10, seed: 3 }), all = cast.map(lib.make); all.forEach((p, k) => { p.root.position.x = (k - 4.5) * 0.4; p.tint(1.1, 1, 1); t.scene.add(p.root) })
+        if (i === 2) { last = performance.now(); requestAnimationFrame(tick); const late = cast.map(lib.make); await Promise.all(late.map(p => p.ready)); on = false; late.forEach(p => p.dispose()) }
+        await Promise.all(all.map(p => p.ready)); all.forEach(p => p.move({ time: 1 })); t.draw(); all.forEach(p => p.dispose()); t.draw(); counts.push(`${memory.textures}/${memory.geometries}`)
+      }
+      const gone = lib.make({ era: 'west', seed: 5 }), late = lib.make({ era: 'west', seed: 6 }); t.scene.add(late.root); gone.dispose(); late.dispose(); await late.ready; const left = late.root.children[0].children.length
+      return { counts, worst: Math.round(worst), left, scene: t.scene.children.length }
+    }).then(r => { check('six crowds leave nothing behind', new Set(r.counts.slice(1)).size === 1, r.counts.join(' ')); // About 30 ms alone, 100 on a busy machine, and 300 when they do not take turns.
+      check('ten people arriving hold no frame for long', r.worst <= 150, r.worst + ' ms'); check('somebody sent away while on the way never shows up', r.left === 0 && r.scene === 1) }),
+    part(async () => {
+      const lib = await t.load(), out = {}, plain = JSON.stringify
+      const crowd = lib.dealt({ era: 'comicmedieval', role: 'civilian', count: 14, seed: 9 }), looks = crowd.map(w => w.look), six = lib.looks({ era: 'medieval', role: 'civilian' }).length
+      out.first = new Set(looks.slice(0, Math.min(7, six))).size === Math.min(7, six); out.twins = new Set(crowd.map(w => plain([w.look, w.dye, w.build]))).size; out.dyed = crowd.filter(w => w.dye).length; out.six = six
+      out.police = lib.dealt({ era: 'west', role: 'police', count: 8, seed: 2 }).some(w => w.dye)
+      const who = JSON.parse(plain(lib.make({ era: 'west', role: 'thug', seed: 12 }).who)); out.again = plain(lib.make(who).who) === plain(who); out.dyedAgain = plain(lib.whoIs(JSON.parse(plain(crowd[13])))) === plain(crowd[13])
+      const lost = lib.whoIs({ ...who, look: 'west-gone', head: 'west-gone' }); out.lost = lib.looks({ era: 'west', role: 'thug' }).includes(lost.look)
+      const said = async f => { try { await f(); return '' } catch (e) { return String(e.message ?? e) } }
+      out.errors = [await said(() => lib.make({ look: 'nobody' }).ready), await said(() => lib.make({ era: 'west', role: 'astronaut' }).ready), await said(() => lib.make({ ready: 'nobody' }).ready), await said(() => lib.make({ era: 'west', weapon: 'spoon' }).ready), await said(async () => (await t.load({ art: './broken/' })).make({ era: 'west', seed: 1 }).ready), await said(() => t.load({ art: './nowhere/' }))]
+      return out
+    }).then(r => {
+      check('a crowd uses every outfit before one comes back, and then in other colours', r.first && r.twins === 14 && r.dyed === 14 - Math.min(7, r.six), JSON.stringify([r.six, r.twins, r.dyed])); check('uniforms keep their colours', !r.police)
+      check('a saved person comes back the same', r.again && r.dyedAgain); check('a saved person whose outfit is gone turns into somebody like them', r.lost)
+      check('mistakes and missing files are told', r.errors.every(Boolean), r.errors.map(e => e.slice(0, 48)).join(' | '))
+    }),
+    part(async () => {
+      // Main Street: drawn people who move by the same numbers, next to somebody ready-made, in every style.
+      const { mainstreet } = window.all, asked = [], plain = window.fetch; window.fetch = (...a) => { asked.push(String(a[0])); return plain(...a) }
+      const lib = await t.load({ mainstreet, style: 'mainstreet' }), out = { styles: [] }, crowd = lib.dealt({ era: 'mainstreet', count: 30, seed: 4 }), { memory } = t.renderer.info
+      out.roles = [...new Set(crowd.map(w => w.look))].some(l => lib.looks({ era: 'mainstreet', role: 'monster' }).includes(l)); out.monsters = lib.looks({ era: 'mainstreet', role: 'monster' }).length
+      const who = lib.whoIs({ era: 'mainstreet', role: 'police', seed: 3 }), a = lib.make(who, { moves: ['punch'] }), b = lib.make({ ready: 'hazmat-zombie' }), c = lib.make({ look: 'fifties-greaser' }); await Promise.all([a.ready, b.ready, c.ready])
+      const at = m => { a.move(m); return t.bones(a) }, stand = at({ time: 0 }).head.y; out.fists = at({ time: 50, act: 'punch', at: 0.3 }).hand_r.z; out.falls = [stand, at({ time: 100, down: 1 }).head.y]; at({ time: 150 })
+      t.scene.add(a.root)
+      for (const style of ['regular', 'comic', 'toon', 'mainstreet']) { lib.restyle(style); at({ time: 151 }); out.styles.push(t.colour(0, 1)) }
+      a.tint(2, 0.4, 0.4); out.tint = t.colour(0, 1); out.save = JSON.stringify(lib.whoIs(JSON.parse(JSON.stringify(a.who)))) === JSON.stringify(a.who)
+      out.files = asked.filter(f => /mainstreet/.test(f)); for (const p of [a, b, c]) p.dispose(); t.draw()
+      const counts = []; for (let i = 0; i < 4; i++) { const all = crowd.slice(0, 8).map(w => lib.make(w)); all.forEach(p => t.scene.add(p.root)); await Promise.all(all.map(p => p.ready)); all.forEach(p => p.move({ time: 1 })); t.draw(); all.forEach(p => p.dispose()); t.draw(); counts.push(`${memory.textures}/${memory.geometries}`) }
+      out.counts = counts; lib.dispose()
+      try { await (await t.load()).make({ era: 'mainstreet', seed: 1 }).ready; out.without = '' } catch (e) { out.without = String(e.message) }
+      return out
+    }).then(r => {
+      check('monsters stay off Main Street until somebody asks', !r.roles && r.monsters === 24); check('cartoons punch and fall like anybody', r.fists > 0.25 && r.falls[1] < r.falls[0] / 2, [r.fists, ...r.falls].map(n => n.toFixed(2)).join())
+      check('cartoons keep their own paint in every style, and take a tint', r.styles.every(s => s.n > 1500 && s.rgb.every((v, i) => Math.abs(v - r.styles[0].rgb[i]) < 3)) && r.tint.rgb[0] - r.tint.rgb[2] > r.styles[0].rgb[0] - r.styles[0].rgb[2] + 30, JSON.stringify([r.styles.map(s => s.rgb), r.tint.rgb]))
+      check('cartoons need no files, and a save keeps their face', !r.files.length && r.save); check('four crowds of cartoons leave nothing behind', new Set(r.counts.slice(1)).size === 1, r.counts.join(' ')); check('a game without Main Street is told which module it needs', /mainstreet/.test(r.without), r.without)
+    }),
+    part(async () => {
+      const { mainstreet, sprites: { Sprites, billboards }, maker: { makeSheets, zipSheets } } = window.all, lib = await t.load({ mainstreet }), out = { sheets: {} }, before = t.renderer.getSize(new t.THREE.Vector2()).toArray()
+      const bright = (x, w, h) => { const d = x.getImageData(0, 0, w, h).data; let n = 0, l = w, r = -1, low = -1; for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 200) { n++; l = Math.min(l, i % w); r = Math.max(r, i % w); low = i / w | 0 } return { n, l, r, low } }
+      for (const [name, who, how] of [['regular', { look: 'west-sheriff', seed: 3 }, { directions: 8, height: 96 }], ['cartoon', { look: 'mainstreet-mayor' }, { directions: 4, height: 64, mirror: true }], ['ready', { ready: 'hazmat-zombie' }, { directions: 4, height: 96, style: 'toon', layout: 'grid' }]]) {
+        const s = await makeSheets(lib, who, { moves: ['idle', 'walk', 'attack'], ...how }), set = Sprites.of(s), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), seen = []; c.width = c.height = 200
+        for (const move of ['idle', 'walk', 'attack']) for (const d of s.data.directions) { const p = set.spawn(move); p.turn({ down: 0, 'down-right': 45, right: 90, 'up-right': 135, up: 180, 'up-left': 225, left: 270, 'down-left': 315 }[d]); p.update(0.2); x.clearRect(0, 0, 200, 200); p.draw(x, 100, 150); seen.push({ d: p.direction === d, ...bright(x, 200, 200) }) }
+        out.sheets[name] = { cut: s.cut, images: Object.keys(s.images).length, moves: Object.keys(s.data.moves), seen, tall: how.height }
+        if (name === 'regular') { const zip = new Uint8Array(await (await zipSheets(lib, s)).arrayBuffer()), text = new TextDecoder('latin1').decode(zip); out.zip = [zip[0] === 80 && zip[1] === 75, ['sprites.json', 'how-to-use.txt', 'sheet-0.png', 'sheet-0.json'].every(f => text.includes(f))]
+          const Billboard = billboards(t.THREE), b = new Billboard(set, 'walk'); t.scene.add(b); b.rotation.y = 0.5; b.update(0.1, t.camera); out.board = t.colour(0, 1).n; b.dispose(); Billboard.free(set) }
+      }
+      out.size = [before.join(), t.renderer.getSize(new t.THREE.Vector2()).toArray().join()]
+      return out
+    }).then(r => {
+      for (const [name, s] of Object.entries(r.sheets)) check(`sprite sheets, ${name}: every side is whole, drawn, and stands on its feet`, !s.cut.length && s.moves.join() === 'idle,walk,attack' && s.seen.every(p => p.d && p.n > s.tall * 6 && p.l > 0 && p.r < 199 && Math.abs(p.low - 150) < s.tall * 0.2), JSON.stringify({ images: s.images, cut: s.cut.length, least: Math.min(...s.seen.map(p => p.n)), feet: [Math.min(...s.seen.map(p => p.low)), Math.max(...s.seen.map(p => p.low))] }))
+      check('the zip opens and holds the pictures, the notes and how to use them', r.zip.every(Boolean)); check('a sprite stands in a 3D scene', r.board > 500, String(r.board)); check('the game gets its picture back at the same size', r.size[0] === r.size[1], r.size.join(' '))
+    }),
+    part(async () => {
+      const lib = await t.load({}), who = lib.make({ look: 'west-sheriff', seed: 3 }), sizes = []
+      const drawn = async style => {
+        const canvas = document.createElement('canvas'); canvas.style.cssText = style; document.body.append(canvas)
+        const at = t.people.portrait({ THREE: t.THREE, renderer: t.renderer, canvas, back: '#808080' }); await who.ready
+        const look = async () => { for (let i = 0; i < 40; i++) { who.move({ time: i / 30 }); at.draw(who); await new Promise(requestAnimationFrame) }; const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] && Math.abs(d[i] - 128) + Math.abs(d[i + 1] - 128) + Math.abs(d[i + 2] - 128) > 60) n++; return [canvas.width, canvas.height, n / (canvas.width * canvas.height) > 0.02] }
+        sizes.push(await look()); if (style) { canvas.style.width = '200px'; canvas.style.height = '90px'; sizes.push(await look()) } canvas.remove()
+      }
+      await drawn('width: 90px; height: 160px'); await drawn('')
+      return sizes
+    }).then(r => check('a portrait fits its canvas, also after the phone was turned, and one without a size does not grow', JSON.stringify(r) === '[[90,160,true],[200,90,true],[300,150,true]]', JSON.stringify(r))),
+  ])
+} catch (e) { failed.push(String(e)); console.log(String(e).slice(0, 1200)) }
+await browser.close(); server.close(); rmSync(work, { recursive: true, force: true })
+if (errors.length) { console.log('page errors:', errors.slice(0, 3)); failed.push('page errors') }
+console.log(failed.length ? `${failed.length} failed` : 'All good')
+process.exit(failed.length ? 1 : 0)

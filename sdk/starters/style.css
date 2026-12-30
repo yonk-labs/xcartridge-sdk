@@ -4,6 +4,7 @@ body{margin:0;background:radial-gradient(ellipse at top,#283851,transparent 75%)
 main{max-width:620px;margin:auto;padding:clamp(10px,3vw,22px)}
 header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
 small{color:var(--accent);font-size:12px;font-weight:bold;letter-spacing:1.4px;text-transform:uppercase}
+header div{margin-right:auto}
 h1{margin:2px 0;line-height:1.05;letter-spacing:-1.5px;font-size:34px}
 button{min-height:46px;min-width:44px;border:1px solid #617089;border-radius:9px;background:var(--panel);color:inherit;padding:6px 11px;font:bold 15px system-ui;touch-action:none;user-select:none;cursor:pointer}
 button:hover,button:focus-visible{border-color:var(--accent)}

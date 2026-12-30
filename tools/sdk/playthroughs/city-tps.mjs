@@ -1,0 +1,475 @@
+// Plays Sublevel like a person with some practice: sees a foe, needs a moment, aims a little off, steps aside, rolls out of
+// what glows on the floor, uses a kit when hurt, buys gear with what it earns, then goes where the marker points.
+// Styles: 'decent', 'new' is slow to react, aims worse and rolls late, 'bare' never buys anything, 'main' skips the extra places,
+// 'stiff' never rolls. It stands alone, because it also runs in the page.
+import { changeLooks, titleLooks } from './looks.mjs'
+import { takeOver } from './two-tabs.mjs'
+export function player(fps, rules, run, memo, style = 'decent') {
+  const s = run.fps, world = rules.worldOf(run), p = s.player, { map } = world, eye = fps.eyes(world, p), far = o => Math.hypot(o.x - p.x, o.y - p.y)
+  const out = { wx: 0, wy: 0, turn: 0, look: 0, fire: false, reload: false, use: false, heal: false, roll: false, gun: undefined, buy: null, take: null }
+  const go = (x, y) => { const n = Math.hypot(x, y) || 1; out.wx = x / n; out.wy = y / n }
+  const plan = { doors: map.doors.map(() => 1) }, here = Math.floor(p.y) * map.width + Math.floor(p.x)
+  // The way to a square never changes within a place, so it is worked out once.
+  const way = o => { const c = Math.floor(o.y) * map.width + Math.floor(o.x); if (!memo.ways.has(c)) memo.ways.set(c, fps.walkField(world, plan, o.x, o.y)); return memo.ways.get(c) }, cost = o => { const n = way(o)[here]; return n < 0 ? Infinity : n }
+  if (memo.map !== map || s.t < memo.last) Object.assign(memo, { map, ways: new Map(), known: {}, goal: null, think: 0, used: -99 })
+  memo.last = s.t
+  const alive = s.foes.filter(f => f.mode !== 'broken')
+  const seen = alive.filter(f => far(f) < 22 && fps.clearLine(world, s, eye, { x: f.x, y: f.y, z: f.z + 1 }) && (far(f) < 3 || Math.abs(fps.turnTo(p.yaw, fps.bearing(f.x - p.x, f.y - p.y))) < 0.7 || memo.known[f.id] > s.t - 90))
+  for (const f of seen) memo.known[f.id] = s.t
+  const pull = f => far(f) - (f.kind === 'mutant' ? 2 : 0) - (f.id === memo.target ? 1 : 0), target = seen.sort((a, b) => pull(a) - pull(b))[0]
+  if (memo.target !== target?.id) { memo.target = target?.id; memo.since = s.t }
+  const raw = style === 'new', ready = s.t - memo.since >= (raw ? 38 : 22), full = world.player.hp, cash = p.ammo.cash ?? 0
+
+  // ---- Where to go ----
+  const offer = rules.offer(run), name = rules.nameAt(run), job = rules.onJob(run), things = rules.thingsHere(run), left = rules.extras(run)
+  const shopping = style === 'bare' ? [] : [['Mall', 'medkit'], ['Mall', 'pump'], ['Mall', 'vest'], ['Mall', 'shoes'], ...(left.includes('Arcade') ? [] : [['Arcade', 'quick'], ['Arcade', 'work']]), ...(p.guns.includes('pump') && p.ammo.shell < 10 ? [['Mall', 'shells']] : []), ...(p.guns.includes('smg') && p.ammo.round < 60 ? [['Mall', 'rounds']] : [])]
+  const wants = run.step < 1 ? [] : shopping.filter(([shop, id]) => { const item = rules.SHOPS[shop].stock[id]; return cash >= rules.priceOf(run, item, id) + (id === 'work' ? 40 : 0) && !(item.most && run[id] >= item.most) && !(item.once && (run[id] || p.guns.includes(id))) && !(id === 'medkit' && p.ammo.medkit >= (cash > 40 ? 3 : 2)) })
+  const hungry = run.step > 0 && style !== 'bare' && p.hp < full * 0.7 && cash >= 4, counter = () => ({ ...rules.people(run).find(w => w.shop), use: 'talk' })
+  let goal = null
+  if (alive.length) {
+    // On to the next one, by the shortest walk.
+    if (!(memo.think > s.t) || !alive.some(f => f.id === memo.goal)) { memo.goal = alive.map(f => [cost(f), f.id]).sort((a, b) => a[0] - b[0])[0][1]; memo.think = s.t + 40 }
+    goal = alive.find(f => f.id === memo.goal)
+    if (p.hp < full * 0.4 && p.ammo.medkit > 0) out.heal = true
+  } else {
+    const coins = s.items.filter(i => cost(i) < 25 && !(i.kind === 'medkit' && p.ammo.medkit >= 3)).sort((a, b) => cost(a) - cost(b))[0]
+    // A chest is solid, so walk to the square beside it.
+    const beside = t => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => ({ ...t, x: t.x + x, y: t.y + y })).filter(o => { const c = Math.floor(o.y) * map.width + Math.floor(o.x); return !fps.solid(world, plan, c) && !map.floors[c] }).sort((a, b) => cost(a) - cost(b))[0]
+    const chest = style !== 'bare' && things.filter(t => t.kind === 'chest' && !run.opened.includes(t.id) && (job ? run.at.door !== null && !run.away : ['Sealed Laboratory', 'Sewer', 'Police'].includes(name) && !run.away)).map(beside).filter(t => t && cost(t) < 40).sort((a, b) => cost(a) - cost(b))[0]
+    const town = !run.away && !run.job
+    // The dead keep what they had until somebody looks.
+    const body = run.bodies.filter(b => cost(b) < 25).sort((a, b) => cost(a) - cost(b))[0]
+    if (coins) goal = coins
+    else if (body) goal = { ...body, id: 'body-' + body.id, use: 'search' }
+    else if (chest) goal = { ...chest, use: 'chest' }
+    else if (town && rules.SHOPS[name] && wants.some(w => w[0] === name) && rules.people(run).length) { goal = counter(); if (offer?.kind === 'talk' && offer.id === 'keeper') out.buy = { shop: name, id: wants.find(w => w[0] === name)[1] } }
+    else if (town && name === 'Coffee Shop' && hungry) { goal = counter(); if (offer?.kind === 'talk' && offer.id === 'keeper') out.buy = { shop: name, id: 'meal' } }
+    else if (town && name === 'street' && (hungry || wants.length || run.step > 1 && run.step < 4 && left.length && style !== 'main')) {
+      const door = rules.doorNamed(hungry ? 'Coffee Shop' : wants.length ? wants[0][0] : left.at(-1))
+      goal = { ...door.spot, id: door.id, use: 'enter' }
+    } else {
+      // Go where the marker points and do what is offered there.
+      const g = rules.goal(run)
+      if (g.x !== undefined) goal = { x: g.x, y: g.y, any: true }
+      if (offer?.kind === 'phone' && run.step === 5 && !run.job) out.take = memo.seed % 3
+    }
+  }
+  if (goal?.any && offer && offer.kind !== 'phone' && Math.hypot(offer.x - goal.x, offer.y - goal.y) < 0.6 || goal?.use && offer?.kind === goal.use && offer.id === goal.id && !out.buy) out.use = !(memo.used > s.t - 20)
+  if (out.use) memo.used = s.t
+  const step = goal && fps.walkStep(world, plan, way(goal), p.x, p.y)
+  if (step) go(step.x, step.y); else if (goal && far(goal) > 0.3) go(goal.x - p.x, goal.y - p.y)
+  let face = Math.atan2(out.wy, out.wx), rise = 0
+
+  // ---- Fighting ----
+  const can = !p.dash?.left && !p.dash?.rest && style !== 'stiff', roll = (x, y) => { go(x, y); if (can) out.roll = true }
+  if (target) {
+    const d = far(target), dx = (target.x - p.x) / (d || 1), dy = (target.y - p.y) / (d || 1)
+    // A hand is never still: the aim drifts around the foe, more so far away.
+    face = Math.atan2(dy, dx) + (Math.sin(s.t / 19 + memo.seed) + Math.sin(s.t / 7.3 + memo.seed * 3)) * (raw ? 0.055 : 0.035)
+    rise = Math.atan2(target.z + 1 - eye.z, d) + Math.sin(s.t / 13 + memo.seed * 2) * 0.02
+    const side = Math.floor((s.t + memo.seed * 50) / 80) % 2 ? 1 : -1, big = target.kind === 'hulk' || target.kind === 'subject', want = target.kind === 'mutant' ? 2.4 : big ? 5 : 4
+    if (d < want) go(-dx - dy * side * 0.6, -dy + dx * side * 0.6)
+    else if (d > 10) go(dx - dy * side * 0.6, dy + dx * side * 0.6)
+    else if (raw) out.wx = out.wy = 0
+    else go(-dy * side, dx * side)
+    const has = (g, store) => p.guns.includes(g) && ((p.ammo[store] ?? 0) > 0 || p.clip[g] > 0)
+    out.gun = d < 6 && has('pump', 'shell') ? 'pump' : has('smg', 'round') ? 'smg' : 'nailer'
+    out.fire = ready && Math.abs(fps.turnTo(p.yaw, face)) < 0.14 && Math.abs(rise - p.pitch) < 0.12
+    // A raised claw: be somewhere else when it lands. Nobody sees it the moment it goes up.
+    const claw = seen.find(f => f.mode === 'windup' && fps.foeKind(world, f).role === 'rush' && far(f) < 2.2 && fps.foeKind(world, f).windup - (f.until - s.t) >= (raw ? 20 : 14))
+    if (claw) roll(-(claw.x - p.x) - (claw.y - p.y) * side, -(claw.y - p.y) + (claw.x - p.x) * side)
+  } else if (p.clip[p.gun] < (world.guns[p.gun].clip ?? 0) && !alive.length) out.reload = true
+  for (const m of s.marks) {
+    if (s.t - m.born < (raw ? 34 : 20) || !fps.inMark(world, s, { ...m, r: m.r + 0.35 }, p)) continue
+    const lx = m.x2 - m.x, ly = m.y2 - m.y, at = lx || ly ? Math.max(0, Math.min(1, ((p.x - m.x) * lx + (p.y - m.y) * ly) / (lx * lx + ly * ly))) : 0
+    const ax = p.x - m.x - lx * at, ay = p.y - m.y - ly * at, away = Math.hypot(ax, ay) > 0.1 ? [ax, ay] : [-ly || 1, lx || 0]
+    if (m.due - s.t < 24) roll(...away); else go(...away)
+  }
+  for (const b of s.shots) {
+    // Two bullets in five are noticed too late.
+    if (b.mine || raw || Math.floor(Math.abs(b.vx + b.vy) * 1e5) % 5 < 2) continue
+    const rx = p.x - b.x, ry = p.y - b.y, v = Math.hypot(b.vx, b.vy), along = (rx * b.vx + ry * b.vy) / v, off = (rx * -b.vy + ry * b.vx) / v
+    if (along < 0.3 || along > 4 || Math.abs(off) > 0.5) continue
+    if (along < 1.8) roll(-b.vy * (off < 0 ? -1 : 1), b.vx * (off < 0 ? -1 : 1)); else go(-b.vy * (off < 0 ? -1 : 1), b.vx * (off < 0 ? -1 : 1))
+  }
+  // Slide off a wall instead of pushing at it.
+  if (memo.x !== undefined && Math.hypot(p.x - memo.x, p.y - memo.y) < 0.004 && (out.wx || out.wy)) memo.stuck = (memo.stuck ?? 0) + 1; else memo.stuck = 0
+  if (memo.stuck > 25) { const a = memo.seed * 7 + s.t / 20; go(Math.cos(a), Math.sin(a)); if (memo.stuck > 50) memo.stuck = 0 }
+  memo.x = p.x; memo.y = p.y
+  if (out.buy) out.wx = out.wy = 0
+  out.turn = Math.max(-0.075, Math.min(0.075, fps.turnTo(p.yaw, face) * 0.2))
+  out.look = Math.max(-0.05, Math.min(0.05, (rise - p.pitch) * 0.2))
+  return out
+}
+/** The same as the whole numbers a `go` command carries. */
+export function keys(out, yaw, guns, aid) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), y = out.wx * c + out.wy * s, x = out.wy * c - out.wx * s
+  return [Math.round(x * 100), Math.round(y * 100), Math.round(out.turn * 1e4), Math.round(out.look * 1e4), (out.fire ? 1 : 0) | (out.reload ? 2 : 0) | (out.use ? 4 : 0) | (out.heal ? 8 : 0) | (out.roll ? 64 : 0), guns.indexOf(out.gun), aid]
+}
+
+// Puts the player above into the page. `cityHand()` says what it would do now, `cityAhead(...)` plays on quickly.
+const teach = code => {
+  window.cityReady = (async () => {
+    const { fps, storage } = await import('./sdk.js'), rules = await import('./rules.js'), { player, keys } = new Function('return {' + code + '}')()
+    const manifest = await (await fetch('./game.manifest.json')).json(), guns = rules.GUN_LIST
+    let memo = { seed: 2 }, hand = null
+    window.cityHand = () => {
+      const game = window.sublevel, { run } = game.view(), screen = game.screen()
+      if (screen !== 'play' || game.moving() || !run || run.over || run.wait) return { idle: true, screen, over: run?.over }
+      if (hand?.t === run.fps.t && hand.moves === run.moves) return hand
+      const p = run.fps.player, out = player(fps, rules, run, memo)
+      return hand = { ...out, t: run.fps.t, moves: run.moves, args: keys(out, p.yaw, guns, 0), gun: out.gun && out.gun !== p.gun && p.guns.includes(out.gun) ? out.gun : null }
+    }
+    // Plays on without the screen until `test` is true, puts the result into the save slot and returns the state.
+    window.cityAhead = async ({ mode = 'normal', free = false, seed = 5, until, change = '' }) => {
+      const test = new Function('s', 'rules', 'return ' + until), edit = new Function('s', 'rules', 'fps', change)
+      memo = { seed: 2 }
+      let s = rules.night.step(rules.night.init(seed), [{ type: 'start', args: { mode, free } }])
+      for (let i = 0; !test(s, rules); i++) {
+        if (i > 90000 || s.run.over) throw Error('Never got there: ' + until)
+        const o = player(fps, rules, s.run, memo)
+        s = rules.night.step(s, [o.take !== null ? { type: 'take', args: { index: o.take } } : o.buy ? { type: 'buy', args: o.buy } : { type: 'go', args: keys(o, s.run.fps.player.yaw, guns, 1) }])
+      }
+      edit(s, rules, fps)
+      await window.cityPlant(s)
+    }
+    // Leaves a save behind, as an older session would have. The game may save between the look and the write. Then look again.
+    window.cityPlant = async state => {
+      const slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
+      let done = 'conflict'
+      for (let i = 0; i < 9 && done === 'conflict'; i++) {
+        const revision = (await slot.load())?.revision ?? 0
+        done = await slot.commit({ gameId: manifest.id, seed: 7, tick: 40, pending: [], backlog: 0, revision: revision + 1, saveVersion: manifest.saveVersion ?? 1, state }, revision)
+      }
+      slot.close()
+      if (done !== 'ok') throw Error('Could not plant a save: ' + done)
+    }
+  })()
+}
+const tools = p => {
+  const view = () => p.evaluate(() => window.sublevel.view())
+  const screen = (name, timeout = 15000) => p.waitForFunction(n => window.sublevel?.screen() === n && !window.sublevel.moving(), name, { timeout }).catch(async e => {
+    throw Error(`No ${name} screen: ` + await p.evaluate(() => JSON.stringify({ screen: window.sublevel?.screen(), moving: window.sublevel?.moving(), at: window.sublevel?.view().run?.at, note: document.querySelector('#save').textContent })), { cause: e })
+  })
+  const ready = () => p.waitForSelector('#play:enabled', { timeout: 40000 }).catch(async e => { throw Error('Not ready: ' + await p.locator('#play').textContent(), { cause: e }) })
+  return { view, screen, ready, open: async () => { await p.reload(); await ready() }, saved: () => p.waitForFunction(() => document.querySelector('#save').textContent === 'Saved') }
+}
+
+export default async ({ page, context, url, width, height, shot, layout, assert }) => {
+  const code = `player: ${player}, keys: ${keys}`.replace('player: function player', 'player: function').replace('keys: function keys', 'keys: function')
+  const { view, screen, ready, open, saved } = tools(page)
+  page.setDefaultTimeout(15000)
+  await page.addInitScript(teach, code)
+  await page.goto(url); await ready()
+  await page.waitForFunction(() => navigator.serviceWorker.controller)
+  // Every live control is on the screen and nothing covers it.
+  const check = async name => {
+    await layout()
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && !b.disabled).flatMap(b => {
+      const look = () => { const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth ? 'off screen' : hit !== b && !b.contains(hit) ? 'covered' : '' }
+      // A long card scrolls, so a row under its Done button has to come out from there.
+      const card = b.closest('.card, .it-rack, .it-rows, .it-grid'), at = card?.scrollTop
+      let bad = look()
+      if (bad && card) { b.scrollIntoView({ block: 'center' }); bad = look(); card.scrollTop = at }
+      return bad ? [bad + ': ' + (b.id || b.textContent)] : []
+    })), [], name)
+    await shot(name)
+  }
+
+  // ---- Real fingers. Each has an id, so three can be down at once. ----
+  const cdp = await context.newCDPSession(page), fingers = new Map()
+  const send = type => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers].map(([id, { x, y }]) => ({ id, x: Math.round(x), y: Math.round(y) })) })
+  const put = async (id, x, y) => { const known = fingers.has(id); fingers.set(id, { x, y }); await send(known ? 'touchMove' : 'touchStart') }
+  const lift = async id => { const at = fingers.get(id); if (!fingers.delete(id)) return; await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, x: Math.round(at.x), y: Math.round(at.y) }] }) }
+  const liftAll = async () => { for (const id of [...fingers.keys()]) await lift(id) }
+  const press = async (id, selector) => { const b = await page.locator(selector).boundingBox({ timeout: 700 }).catch(() => null); if (!b) return false; await put(id, b.x + b.width / 2, b.y + b.height / 2); await lift(id); return true }
+  const stick = { x: width * 0.2, y: height * 0.7 }, rest = { x: width * 0.66, y: height * 0.36 }
+  const hint = text => page.waitForFunction(t => document.querySelector('#hint').textContent.includes(t), text)
+
+  // ---- Title and the first minute ----
+  await check('01-title')
+  await page.locator('#settings-open').tap(); await screen('settings')
+  assert.match(await page.locator('[data-option=aid]').textContent(), /Aim help.*Strong/)
+  await page.locator('[data-option=music]').tap(); await check('02-settings')
+  await page.locator('#settings-back').tap(); await screen('title')
+  await titleLooks({ page, assert, screen })
+  await page.locator('#play').tap(); await screen('setup'); await check('03-new-game')
+  await page.locator('[data-mode=normal]').tap(); await page.locator('#story-start').tap(); await screen('play')
+  await hint('right side to look'); await page.waitForTimeout(250); await check('04-street')
+  const start = (await view()).run.fps.player
+  await put(2, rest.x, rest.y); for (let i = 1; i <= 20; i++) await put(2, rest.x + i * 5, rest.y); await lift(2)
+  const turned = (await view()).run.fps.player.yaw - start.yaw
+  assert.ok(turned > 0.45 && turned < 0.95, 'a drag of 100 pixels turned ' + turned)
+  await put(2, rest.x, rest.y); for (let i = 1; i <= 20; i++) await put(2, rest.x - i * 5, rest.y); await lift(2)
+  await hint('left side to walk')
+  await put(1, stick.x, stick.y); await put(1, stick.x + 4, stick.y - 50); await page.waitForTimeout(500); await check('05-walking')
+  // A second finger on a button, while the first one still walks. Browsers make no click of that.
+  await hint('Tap Dodge'); await press(4, '#dodge')
+  await page.waitForFunction(() => window.sublevel.view().run.fps.player.dash?.left > 0, undefined, { timeout: 2000 }); await shot('05-roll')
+  await page.waitForFunction(() => !window.sublevel.view().run.fps.player.dash?.left); await liftAll()
+  await hint('video rental')
+  const walked = (await view()).run.fps.player
+  assert.ok(Math.hypot(walked.x - start.x, walked.y - start.y) > 0.8, 'the stick walks')
+
+  // Three fingers play on: the player above decides, the fingers do it. Doors, talk, shops and the pay phone are tapped.
+  const fire = async () => { const b = await page.locator('#fire').boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, button = await fire(), seen = new Set(), bought = []
+  const once = async (name, test = true) => { if (test && !seen.has(name)) { seen.add(name); await check(name) } }
+  // In a shop: tap the thing, then the button that names the price. The mall keeps supplies and gear apart.
+  const buy = async id => {
+    const row = page.locator(`[data-key="shop ${id}"]`)
+    if (!await row.isVisible()) await page.locator('.items [data-tab][aria-pressed=false]').first().tap()
+    if (await row.evaluate(e => !!e.closest('.it-rack'))) return row.tap()
+    await row.tap(); await page.locator('.it-card .it-main').tap()
+  }
+  const shut = () => page.locator('.items > header .it-btn').tap()
+  const play = async (done, most = 200000) => {
+    const from = Date.now()
+    let last = 0
+    for (;;) {
+      const hand = await page.evaluate(() => window.cityHand())
+      if (hand.idle) {
+        if (fingers.size) await liftAll()
+        if (hand.screen === 'talk') { await once('talk'); await page.locator('#talk-done').tap() }
+        else if (hand.screen === 'goods') await shut()
+        else if (hand.screen === 'calls') { await once('calls'); await page.locator('[data-call="1"]').tap() }
+        else if (hand.screen !== 'play') return hand
+        else await page.waitForTimeout(30)
+      } else if (hand.use || hand.buy || hand.take !== null) {
+        await liftAll()
+        // The button follows the player ten times a second, so it may be gone again. The next look decides.
+        await page.locator('#offer').tap({ timeout: 700 }).catch(() => {})
+        await page.waitForTimeout(120)
+        if (hand.buy && await page.evaluate(() => window.sublevel.screen()) === 'goods') {
+          await once('shop'); await buy(hand.buy.id); bought.push(hand.buy.id)
+          await shut()
+        }
+      } else {
+        const ticks = Math.min(4, Math.max(1, hand.t - last)), [x, y] = hand.args
+        last = hand.t
+        if (hand.heal) await press(5, '#heal')
+        if (x || y) { if (!fingers.has(1)) await put(1, stick.x, stick.y); await put(1, stick.x + x * 0.52, stick.y - y * 0.52) } else await lift(1)
+        let at = fingers.get(2)
+        if (at && (at.x < width * 0.35 || at.x > width - 8 || at.y < 70 || at.y > height * 0.6)) { await lift(2); at = null }
+        if (!at) { await put(2, rest.x, rest.y); at = rest }
+        await put(2, at.x + hand.turn * ticks / 0.0068, at.y - hand.look * ticks / 0.0068)
+        if (hand.roll) await press(4, '#dodge')
+        if (hand.fire) { if (!fingers.has(3)) await put(3, button.x, button.y) } else await lift(3)
+        if (hand.gun) await press(5, `[data-gun=${hand.gun}]`)
+      }
+      if (await done?.(await view())) { await liftAll(); return hand }
+      if (Date.now() - from > most) { await shot('stuck'); throw Error('Took too long: ' + JSON.stringify([hand, [...fingers], await page.evaluate(() => { const { run } = window.sublevel.view(), p = run.fps.player; return { at: run.at, step: run.step, t: run.fps.t, x: p.x, y: p.y, screen: window.sublevel.screen(), offer: document.querySelector('#offer').textContent } })])) }
+    }
+  }
+  await play(s => s.run.step === 1, 45000)
+  await play(s => s.run.fps.foes.some(f => f.mode === 'windup' || f.mode === 'walk')); await shot('06-city-hall')
+  await play(s => s.run.stopped > 0)
+  await page.locator('#chart-open').tap(); await page.waitForTimeout(150); await shot('07-map'); await page.locator('#chart-open').tap()
+
+  // ---- Pause, then reload in the middle of the fight, also without a network ----
+  await page.locator('#pause').tap(); await screen('paused')
+  const held = await view()
+  await page.waitForTimeout(300)
+  assert.deepEqual(await view(), held, 'a pause holds the clock')
+  await check('08-paused'); await changeLooks({ page, assert, shot, screen, view }); await saved(); await open()
+  assert.deepEqual((await view()).run, held.run, 'a reload goes on from the same moment')
+  await context.setOffline(true); await open()
+  assert.deepEqual((await view()).run, held.run, 'and so does one without a network')
+  assert.equal(await page.locator('#play').textContent(), 'Continue')
+  assert.match(await page.evaluate(() => Object.values(localStorage).join()), /"music":false/)
+  await page.locator('#play').tap(); await screen('play')
+  await play(s => s.run.at.level === 1)
+  await context.setOffline(false)
+
+  // ---- Later moments, from saves made by the same player ----
+  const jump = async (name, plan) => {
+    await page.evaluate(p => window.cityReady.then(() => window.cityAhead(p)), plan)
+    await open(); await page.locator('#play').tap(); await screen('play')
+    await page.waitForTimeout(300); await check(name)
+  }
+  const at = name => `rules.nameAt(s.run) === '${name}'`
+  await jump('09-street-fight', { until: `${at('street')} && s.run.ambush && s.run.fps.foes.some(f => f.mode === 'windup')` })
+  // The gun and the yellow button, with a thumb on the stick all the time.
+  await jump('10-two-thumbs', { until: `${at('street')} && !s.run.ambush && s.run.fps.player.guns.length > 1 && rules.offer(s.run)?.kind === 'enter' && !rules.offer(s.run).shut` })
+  const other = await page.evaluate(() => { const p = window.sublevel.view().run.fps.player; return p.guns.find(g => g !== p.gun) })
+  await put(1, stick.x, stick.y); await put(1, stick.x + 3, stick.y)
+  assert.ok(await press(5, `[data-gun=${other}]`)); await page.waitForFunction(g => window.sublevel.view().run.fps.player.gun === g, other, { timeout: 2000 })
+  assert.ok(await press(4, '#offer')); await page.waitForFunction(() => window.sublevel.view().run.at.door !== null, undefined, { timeout: 3000 })
+  await screen('play'); await put(1, stick.x, stick.y - 50)
+  const inside = (await view()).run.fps.player
+  await page.waitForFunction(p => { const q = window.sublevel.view().run.fps.player; return Math.hypot(q.x - p.x, q.y - p.y) > 0.4 }, inside, { timeout: 3000 }); await liftAll()
+  await jump('10-shop', { until: `${at('Mall')} && rules.offer(s.run)?.id === 'keeper'`, change: 's.run.fps.player.ammo.cash = 90' })
+  const cash = (await view()).run.fps.player.ammo.cash
+  await page.locator('#offer').tap(); await screen('goods'); await check('11-counter')
+  await buy('vest')
+  assert.ok((await view()).run.fps.player.ammo.cash < cash, 'the mall took the money')
+  await page.locator('[data-key="shop vest"]').tap()
+  assert.match(await page.locator('.it-card').textContent(), /Yours/)
+  await check('11-bought'); await shut(); await screen('play')
+  // The arcade and the coffee shop have screens of their own.
+  for (const [where, name] of [['Arcade', '11-arcade'], ['Coffee Shop', '11-coffee']]) {
+    await jump(name + '-inside', { free: true, seed: 8, until: `rules.offer(s.run)?.kind === 'phone'`, change: `const d = rules.doorNamed('${where}'); Object.assign(s.run.fps.player, d.spot); Object.assign(s, rules.night.step(s, [{ type: 'go', args: [0, 0, 0, 0, 4, -1, 0] }])); const w = rules.people(s.run).find(w => w.shop); if (![[0, 1], [0, -1], [1, 0], [-1, 0]].some(([x, y]) => [1.2, 1.6, 2].some(far => { Object.assign(s.run.fps.player, { x: w.x + x * far, y: w.y + y * far }); return rules.offer(rules.night.decode(structuredClone(s)).run)?.id === 'keeper' }))) throw Error('No way to the counter')` })
+    await page.locator('#offer').tap(); await screen('goods'); await check(name); await shut(); await screen('play')
+  }
+  // The locker at the video rental, and the pack.
+  await jump('11-video-rental', { free: true, seed: 8, until: `rules.offer(s.run)?.kind === 'phone'`, change: "const d = rules.doorNamed('Video Rental'); Object.assign(s.run.fps.player, d.spot); Object.assign(s, rules.night.step(s, [{ type: 'go', args: [0, 0, 0, 0, 4, -1, 0] }])); Object.assign(s.run.fps.player, { x: rules.SAFE.x, y: rules.SAFE.y, hp: 40 })" })
+  await page.locator('#offer').tap(); await screen('goods'); await check('11-locker')
+  await page.locator('[data-key="bag shell"]').tap(); await page.locator('.it-card .it-main').tap()
+  assert.deepEqual([(await view()).run.locker.shell, (await view()).run.fps.player.ammo.shell], [12, 0])
+  await page.locator('[data-key="vault shell"]').tap(); await page.locator('.it-card .it-main').tap()
+  assert.equal((await view()).run.fps.player.ammo.shell, 12)
+  await shut(); await screen('play')
+  await page.locator('#pack-open').tap(); await screen('goods')
+  await page.locator('[data-key="bag medkit"]').tap(); await page.locator('.it-card .it-main').tap()
+  assert.equal((await view()).run.fps.player.hp, 95, 'first aid from the pack')
+  await page.locator('[data-key="bag pump"]').tap(); await page.locator('.it-card .it-main').tap()
+  assert.equal((await view()).run.fps.player.gun, 'pump', 'the shotgun from the pack')
+  await check('11-pack'); await shut(); await screen('play')
+  // Somebody else is shopping too.
+  await page.waitForFunction(() => /“/.test(document.querySelector('#hint').textContent), undefined, { timeout: 60000 }); await shot('12-customer')
+  // Another tab took the save while the locker was open. The game stops, instead of going on without saving.
+  await page.locator('#offer').tap(); await screen('goods'); await takeOver(page); await page.locator('[data-key="bag shell"]').tap(); await page.locator('.it-card .it-main').tap()
+  await page.waitForFunction(() => document.querySelector('#save.bad')); await shut(); await screen('paused')
+  await jump('12-door', { until: `${at('street')} && rules.offer(s.run)?.kind === 'enter' && !rules.offer(s.run).shut` }); await takeOver(page); await page.locator('#offer').tap(); await page.waitForFunction(() => document.querySelector('#save.bad')); await screen('paused')
+  await jump('13-boss', { until: "s.run.fps.foes.some(f => f.kind === 'subject' && f.phase === 1) && s.run.fps.marks.length > 1" })
+  // A fight in real time.
+  await page.evaluate(() => { window.gaps = []; let last = 0; const each = now => { if (last) window.gaps.push(now - last); last = now; requestAnimationFrame(each) }; requestAnimationFrame(each) })
+  const stop = Date.now() + 6000
+  await play(() => Date.now() > stop)
+  const gaps = (await page.evaluate(() => window.gaps)).sort((a, b) => a - b), picture = await page.evaluate(() => window.sublevel.picture())
+  assert.ok(picture.calls < 120, picture.calls + ' draw calls')
+
+  // Knocked out: patched up at the door, and the story goes on.
+  await jump('14-before-fall', { until: `${at('City Hall')} && s.run.fps.foes.some(f => f.mode === 'windup')`, change: 's.run.fps.player.hp = 1' })
+  await page.waitForFunction(() => window.sublevel.view().run.wait > 0, undefined, { timeout: 30000 }); await shot('15-down')
+  await page.waitForFunction(() => window.sublevel.view().run.falls === 1 && !window.sublevel.view().run.wait)
+  await hint('Patched up')
+
+  // The end of the story, and on to the pay phone by hand.
+  await jump('16-tell-dana', { until: "s.run.step === 4 && rules.offer(s.run)?.id === 'dana'" })
+  await page.locator('#offer').tap(); await screen('talk'); await page.locator('#talk-done').tap(); await screen('result')
+  await check('17-finished')
+  await page.locator('#stay').tap(); await screen('play')
+  await jump('18-phone', { free: true, seed: 8, until: "rules.offer(s.run)?.kind === 'phone'" })
+  const first = await play(s => s.run.jobs === 1 && !s.run.job, 280000)
+  assert.ok(first); await shot('19-paid')
+
+  // One city straight after another: out with the van, and back again.
+  await jump('19-van', { free: true, seed: 8, until: "rules.offer(s.run)?.kind === 'phone'", change: "s.run.job = { seed: 90210, sort: 'district', danger: 1, done: false }; Object.assign(s.run.fps.player, { x: rules.vanSpot.x, y: rules.vanSpot.y })" })
+  await page.locator('#offer').tap(); await page.waitForFunction(() => window.sublevel.view().run.away); await screen('play', 30000); await page.waitForTimeout(400); await check('19-district')
+  await page.locator('#offer').tap(); await page.waitForFunction(() => !window.sublevel.view().run.away); await screen('play', 30000)
+
+  // ---- The graphics chip goes away: say so, and nothing is lost ----
+  await jump('20-before-loss', { until: 's.run.t > 300' })
+  await page.evaluate(() => document.querySelector('#view canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
+  await screen('paused')
+  assert.match(await page.locator('#save').textContent(), /graphics stopped/i)
+  assert.ok(await page.locator('#resume').isDisabled())
+
+  // ---- A whole save these rules refuse: say so, and only start again when asked ----
+  await page.evaluate(() => window.cityPlant({ games: 'many' }))
+  await page.reload(); await page.waitForSelector('#fresh:visible')
+  assert.match(await page.locator('#play').textContent(), /cannot be opened/)
+  await check('21-unreadable')
+  await page.locator('#fresh').tap(); await ready()
+  assert.equal((await view()).run, null)
+
+  const report = { width, bought, falls: (await view()).run?.falls ?? 0, ...picture, frameMs: { median: Math.round(gaps[gaps.length >> 1]), p95: Math.round(gaps[Math.floor(gaps.length * 0.95)]) } }
+  if (width < height) report.desk = await desk({ context, url, code, assert })
+  return report
+}
+
+// ---- A desk with a mouse, keys and a gamepad ----
+async function desk({ context, url, code, assert }) {
+  const wide = await context.browser().newContext({ viewport: { width: 1300, height: 871 } }), page = await wide.newPage(), errors = []
+  page.setDefaultTimeout(15000)
+  page.on('pageerror', e => errors.push(e.message))
+  await page.addInitScript(teach, code)
+  const { view, screen, ready, open, saved } = tools(page), shot = name => page.screenshot({ path: `dist/xcartridge-sdk/browser/city-tps-desk-${name}.png` })
+  await page.goto(url); await ready(); await shot('title')
+  await page.locator('#play').click(); await screen('setup'); await page.locator('#story-start').click(); await screen('play')
+  await page.waitForFunction(() => document.pointerLockElement?.id === 'front')
+  await page.waitForFunction(() => document.querySelector('#hint').textContent.includes('Move the mouse'))
+  let x = 650, y = 400, down = false
+  const held = new Set(), key = async (code, on) => { if (on === held.has(code)) return; on ? held.add(code) : held.delete(code); await page.keyboard[on ? 'down' : 'up'](code) }
+  const still = async () => { for (const k of [...held]) await key(k, false); if (down) { down = false; await page.mouse.up() } }
+  const play = async done => {
+    const from = Date.now()
+    let last = 0
+    for (;;) {
+      const hand = await page.evaluate(() => window.cityHand())
+      if (hand.idle) {
+        await still()
+        if (['talk', 'calls', 'goods'].includes(hand.screen)) { await page.keyboard.press('KeyE'); await page.waitForTimeout(80) } else if (hand.screen !== 'play') return hand; else await page.waitForTimeout(30)
+      } else if (hand.use || hand.buy) {
+        await still(); await page.keyboard.press('KeyE'); await page.waitForTimeout(150)
+        if (hand.buy && await page.evaluate(() => window.sublevel.screen()) === 'goods') {
+          const row = page.locator(`[data-key="shop ${hand.buy.id}"]`)
+          if (!await row.isVisible()) await page.locator('.items [data-tab][aria-pressed=false]').first().click()
+          await row.click(); if (!await row.evaluate(e => !!e.closest('.it-rack'))) await page.locator('.it-card .it-main').click()
+          await shot('shop'); await page.keyboard.press('KeyE'); await page.waitForTimeout(80)
+        }
+      }
+      else {
+        const ticks = Math.min(4, Math.max(1, hand.t - last)), [ax, ay] = hand.args
+        last = hand.t
+        await key('KeyD', ax > 38); await key('KeyA', ax < -38); await key('KeyW', ay > 38); await key('KeyS', ay < -38)
+        if (x < 100 || x > 1200) await page.mouse.move(x = 650, y)
+        await page.mouse.move(x += Math.round(hand.turn * ticks / 0.0023), y = Math.max(20, Math.min(850, y - Math.round(hand.look * ticks / 0.0023))))
+        if (hand.fire !== down) { down = hand.fire; await page.mouse[down ? 'down' : 'up']() }
+        if (hand.roll) await page.keyboard.press('Space')
+        if (hand.gun) await page.keyboard.press({ nailer: '1', pump: '2', smg: '3' }[hand.gun] ?? 'KeyQ')
+      }
+      if (await done(await view())) { await still(); return hand }
+      if (Date.now() - from > 200000) { await shot('stuck'); throw Error('The desk player took too long') }
+    }
+  }
+  await play(s => s.run.step === 1)
+  await play(s => s.run.stopped > 0); await shot('city-hall')
+  // Letting the mouse go pauses the game, and Resume takes it back.
+  await page.evaluate(() => document.exitPointerLock()); await screen('paused'); await shot('paused')
+  await page.locator('#resume').click(); await screen('play')
+  await page.waitForFunction(() => document.pointerLockElement?.id === 'front', undefined, { timeout: 5000 })
+  await play(s => s.run.step === 2)
+  await page.keyboard.press('Escape'); await page.evaluate(() => document.exitPointerLock()); await screen('paused'); await saved()
+
+  // The browser says no to the mouse: drag to look, F to fire.
+  await page.evaluate(() => { HTMLElement.prototype.requestPointerLock = () => Promise.reject(new DOMException('No', 'NotAllowedError')) })
+  await page.locator('#resume').click(); await screen('play')
+  await page.waitForFunction(() => document.querySelector('#hint').textContent.includes('mouse stays free'), undefined, { timeout: 5000 })
+  const yaw = (await view()).run.fps.player.yaw
+  await page.mouse.move(600, 400); await page.mouse.down(); await page.mouse.move(700, 400, { steps: 8 }); await page.mouse.up()
+  await page.waitForTimeout(80)
+  const turnedBy = (await view()).run.fps.player.yaw - yaw, swung = Math.atan2(Math.sin(turnedBy), Math.cos(turnedBy)) // yaw wraps
+  assert.ok(Math.abs(swung - 0.5) < 0.12, 'dragging 100 pixels turned ' + swung)
+  // A gamepad: left stick walks, right stick turns, right trigger fires, A opens doors, B rolls, Start pauses and goes on.
+  await page.evaluate(() => {
+    const button = on => ({ pressed: on, value: +on, touched: on })
+    window.pad = { axes: [0, 0, 0, 0], down: [] }
+    navigator.getGamepads = () => [{ id: 'Test pad', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(), axes: window.pad.axes, buttons: Array.from({ length: 17 }, (_, i) => button(window.pad.down.includes(i))) }]
+  })
+  const press = async (axes, buttons, ms = 120) => { await page.evaluate(p => { window.pad = p }, { axes, down: buttons }); await page.waitForTimeout(ms) }, rest = [0, 0, 0, 0]
+  await press(rest, [])
+  const seen = { walks: false, turns: false, fires: false }
+  let last = (await view()).run.fps.player
+  for (let i = 0; i < 40 && !(seen.walks && seen.turns && seen.fires); i++) {
+    await press([0, -1, 0.9, 0], i % 3 ? [7] : [])
+    const now = (await view()).run.fps.player
+    seen.turns ||= now.yaw !== last.yaw; seen.walks ||= Math.hypot(now.x - last.x, now.y - last.y) > 0.05; seen.fires ||= now.clip[now.gun] < last.clip[last.gun]
+    last = now
+  }
+  await press(rest, [])
+  assert.deepEqual(seen, { walks: true, turns: true, fires: true }, 'the gamepad plays')
+  await press([0, -1, 0, 0], [1], 0); await page.waitForFunction(() => window.sublevel.view().run.fps.player.dash?.left > 0, undefined, { timeout: 5000 }); await press(rest, [], 1500)
+  await press(rest, [9]); await screen('paused'); await press(rest, []); await press(rest, [9]); await screen('play'); await press(rest, []); await press(rest, [9]); await screen('paused'); await press(rest, []); await saved()
+  await page.evaluate(() => window.cityAhead({ until: "rules.nameAt(s.run) === 'street' && rules.offer(s.run)?.kind === 'enter'" }))
+  await open(); await page.locator('#play').click(); await screen('play')
+  await page.keyboard.press('KeyE'); await page.waitForFunction(() => window.sublevel.view().run.at.door !== null)
+  assert.deepEqual(errors, [])
+  // A browser without WebGL says so, and what is saved stays.
+  await page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return /webgl/.test(kind) ? null : get.call(this, kind, ...more) } })
+  await page.reload()
+  await page.waitForFunction(() => document.querySelector('#play').textContent === 'No 3D here')
+  assert.match(await page.locator('#story').textContent(), /needs 3D graphics/)
+  await wide.close()
+  return 'mouse, keys and gamepad'
+}

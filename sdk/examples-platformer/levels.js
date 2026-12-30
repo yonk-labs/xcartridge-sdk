@@ -5,7 +5,7 @@
 // `target` is the time in seconds for the third star. Hints show from their column on.
 export const LEVELS = [
   { name: 'First Round', sky: 'morning', target: 26,
-    hints: [[2, 'Move with the arrows. Get to the red mailbox.'], [11, 'Jump the gap. Hold jump longer to go higher.'], [26, 'Stamps are extra. Take them if you dare.'], [41, 'Thorns send you back to the last lantern.'], [60, 'Hedgehogs are prickly. Jump over, not on.']],
+    hints: [[2, 'Move with {left} and {right}. Get to the red mailbox.'], [11, 'Jump the gap. Hold jump longer to go higher.'], [26, 'Stamps are extra. Take them if you dare.'], [41, 'Thorns send you back to the last lantern.'], [60, 'Hedgehogs are prickly. Jump over, not on.']],
     map: [
       '......................................................................................................',
       '......................................................................................................',

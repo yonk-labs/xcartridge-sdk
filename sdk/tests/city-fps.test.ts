@@ -1,0 +1,268 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { beforeAll, expect, test, vi } from 'vitest'
+import { sdkCommand } from '../cli/main.js'
+import { createRuntime } from '../runtime/index.js'
+import * as fps from '../fps/index.js'
+import * as places from '../places/index.js'
+// @ts-expect-error plain JavaScript, shared with the browser playthrough
+import { keys, player } from '../../tools/sdk/playthroughs/city-fps.mjs'
+import { tmpTestDir } from './tmp-test-dir.js'
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 }) // Whole games are played here.
+
+let R: any, C: any, manifest: any, R_URL = ''
+beforeAll(async () => {
+  const dir = join(tmpTestDir('sdk-dry-creek-'), 'game')
+  sdkCommand(['new', 'dry-creek-check', dir, '--starter', 'city-fps'], process.cwd())
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+  manifest = JSON.parse(readFileSync(join(dir, 'game.manifest.json'), 'utf8'))
+  R_URL = pathToFileURL(join(dir, 'rules.js')).href
+  R = await import(R_URL)
+  C = await import(pathToFileURL(join(dir, 'contracts.js')).href)
+})
+const send = (s: any, type: string, args: unknown = null) => R.town.step(s, [{ type, args }])
+const begin = (seed = 1, mode = 'normal', free = false) => send(R.town.init(seed), 'start', { mode, free })
+const STILL = [0, 0, 0, 0, 0, -1, 0], USE = [0, 0, 0, 0, 4, -1, 0]
+const waiting = (s: any, ticks: number) => { for (let i = 0; i < ticks; i++) s = send(s, 'go', STILL); return s }
+/** What a scripted player does now, as the command the screen would send. */
+function hand(s: any, memo: any, style?: string) {
+  const o = player(fps, R, s.run, memo, style)
+  return o.take !== null ? { type: 'take', args: { index: o.take } } : o.buy ? { type: 'buy', args: o.buy } : { type: 'go', args: keys(o, s.run.fps.player.yaw, R.GUN_LIST, 1) }
+}
+const play = (s: any, memo: any, until: (s: any) => boolean, most = 60000, style?: string) => { for (let i = 0; i < most && !until(s); i++) s = R.town.step(s, [hand(s, memo, style)]); return s }
+/** Puts the player somewhere in the current map. */
+const stand = (s: any, at: { x: number; y: number }) => { Object.assign(s.run.fps.player, { x: at.x, y: at.y }); return s }
+/** Walks through a door by standing at it and pressing the button. */
+const enter = (s: any, name: string) => send(stand(s, R.doorNamed(name).spot), 'go', USE)
+const leave = (s: any) => send(stand(s, R.thingsHere(s.run).find((t: any) => t.kind === 'out')), 'go', USE)
+const cash = (s: any) => s.run.fps.player.ammo.cash
+
+test('the town has every place of the story, and all of them can be walked to', () => {
+  for (const name of ['Saloon', 'Bank', 'Blacksmith', 'General Store', 'Sheriff', 'Jail', 'Abandoned Mine', 'Cave']) expect(R.doorNamed(name)?.place, name).toBeTruthy()
+  expect(places.checkRegion(R.home)).toEqual([])
+  const streets = places.reachable(R.home.map, R.home.start.x, R.home.start.y), on = (map: any, seen: Set<number>, p: any) => seen.has(Math.floor(p.y) * map.width + Math.floor(p.x))
+  expect(on(R.home.map, streets, R.coachSpot)).toBe(true)
+  const office = places.placeAt(R.home, R.doorNamed('Sheriff').id)
+  expect(on(office, places.reachable(office, office.start.x, office.start.y), R.BOARD)).toBe(true)
+})
+
+test('everyone the story names is really there, in every place and on every floor', async () => {
+  const { GANGS } = await import(R_URL.replace('rules.js', 'data.js'))
+  for (const [name, floors] of Object.entries<string[][]>(GANGS)) {
+    if (name === 'street') continue
+    floors.forEach((gang, level) => {
+      const map = places.placeAt(R.home, R.doorNamed(name).id, level)
+      expect([name, level, places.spread(map, { x: map.start.x + 0.5, y: map.start.y + 0.5 }, gang.length, 4.5).length]).toEqual([name, level, gang.length])
+    })
+  }
+})
+
+test('a practised player finishes on Normal, and the same inputs give the same game', () => {
+  const run = () => play(begin(1), { seed: 1 }, s => s.run.over)
+  const s = run()
+  expect(s.run.over).toBe('won')
+  expect(s.run.t / 3600).toBeGreaterThan(6); expect(s.run.t / 3600).toBeLessThan(16)
+  expect(s.run.falls).toBeLessThanOrEqual(3)
+  expect(R.stars(s.run)).toBeGreaterThanOrEqual(2)
+  expect(s.best.normal).toBe(s.run.t)
+  const after = send(s, 'stay')
+  expect([after.run.over, after.run.step, R.goal(after.run).text]).toEqual([null, 5, 'Pick a job from the contract board'])
+  // Two short runs with a tape of their own.
+  const tape = (n: number) => { let q = begin(9); const memo = { seed: 2 }; for (let i = 0; i < n; i++) q = R.town.step(q, [hand(q, memo)]); return q }
+  expect(tape(4000)).toEqual(tape(4000))
+}, 40000)
+
+test('a fall costs a little and never undoes a win, so nobody gets stuck', () => {
+  let s = begin(3); s.run.step = 1; s = enter(s, 'Saloon')
+  const gang = s.run.fps.foes.length
+  expect(gang).toBe(5)
+  s.run.fps.player.ammo.cash = 12
+  s.run.beaten.push(`${s.run.at.door}/0/0`)
+  const knock = (q: any) => { q.run.fps.shots = [{ x: q.run.fps.player.x, y: q.run.fps.player.y, z: 1, vx: 0.01, vy: 0, vz: 0, by: 'gunman', mine: false, damage: 999, splash: 0, life: 60 }]; q = send(q, 'go', STILL); expect(q.run.wait).toBe(R.KNOCKED); return waiting(q, R.KNOCKED) }
+  s = knock(s)
+  expect([s.run.wait, s.run.falls, cash(s), s.run.fps.foes.length, s.run.fps.player.hp]).toEqual([0, 1, 7, gang - 1, 100])
+  // It gets kinder after more falls in one place.
+  const hits = [R.worldOf(s.run).foes.gunman.damage]
+  for (let i = 0; i < 4; i++) { s = knock(s); hits.push(R.worldOf(s.run).foes.gunman.damage) }
+  expect(hits[4]).toBeLessThan(hits[0] * 0.7)
+  expect(cash(s)).toBe(0)
+  // On Hard they get back up.
+  let h = begin(3, 'hard'); h.run.step = 1; h = enter(h, 'Saloon'); h.run.beaten.push(`${h.run.at.door}/0/0`); h = knock(h)
+  expect(h.run.fps.foes.length).toBe(gang)
+  // But not for ever: from the eighth fall in one place the beaten ones stay down.
+  h.run.tries = 7; h.run.beaten.push(`${h.run.at.door}/0/0`); h = knock(h)
+  expect(h.run.fps.foes.length).toBe(gang - 1)
+})
+
+test('shops sell what they show, and refuse with a reason', () => {
+  let s = begin(4); s.run.step = 2; s.run.cleared.push(`${R.doorNamed('Saloon').id}/0`); s = enter(s, 'Blacksmith')
+  const keeper = R.people(s.run).find((w: any) => w.shop)
+  stand(s, { x: keeper.x, y: keeper.y + 2 })
+  expect(R.cannotBuy(s.run, 'Blacksmith', 'shotgun')).toBe('Not enough money')
+  s.run.fps.player.ammo.cash = 500
+  s = send(s, 'buy', { shop: 'Blacksmith', id: 'shotgun' })
+  expect([s.run.fps.player.guns, cash(s), R.cannotBuy(s.run, 'Blacksmith', 'shotgun')]).toEqual([['revolver', 'shotgun'], 460, 'Yours'])
+  s = send(s, 'buy', { shop: 'Blacksmith', id: 'vest' })
+  expect([s.run.fps.player.hp, R.worldOf(s.run).player.hp]).toEqual([140, 140])
+  const before = R.worldOf(s.run).guns.revolver.damage
+  s = send(send(s, 'buy', { shop: 'Blacksmith', id: 'work' }), 'buy', { shop: 'Blacksmith', id: 'work' })
+  expect([cash(s), R.worldOf(s.run).guns.revolver.damage > before]).toEqual([460 - 55 - 60 - 105, true])
+  // Nothing strange can be bought, and nothing from another shop.
+  const kept = structuredClone(s.run.fps.player)
+  for (const args of [{ shop: 'Blacksmith', id: 'constructor' }, { shop: 'constructor', id: 'name' }, { shop: 'General Store', id: 'tonic' }, { shop: 'Blacksmith', id: 'vest' }, {}, null, 7]) s = send(s, 'buy', args)
+  expect(s.run.fps.player).toEqual(kept)
+})
+
+test('the pack and the locker: every choice is a command the rules accept, or a reason', async () => {
+  const G = await import(R_URL.replace('rules.js', 'goods.js')), run = () => s.run, kit = () => run().fps.player
+  let s = begin(3, 'normal', true)
+  const wish = (what: string, w: any) => { const c = G.commandFor(run(), what, w); if (typeof c !== 'string') s = send(s, c[0], c[1]); return c }
+  // A gun goes into the hand, and nothing else does.
+  wish('pack', { thing: 'shotgun', from: 'bag', to: 'hero', place: 'hand' }); expect(kit().gun).toBe('shotgun')
+  expect(wish('pack', { thing: 'shell', from: 'bag', to: 'hero', place: 'hand' })).toMatch(/no gun/)
+  expect(wish('pack', { thing: 'rifle', from: 'bag', to: 'hero', place: 'hand' })).toMatch(/no gun/)
+  // A tonic only when it helps.
+  expect(wish('pack', { thing: 'tonic', from: 'bag', do: 'drink' })).toMatch(/fine/)
+  kit().hp = 30; wish('pack', { thing: 'tonic', from: 'bag', to: 'hero' }); expect([kit().hp, kit().ammo.tonic]).toEqual([85, 0])
+  // Into the locker and back, never more than fits on either side, and nothing is lost on the way.
+  kit().ammo.shell = 40; run().locker.shell = 100
+  wish('locker', { thing: 'shell', from: 'bag', to: 'vault' }); expect([kit().ammo.shell, run().locker.shell]).toEqual([20, 120])
+  expect(wish('locker', { thing: 'shell', from: 'bag', to: 'vault' })).toMatch(/full/)
+  wish('locker', { thing: 'shell', from: 'vault', to: 'bag' }); expect([kit().ammo.shell, run().locker.shell]).toEqual([40, 100])
+  expect(wish('locker', { thing: 'shell', from: 'vault', to: 'bag' })).toMatch(/carry more/)
+  expect(wish('locker', { thing: 'shotgun', from: 'bag', to: 'vault' })).toMatch(/guns/)
+  // Only at the office, whatever is sent.
+  const out = R.home.start; Object.assign(run().at, { door: null, level: 0 }); s = send(s, 'stow', { id: 'shell' }); expect([kit().ammo.shell, run().locker.shell, !!out]).toEqual([40, 100, true])
+  for (const args of [{ id: 'cash' }, { id: '__proto__' }, {}]) s = send(s, 'stow', args)
+  expect(kit().ammo.cash).toBe(30)
+  // Every view names real icons, and an older save gets an empty locker.
+  for (const what of ['pack', 'locker', 'General Store', 'Blacksmith', 'Saloon']) for (const pane of G.goodsView(run(), what, null).panes) for (const t of pane.things ?? pane.places.map((p: any) => p.thing).filter(Boolean)) {
+    expect(readFileSync(new URL(/icons\/[\w-]+\.webp/.exec(t.icon)![0], R_URL.replace('rules.js', 'art/')))).toBeTruthy()
+  }
+  const old = structuredClone(begin()); delete old.run.locker; expect(R.town.decode(old).run.locker).toEqual({})
+  old.run.locker = { shell: 999 }; expect(() => R.town.decode(old)).toThrow(/locker/)
+})
+
+test('run, crouch, dodge and kick reach the rules, and who comes in has a moment before the first shot', () => {
+  const press = (bits: number, y = 100) => [0, y, 0, 0, bits, -1, 0], ahead = (bits: number) => { let s = begin(1); const from = { ...s.run.fps.player }; for (let i = 0; i < 40; i++) s = send(s, 'go', press(bits)); const p = s.run.fps.player; return Math.hypot(p.x - from.x, p.y - from.y) }
+  expect(ahead(16) / ahead(0)).toBeGreaterThan(1.4)
+  const low = send(begin(1), 'go', press(32, 0)); expect(low.run.fps.player.duck).toBe(true)
+  const quick = send(begin(1), 'go', press(64, 0)); expect(quick.run.fps.player.dash.left).toBeGreaterThan(0)
+  let s = send(begin(1), 'go', STILL); s.run.step = 1; s = enter(s, 'Saloon')
+  let first = 0; const shots: number[] = []
+  for (let i = 1; i < 400 && !s.run.wait; i++) { s = send(s, 'go', STILL); for (const e of s.run.fps.events) if (e.type === 'attack') { first ||= i; shots.push(i) } }
+  expect(first).toBeGreaterThan(90)
+  // Somebody who only stands there is still in trouble, but not at once.
+  expect(shots.filter(t => t < 180).length).toBeLessThan(5)
+  const near = s.run.fps.foes[0]; Object.assign(s.run, { wait: 0 }); Object.assign(s.run.fps.player, { hp: 100, x: near.x - 0.9, y: near.y, yaw: 0, boot: undefined }); near.mode = 'walk'; const hp = near.hp
+  s = JSON.parse(JSON.stringify(s)); for (let i = 0; i < 8; i++) s = send(s, 'go', press(i ? 0 : 128, 0))
+  expect(s.run.fps.foes[0].hp).toBe(hp - 12)
+})
+
+test('whoever falls can be searched once, for what they had on them', () => {
+  let s = send(begin(1), 'go', STILL); s.run.step = 1; s = enter(s, 'Saloon')
+  const foe = s.run.fps.foes[0], had = cash(s); s.run.fps.foes = [foe]; foe.hp = 1; Object.assign(s.run.fps.player, { x: foe.x - 1, y: foe.y, yaw: 0 })
+  for (let i = 0; i < 9; i++) s = send(s, 'go', [0, 0, 0, 0, i ? 0 : 128, -1, 0])
+  expect([s.run.fps.foes[0].mode, s.run.bodies.length, s.run.fps.items]).toEqual(['broken', 1, []])
+  Object.assign(s.run.fps.player, { x: s.run.bodies[0].x, y: s.run.bodies[0].y })
+  expect(R.offer(s.run)).toMatchObject({ kind: 'search', text: 'Search the body' })
+  s = send(s, 'go', USE)
+  expect(s.run.events.find((e: any) => e.type === 'search').found[0]).toBe('coins')
+  expect([cash(s) > had, s.run.bodies.length, R.offer(s.run)?.kind === 'search']).toEqual([true, 0, false])
+  // A save from before this has no list of bodies.
+  const old = JSON.parse(JSON.stringify(s)); delete old.run.bodies; expect(R.town.decode(old).run.bodies).toEqual([])
+})
+
+test('customers walk in, pay and leave, and only when it is safe', () => {
+  let s = begin(5); s = enter(s, 'General Store')
+  const map = places.placeAt(R.home, s.run.at.door), said = new Set(), carried = new Set()
+  for (let t = 0; t < 60 * 200; t += 10) {
+    s.run.fps.t = t
+    for (const w of R.people(s.run).filter((w: any) => w.yaw !== undefined)) {
+      if (!places.walkable(map, w.x, w.y)) throw Error('A customer stands in a wall')
+      if (w.pays) said.add(w.pays[0]); if (w.holds) carried.add(w.holds)
+    }
+  }
+  expect([said.size > 2, carried.size > 2]).toEqual([true, true])
+  // Whoever stands beside the player at the counter does not take the button from the keeper.
+  for (let t = 0; t < 60 * 200; t += 10) {
+    s.run.fps.t = t
+    const buyer = R.people(s.run).find((w: any) => w.pays)
+    if (buyer) { stand(s, buyer); expect(R.offer(s.run)).toMatchObject({ id: 'keeper', shop: true }); break }
+  }
+  s.run.fps.foes = [{ mode: 'walk' }]
+  expect(R.people(s.run)).toEqual([])
+  // The street fills up once Harrow is gone.
+  s = begin(5); expect(R.people(s.run)).toEqual([]); s.run.step = 4; expect(R.people(s.run).length).toBe(6)
+})
+
+test('every contract is a place that works: same poster, same level, and a way to its heart', () => {
+  const kinds = new Set<string>()
+  for (let seed = 0; seed < 30; seed++) for (const sort of Object.keys(C.SORTS)) {
+    const danger = 1 + seed % 5, job = C.jobs.job({ seed: seed * 7919 + 3, sort, danger }), level = C.jobs.region(job, R.home, R.coachSpot), heart = C.jobs.heart(job, level)
+    // A showdown has its heart out on the street, at the other end.
+    const whole = C.SORTS[sort].town, map: any = places.mapAt(level, heart), at = heart.door === null ? level.start : { x: map.start.x + 0.5, y: map.start.y + 0.5 }
+    // `checkRegion` walks to the door, through every floor and to everything on it.
+    if (!whole || seed % 6 === 0) expect(places.checkRegion(whole ? level : { ...level, doors: level.doors.slice(-1) }), job.goal).toEqual([])
+    const gang = C.gangOf(job, level, { door: heart.door, level: heart.level })
+    expect(gang.length).toBeGreaterThan(1)
+    // Jobs of another kind with the same seed must not share a level.
+    if (!whole) expect(map.kind, job.id).toBe(job.ask.kind)
+    expect(gang.at(-1) === 'leader', job.goal).toBe(job.job === 'wanted')
+    expect(places.spread(map, at, 1, 4.5).length, job.goal + ' has room for the one who matters').toBe(1)
+    expect(job.pay).toBeGreaterThan(30)
+    kinds.add(sort + job.job)
+  }
+  expect(kinds.size).toBe(11)
+}, 30000)
+
+test('a contract from the board to the ride home, and the board moves on', () => {
+  let s = begin(6, 'normal', true)
+  expect([R.nameAt(s.run), s.run.fps.player.guns.length]).toEqual(['Sheriff', 2])
+  expect(send(s, 'take', { index: 0 }).run.job).toBe(null) // too far from the board
+  const first = R.posters(s.run).map((j: any) => j.id)
+  s = play(s, { seed: 6 }, q => q.run.jobs === 2 && !q.run.job)
+  expect([s.run.jobs, s.run.job, s.run.away, R.nameAt(s.run)]).toEqual([2, null, false, 'street'])
+  // Nothing about the finished places stays in the save.
+  expect([...s.run.beaten, ...s.run.cleared, ...s.run.opened].filter((k: string) => k.startsWith('c'))).toEqual([])
+  expect(R.posters(s.run).map((j: any) => j.id)).not.toEqual(first)
+  expect(cash(s)).toBeGreaterThan(0)
+}, 40000)
+
+test('a save opens where it was, and a wrong one is refused with a reason', () => {
+  const game = createRuntime(manifest, R.town, 5)
+  const go = (type: string, args: unknown) => { game.enqueue({ tick: game.tick + 1, seq: 0, type, args }); game.step() }
+  go('start', { mode: 'normal', free: true })
+  const memo = { seed: 5 }
+  for (let i = 0; i < 9000 && !(game.view() as any).run.away; i++) { const c = hand(game.view(), memo); go(c.type, c.args) }
+  const shot = JSON.parse(JSON.stringify(game.snapshot(1)))
+  const back = createRuntime(manifest, R.town, 1, shot)
+  expect(back.view()).toEqual(game.view())
+  const wrong: [string, (r: any) => void][] = [
+    ['run', r => { r.mode = 'constructor' }], ['run', r => { r.step = 99 }], ['run', r => { r.work = 50 }], ['run', r => { r.away = 1 }], ['lists', r => { r.beaten = [5] }],
+    ['job', r => { r.job = { seed: 1, sort: 'toString', danger: 1, done: false } }], ['job', r => { r.job = { seed: 1, sort: 'mine', danger: 9, done: false } }], ['away', r => { r.job = null; r.away = true }],
+    ['place', r => { r.at = { door: 'nowhere', level: 0 } }], ['place', r => { r.at.level = 8 }], ['place', r => { r.at = { door: null, level: 1 } }], ['health', r => { r.fps.player.hp = 0 }],
+  ]
+  const good = begin(7, 'normal', true)
+  expect(R.town.decode(structuredClone(good))).toEqual(good)
+  for (const [what, spoil] of wrong) { const s = structuredClone(good); spoil(s.run); expect(() => R.town.decode(s), what).toThrow('Broken save: ' + what) }
+  const broken = structuredClone(good); broken.run.fps.player.x = -5
+  expect(() => R.town.decode(broken)).toThrow()
+})
+test('a wall that moved in an update takes nobody\'s game: the place starts again from its way in', () => {
+  let s = begin(4); s.run.step = 3; s.run.fps.player.ammo.cash = 61; s = enter(s, 'Abandoned Mine')
+  const at = places.enterPlace(R.home, R.doorNamed('Abandoned Mine').id)!, map = places.placeAt(R.home, at.door!), wall = { x: 0.5, y: 0.5 }
+  // On open floor, with a shoulder in the wall beside it.
+  const edge = places.wallSquares(map, map.start)[0], side = [[-1, 0], [1, 0], [0, -1], [0, 1]].find(([x, y]) => !places.walkable(map, edge.x + x, edge.y + y))!, shoulder = { x: Math.floor(edge.x) + 0.5 + side[0] * 0.45, y: Math.floor(edge.y) + 0.5 + side[1] * 0.45 }
+  expect(places.walkable(map, wall.x, wall.y)).toBe(false)
+  expect([s.run.at.door, s.run.fps.foes.length > 0]).toEqual([at.door, true])
+  expect(R.town.decode(structuredClone(s))).toEqual(s)
+  for (const change of [(r: any) => Object.assign(r.fps.player, wall), (r: any) => { r.fps.seen = '0' }, (r: any) => { r.fps.doors = [0, 0, 0, 0, 0, 0, 0] }, (r: any) => Object.assign(r.fps.foes[0], wall), (r: any) => Object.assign(r.fps.player, shoulder)]) {
+    const c = structuredClone(s); change(c.run); const { run } = R.town.decode(c)
+    expect([run.at, run.fps.player.x, run.fps.player.y, run.fps.player.ammo.cash]).toEqual([s.run.at, at.x, at.y, 61])
+    expect(run.fps.foes.length).toBe(s.run.fps.foes.length); expect(run.fps.foes.every((f: any) => places.walkable(map, f.x, f.y))).toBe(true)
+  }
+  expect(() => R.town.decode({ ...structuredClone(s), run: { ...structuredClone(s.run), fps: null } })).toThrow()
+})

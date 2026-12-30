@@ -63,7 +63,7 @@ test('every command and page the guide names exists, from any folder', () => {
   expect(all).not.toMatch(/\{\{/)
   const usage = (() => { try { sdkCommand(['nope'], root); return '' } catch (e) { return String(e) } })()
   const used = [...all.matchAll(/bin\.mjs" ([a-z]+)/g)].map(m => m[1])
-  expect(new Set(used)).toEqual(new Set(['guide', 'plan', 'new', 'bundle', 'starters', 'components', 'audit', 'stamp', 'pacing', 'difficulty']))
+  expect(new Set(used)).toEqual(new Set(['guide', 'plan', 'new', 'bundle', 'starters', 'components', 'maps', 'audit', 'stamp', 'pacing', 'difficulty']))
   for (const verb of used) expect(usage).toMatch(new RegExp('[ |]' + verb + '\\b'))
   const away = tmpTestDir('sdk-guide-')
   const printed = execFileSync(process.execPath, [resolve('sdk/cli/bin.mjs'), 'guide', 'build'], { cwd: away, encoding: 'utf8' })

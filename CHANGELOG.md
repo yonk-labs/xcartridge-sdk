@@ -2,6 +2,75 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.27
+
+New:
+
+- `places` builds seeded towns in sixteen eras, seven of them drawn like a comic or a cartoon, with a real inside behind each door, and ways down to dungeons, caves and sewers.
+  It covers going in and out, things with ids for a save, and maps for the shooter and turn-based rules. See `docs/places.md`.
+  `withPlace` adds a dungeon of the day, and `makeRound` gives people somewhere to go.
+- `places-view` draws those towns and rooms with three.js, on phones too.
+- Low, medium and high quality, which a settings menu can change while the game runs.
+- Harbors, factory districts, army camps and bases, on woodland, desert or jungle ground, with a command room, a supply room, a hospital and
+  a missile silo inside. Large modern towns have sports courts.
+- `street` and `alley` towns are long narrow maps for two teams, and `playerStarts` finds fair starts for up to 16 players on any map.
+- `makeJobs` makes a board of contracts that each build a level of their own, from a cave to one long street with the gang at the far end, `nextStep` points the way to a goal, and `shopRounds` and
+  `streetRounds` give shops customers and streets people.
+- A style changes how all of it looks, as plain data: sky, haze, light, any surface, lamps, rooms by kind and your own models. Eight are
+  ready to use: comic, cel, toon, snow, dust, ashes, toxic and candy. `exaggerate` makes the houses crooked.
+- `xcartridge maps` makes a page to look at towns, walk in them, tune the style and copy the code. `xcartridge art` copies one era's art into a game.
+- `beltOf`, `clear`, `open` and `view.setLight` make an alley ready for a game seen from the side.
+- `people` fills a street with animated people from an era, a role and a seed: 154 outfits, 68 ready-made characters with zombies, skeletons and demons,
+  and three drawing styles. A crowd reuses outfits in other colours, and a person saves as plain data. `xcartridge people-art` copies one era. See `docs/people.md`.
+- `people-mainstreet` adds the 36 cartoon townsfolk and 24 monsters of the `mainstreet` era, drawn in code.
+- **Sprite sheets for 2D games.** `xcartridge people` makes a page to look at everybody and save them as sprites with any moves, from up to
+  8 sides. The small `sprites` module plays them on a canvas or stands them in a 3D scene, and the zip has lists for Phaser and PixiJS.
+- Four full samples: `city-fps` (Dry Creek), `city-tps` (Sublevel) and `city-tactics` (Lantern Company) in walkable towns, and
+  `city-brawler` (Alley Kings), a fight through back alleys. Each has a drawn look of its own, and a setting that changes the art style
+  and the quality in the middle of a game.
+- `input.onPress` runs a button while another finger holds a stick. Browsers send no click for a second finger.
+- **The same buttons in every game.** `input.createBindings` gives a game its keys, mouse buttons and gamepad buttons from one list of
+  standard actions: E or Enter opens, talks and picks up, B or I is the bag, Escape or P pauses. `openControls` is a ready screen where a player
+  changes any of them, and how looking and touch buttons feel. `listen` makes menu, card and map games playable on a gamepad, and
+  hints name the button the player really has. All samples use it.
+- **Pack, storage, shop and crafting screens.** `rpg-ui.itemScreen` draws them from plain data: your character with what they wear, bags, chests,
+  shops as a counter, a catalog or a rack, recipes, and a bench to try things on. Drag with a mouse or a finger, or use keys or a gamepad. It compares a thing with
+  the worn one and says why something does not work. The rules stay yours, or come from the `inventory` module.
+- `fps.mapMoved` tells a shooter that an update changed the map under a save, so the player starts at the way in and keeps everything.
+- 96 painted item icons, and `xcartridge item-art` to copy the ones a game needs.
+- The commands that copy art never replace a file you made yourself, and running `people-art` again adds to what the folder has.
+- `people.portrait` shows a live person on such a screen, and `createEffects` in `places-view` draws shots, blows, sparks and dust.
+- `input.shooterControls` gives a first or third-person game its mouse, keys, touch sticks and gamepad in one call. The four shooter
+  samples use it, so their `controls.js` is gone.
+- **Run, duck, dodge and kick** are part of the `fps` rules, and all four shooter samples have them on the same buttons: Shift, C, Space and X.
+  In Dry Creek and Sublevel you search the fallen for what they had.
+- **People sit on their chairs.** `thingsIn` says who sits, how high and which way, and `person.move({ sit })` and `({ kneel })` bend the legs to fit.
+  Nobody is placed inside a stove or a wardrobe any more.
+- `view.prepare()` gets the graphics chip ready behind the curtain, so entering a building does not stop the game.
+- In Alley Kings a tag shows what a button would do with the thing on the ground, food stays until somebody needs it, and a hurt player finds some after a fight.
+- **Lantern Company has levels.** A won fight gives everybody XP, each level brings a point, and every class has eight talents, one of them a new
+  skill. The talents open by themselves after the fight. They are a plain `catalog` on the item screen, kept by `skillTree`.
+- Item screens give a list more room on a phone, and start at the top when you go to another person.
+- A follow camera right behind a door you just came through looks past that door.
+- `mapPointer` no longer reports that the mouse has left when a finger lifts, which undid what the finger had just tapped.
+- `input.noFling` is for areas a finger drags across, such as a look area. `mapPointer` includes it.
+- `view.follow` is a whole third-person camera: over the shoulder, closer in tight rooms, and nothing between it and the player.
+
+Changed:
+
+- A few keys of the samples moved to the standard ones. In Storm Deck the turn ends with T and the draw pile is G. In Reed Watch
+  Backspace or G sells. The looking speed of Signal Station and Clockwork Cellar goes back to normal once.
+- `fps` foes can take turns to attack (`turns` in the world) and vary their pauses (`spread`), so a group no longer fires as one.
+
+Fixed:
+
+- When another tab took over the save while a shop was open or a place was loading, the walkable-town samples went on without saving. They stop now.
+- In `fps`, Reload did nothing when it was pressed right after a shot. Now it always starts.
+- On phones, Signal Station and Clockwork Cellar could not change guns, open the map or pause while walking, and two thumbs on
+  two buttons zoomed the page. Sky Post could not pause while running.
+- In Chromium, a button tapped right after a quick drag did nothing. This affected both shooters, Storm Deck and every map that uses
+  `mapPointer`. A touch on a `mapPointer` area no longer makes a click or mouse events there, so read pointer events.
+
 ## 2.0.0-alpha.26
 
 Fixed:

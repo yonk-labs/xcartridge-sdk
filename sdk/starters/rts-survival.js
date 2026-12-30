@@ -1,9 +1,10 @@
-import {world} from './sdk.js'
-import {play,canvas,$} from './shell.js'
+import {world,input} from './sdk.js'
+import {play,canvas,$,manifest} from './shell.js'
 const {production}=world,c=canvas(360,200)
 const attacks=[[3,0],[0,4],[4,2],[3,5],[6,4]]
 const done=s=>s.wave===attacks.length||s.hp<=0
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['pause']}),
   title:'Last Beacon',genre:'Real-time strategy  /  Outpost',
   goal:'Survive five raids. Queue miners for income or guards for defense. New guards start north. Shift units before each raid. The first order starts the clock.',
   buttons:{miner:'Miner · 4',guard:'Guard · 3',north:'Send north',south:'Send south'},

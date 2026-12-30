@@ -4,7 +4,7 @@ Xcartridge SDK is a set of TypeScript building blocks for browser games: a
 deterministic runtime, safe local saves, input, sound, and packages for puzzle,
 management, RPG, action and sports games. You bring the drawing and the rules.
 
-![The nine full sample games on a phone-sized screen: a sky platformer, a basketball manager, a squad tactics battle, a party RPG, a marsh tower defense, a sea card game, a market street, a retro shooter and a 3D shooter](media/samples.webp)
+![The thirteen full sample games on a phone-sized screen: a sky platformer, a basketball manager, a squad tactics battle, a party RPG, a marsh tower defense, a sea card game, a market street, a retro shooter, a 3D shooter, three games in walkable towns: a western shooter, a neon city at night and a medieval squad game, and a brawler in a back alley](media/samples.webp)
 
 ## A game in 20 lines
 
@@ -76,7 +76,7 @@ Each package is an ES module with type declarations.
 
 ## Sample games
 
-Nine are full games with art and sound:
+Thirteen are full games with art and sound:
 
 | Starter | Game | Shows |
 | --- | --- | --- |
@@ -86,6 +86,10 @@ Nine are full games with art and sound:
 | `tower-defense` | Reed Watch | Five marsh maps, towers with upgrade choices and a boss |
 | `retro-fps` | Clockwork Cellar | A first-person shooter over four floors |
 | `fps` | Signal Station | A first-person shooter in 3D with three.js, up an ice station |
+| `city-fps` | Dry Creek | A western town in 3D with a real inside behind each door, first person |
+| `city-tps` | Sublevel | A 1990s city at night, over the shoulder, with new places on call |
+| `city-tactics` | Lantern Company | A medieval town to walk in, and turn-based fights in its streets and crypts |
+| `city-brawler` | Alley Kings | A side-on brawler through back alleys drawn like a cartoon |
 | `deck-builder` | Storm Deck | A card voyage over three seas |
 | `rpg` | Ember Road | A party RPG with three story lines, four classes and crafting |
 | `management` | Cobble Row | A year on a market street |
@@ -134,4 +138,5 @@ SDK on physical phones. Do that before you ship.
 
 ## License
 
-Apache-2.0. See `LICENSE` and `NOTICE`.
+Apache-2.0. See `LICENSE` and `NOTICE`. Some characters have a second licence for their skeletons and moves:
+see [People](sdk/docs/people.md#licences).

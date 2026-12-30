@@ -43,6 +43,56 @@ console.log(transact(rules, bag, { type: 'craft', key: 'blade' }).reason) // => 
 - `fitLoadout` applies a saved preset. Slots you omit stay. `null` empties a
   slot. Check weight or power limits on the result before you keep it.
 
+## Pack, storage, shops and crafting screens
+
+`itemScreen` draws them, in the way players know: the character with what they wear, the pack as a grid, icons, and a card that compares
+a thing with what is worn. Players drag with a mouse or a finger, or choose a thing and press a button. A keyboard and a gamepad work too.
+
+```js no-run
+import { cannotFor, iconAt, itemScreen, stepsFor, thingsIn } from '@xcartridge/rpg-ui'
+import { transactBatch } from '@xcartridge/inventory'
+
+const icon = iconAt('./art/icons/')
+const about = item => ({ icon: icon(item.key), text: WORDS[item.key], stats: STATS[item.key] })
+const screen = itemScreen(document.querySelector('#pack'), {
+  skin: 'wood',
+  cannot: wish => cannotFor(rules, state, wish),
+  ask(wish) {
+    const done = transactBatch(rules, state, stepsFor(state, wish))
+    if (done.ok) state = done.state
+    draw()
+  },
+  close: () => game.resume(),
+})
+function draw() {
+  screen.draw({ title: 'Your pack', money: '$' + state.cash, panes: [
+    { id: 'hero', type: 'hero', name: 'Mara', art: portraitCanvas, places: [{ id: 'hand', name: 'Hand', thing: worn('hand') }] },
+    { id: 'bag', type: 'grid', name: 'Pack', size: 20, things: thingsIn(rules, state, 'bag', about) },
+    { id: 'vault', type: 'grid', name: 'Chest at home', size: 30, things: thingsIn(rules, state, 'vault', about) },
+  ] })
+}
+```
+
+A screen is a list of panes. These are the usual ones:
+
+| Screen | Panes |
+| --- | --- |
+| Pack | `hero`, `grid` |
+| Storage at home | `hero`, `grid`, `grid` |
+| Shop with a counter | `grid` with the id `shop`, `grid` |
+| Shop with large cards | `rack` with the id `shop` |
+| Shop with tabs, and your character trying things | `catalog` with the id `shop`, `hero` |
+| Talents or skills of a hero | `hero`, and a `catalog` whose things have `uses: [{ id: 'learn', label: 'Learn' }]` while they can be learned |
+| Crafting from a list | `recipes`, `grid` |
+| Crafting by trying | `bench`, `grid` |
+
+- **The screen changes nothing.** `cannot` says why something is not allowed, or null. `ask` gets what the player wants.
+- **Three ids have a meaning:** `bag`, `vault` and `shop`. They decide the words, such as Store, Take, Buy and Sell.
+- **Without an `inventory`,** hand over plain lists and read the wish yourself: `{ thing, from, to, place, do }`. Dry Creek does this in `goods.js`.
+- **The skins** are `wood`, `steel` and `ink`. Each is a few CSS variables, such as `--back`, `--main` and `--round`, that you can set on `.items`.
+- **The character** is any element. For a live 3D one, use `portrait` from [people](people.md).
+- **Icons:** 96 come with the SDK, in one style. `npx xcartridge item-art ./art/icons sword,tonic,iron` copies the ones you name.
+
 ## Skills and levels
 
 ```js

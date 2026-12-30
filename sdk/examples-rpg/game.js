@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps and keys. The rules live in rules.js, and every change goes through `command`.
-import { debug, runtime, storage, ui } from './sdk.js'
+import { debug, input, rpgui, runtime, storage, ui } from './sdk.js'
 import { FOES, ITEMS, KINDS } from './data.js'
 import { BARKS, PEOPLE, questOf } from './quests.js'
 import { placeOf, thingOf } from './places.js'
@@ -10,6 +10,7 @@ import { createMap } from './map.js'
 import { createBattle } from './battle.js'
 import { createSound } from './sound.js'
 import * as screens from './screens.js'
+import { commandFor, goodsView } from './goods.js'
 
 const { button } = screens, $ = id => document.getElementById(id)
 const manifest = await (await fetch('./game.manifest.json')).json()
@@ -19,6 +20,15 @@ const settings = { sound: true, fast: false }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(manifest.id + '/settings'))) } catch { /* the defaults */ }
 const keep = () => { try { localStorage.setItem(manifest.id + '/settings', JSON.stringify(settings)) } catch { /* this visit only */ } }
 const sound = createSound(settings.sound)
+const buttons = input.createBindings({
+  id: manifest.id, actions: ['up', 'down', 'left', 'right', 'use', 'bag', 'skills', 'journal', 'goal', 'nextUnit', 'cancel', 'pause'],
+  labels: { cancel: 'Close, not now', use: 'Use, talk, go on', goal: 'Walk there', nextUnit: 'Next foe', pause: 'Menu, close' },
+})
+input.touchStyle(buttons); void buttons.learnKeyboard()
+// The buttons that work now, for the How to play list.
+const keyLine = () => input.connectedPad()
+  ? buttons.text('Gamepad: the stick walks, and picks buttons in a menu. {use} uses what is next to you, {bag} bag, {skills} skills, {journal} journal, {goal} walk there, {cancel} closes a screen, {pause} menu. In a fight, {nextUnit} picks a target.', 'pad')
+  : buttons.text('Keys: {up} {left} {down} {right} walk, {use} uses what is next to you, {bag} bag, {skills} skills, {journal} journal, {goal} walk there, {pause} opens or closes the menu. In a fight: 1 to 9 pick a skill, {nextUnit} a target, {use} uses it.')
 // A finger going down may not start sound, only one coming up. Every tap tries, because a phone call can stop it.
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
@@ -105,14 +115,30 @@ function near() {
 }
 
 // ---- Sheets over the map ----
-function open(name, more = {}) { sheet = { name, who: 'hero', ...sheet, ...more, name }; sure = false; $('sheet').hidden = false; drawSheet(); $('sheet').scrollTop = 0; $('sheet').querySelector('.close').focus({ preventScroll: true }) }
-function close() { sheet = null; $('sheet').hidden = true; if (screen === 'map') canvasFocus() }
+function open(name, more = {}) { sheet = { name, who: 'hero', ...sheet, ...more, name }; wrong = ''; sure = false; $('sheet').hidden = name in GOODS; $('goods').hidden = !(name in GOODS); drawSheet(); $('sheet').scrollTop = 0; (name in GOODS ? $('goods').querySelector('[data-key]') : $('sheet').querySelector('.close'))?.focus({ preventScroll: true }) }
+function close() { sheet = null; $('sheet').hidden = $('goods').hidden = true; if (screen === 'map') canvasFocus() }
 const canvasFocus = () => document.activeElement?.blur()
-const SHEETS = { bag: 'bagScreen', skills: 'skillsScreen', journal: 'journalScreen', craft: 'craftScreen', shop: 'shopScreen', chest: 'chestScreen' }
+const SHEETS = { skills: 'skillsScreen', journal: 'journalScreen' }
+// The bag, the chest, the shops and crafting are item screens of the SDK, with the sound each choice makes.
+const GOODS = { bag: 1, chest: 1, shop: 1, craft: 1 }, NOISE = { buy: 'found', sell: 'found', craft: 'made', upgrade: 'made', salvage: 'made', eat: 'heal' }
+let wrong = ''
+const goods = rpgui.itemScreen($('goods'), {
+  cannot: wish => { const c = commandFor(s, sheet, wish); return typeof c === 'string' ? c : null },
+  label: (wish, thing) => wish.from === 'shop' ? `Buy for ${thing.price}` : wish.to === 'shop' ? `Sell one for ${ITEMS[s.bag.items.find(i => i.id === thing.id).key].sell}` : thing.kind === 'Improve' ? 'Improve' : thing.kind === 'Take apart' ? 'Take apart' : wish.to === 'vault' ? 'Put in' : null,
+  ask(wish) {
+    const c = commandFor(s, sheet, wish)
+    wrong = typeof c === 'string' ? c : ''
+    if (wrong) return drawSheet()
+    change(...c, NOISE[c[0]], c[0] === 'craft' && `Made: ${ITEMS[c[1].key].name}.`)
+  },
+  tab: who => { sheet.who = who; wrong = ''; drawSheet() },
+  close: () => close(),
+})
 function drawSheet() {
   if (!sheet) return
+  if (sheet.name in GOODS) return goods.draw({ ...goodsView(s, sheet), wrong })
   $('sheet').dataset.name = sheet.name
-  ui.patch($('sheet'), sheet.name === 'menu' ? screens.menuScreen(s, { ...settings, sure }) : screens[SHEETS[sheet.name]](s, sheet))
+  ui.patch($('sheet'), sheet.name === 'menu' ? screens.menuScreen(s, { ...settings, sure, keys: keyLine() }) : screens[SHEETS[sheet.name]](s, sheet))
 }
 function dialog(html) { $('pick').innerHTML = html; if (!$('pick').open) $('pick').showModal(); $('pick').scrollTop = 0 }
 
@@ -192,15 +218,16 @@ function travel(events) {
 function use(t) {
   const path = s.map + '/' + t.id, step = openNow(s).find(o => o.step.at === path && !o.step.when && !o.step.choices?.some(c => c.when))
   if (step && !step.missing.length) return tellStep(step)
+  const doing = [t.craft && button(t.craft === 'pot' ? 'Brew something' : 'Make something', 'open', { sheet: 'craft' }, { cls: 'main' }), t.shop && button('Shop', 'open', { sheet: 'shop', shop: t.shop }),
+    (t.rest === true || (t.rest && holds(s, t.rest))) && button('Rest', 'rest', { id: t.id }, { cls: 'main' }), t.chest && button('Open the chest', 'open', { sheet: 'chest' }), t.who === 'hesk' && s.party.some(p => p.taken.length) && button('Forget skills', 'respec')].filter(Boolean)
   const job = jobsNow(s).find(q => q.by === path)
-  if (job) return say(job.offer, [button('Take the job', 'take', { quest: job.id }, { cls: 'main' }), button('Not now', 'hush')])
+  // A job on offer never closes the shop or the forge of whoever has it.
+  if (job) return say(job.offer, [button('Take the job', 'take', { quest: job.id }, { cls: 'main' }), button('Not now', 'hush'), ...doing.map(b => b.replace('class="main"', 'class=""'))])
   if (t.kind === 'foe') return dialog(foeCard(t))
   if (t.to) return travel(command('use', { id: t.id }))
   if (t.loot && !isOpen(s, path)) return void after(command('use', { id: t.id }))
   if (t.gather) { if (isEmpty(s, path)) return tell('Nothing left here. It grows back when you rest.'); return void after(command('use', { id: t.id })) }
   if (t.jobs) return board()
-  const doing = [t.craft && button(t.craft === 'pot' ? 'Brew something' : 'Make something', 'open', { sheet: 'craft' }, { cls: 'main' }), t.shop && button('Shop', 'open', { sheet: 'shop', shop: t.shop }),
-    (t.rest === true || (t.rest && holds(s, t.rest))) && button('Rest', 'rest', { id: t.id }, { cls: 'main' }), t.chest && button('Open the chest', 'open', { sheet: 'chest' }), t.who === 'hesk' && s.party.some(p => p.taken.length) && button('Forget skills', 'respec')].filter(Boolean)
   const text = t.kind === 'person' ? t.text ?? BARKS[t.who].find(([rule]) => holds(s, rule))[1] : t.kind === 'hearth' ? (holds(s, t.lit) ? 'The fire is steady. A good place to sit down.' : 'Cold stones and old ash.') : t.kind === 'camp' ? 'A bedroll and a small fire. It will do.' : t.text ?? (t.loot ? 'Empty.' : cap(thingName(t)) + '.')
   say([[t.kind === 'person' ? t.who : '', text]], doing.length ? [...doing, button('Leave', 'hush')] : null)
 }
@@ -290,6 +317,7 @@ const doing = {
   fast() { settings.fast = !settings.fast; keep(); drawSheet() },
   open: ({ sheet, shop }) => { if (talk) hush(); trip++; open(sheet, shop && { shop }) },
   close, shut: () => $('pick').close(),
+  controls: () => { void input.openControls(buttons) },
   who: ({ who }) => { sheet.who = who; drawSheet() },
   near: () => { const a = near(); if (a) { trip++; use(a[0]) } },
   walkTo({ at, quest }) { close(); if (quest && command('pin', { quest })) { map.read(s); hud() } visit(at) },
@@ -302,11 +330,7 @@ const doing = {
   take({ quest }) { hush(); after(command('take', { quest })) },
   rest({ id }) { hush(); after(command('rest', { id })) },
   respec() { hush(); let any; for (const p of s.party) any = command('respec', { who: p.id }) || any; if (any) { hud(); tell('Everybody has their skill points back.'); open('skills') } },
-  // Bag, bench, shop
-  equip: ({ who, id }) => change('equip', { who, id: +id }), unequip: ({ id }) => change('unequip', { id: +id }), fit: ({ id, part }) => change('fit', { id: +id, part: +part }),
-  craft: ({ item: key }) => change('craft', { key }, 'made', `Made: ${ITEMS[key].name}.`), upgrade: ({ id }) => change('upgrade', { id: +id }, 'made'), salvage: ({ id }) => change('salvage', { id: +id }, 'made'),
-  buy: ({ item: key }) => change('buy', { key }, 'found'), sell: ({ id }) => change('sell', { id: +id }, 'found'), store: ({ id }) => change('store', { id: +id }), withdraw: ({ id }) => change('withdraw', { id: +id }),
-  eat: () => change('eat', {}, 'heal'), learn: ({ who, node }) => change('learn', { who, node }, 'level'),
+  learn: ({ who, node }) => change('learn', { who, node }, 'level'),
   // Fight
   next() { const events = command('next'); if (!events) return; const seen = s.phase, all = [...won, ...events]; won = []; show(seen); if (seen === 'map') { after(all); endChapter() } else chapter = null },
   lesson: ({ id }) => { if (command('lesson', { id })) fight.draw(s) },
@@ -320,6 +344,8 @@ document.addEventListener('click', e => {
   doing[button.dataset.do]({ ...button.dataset })
 })
 $('pick').addEventListener('click', e => { if (e.target === $('pick')) $('pick').close() })
+// B on a pad asks the window to close, which a script has to do itself.
+$('pick').addEventListener('cancel', () => $('pick').close())
 $('pause').addEventListener('click', () => doing.open({ sheet: 'menu' }))
 document.querySelector('canvas').addEventListener('click', e => {
   if (talk || sheet || game.paused) return
@@ -328,29 +354,54 @@ document.querySelector('canvas').addEventListener('click', e => {
   if (campaign.legal(s, { type: 'walk', args: { x: c.x, y: c.y } })) walk({ path: [{ x: c.x, y: c.y }] }, ++trip)
 })
 
-// ---- Keys ----
-const WAYS = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] }
-addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey || game.paused || $('pick').open) return
-  const key = e.key.toLowerCase(), onButton = document.activeElement?.closest?.('button,summary')
-  if (screen === 'battle') {
-    if (/^[1-9]$/.test(key)) fight.number(+key)
-    else if (key === 'tab' && !e.shiftKey && !onButton) fight.next(1)
-    else if (key === 'enter' && !onButton && !e.repeat) $('panel').querySelector('.go button')?.click()
-    else return
-    return e.preventDefault()
+// ---- Keys and pad ----
+const WAYS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
+/** One action from a key or a pad button. False leaves it to the browser, or lets the pad press the button it is on. */
+function press(name, event) {
+  const at = document.activeElement?.closest?.('button,summary')
+  // A pad presses the button it is on. On the skill already picked, it goes ahead and uses it.
+  if (name === 'pause') {
+    if ($('pick').open || (!game.paused && screen !== 'map' && screen !== 'battle')) return false
+    event?.stopImmediatePropagation() // ui.mountScene would pause on Escape as well.
+    if (game.paused) return event ? scene.resume() : false // It goes on with Start by itself.
+    if (screen === 'battle' || talk) return scene.pause()
+    return sheet ? close() : doing.open({ sheet: 'menu' })
   }
-  if (screen !== 'map') return
-  if (talk) { if (['enter', ' '].includes(key) && !onButton && !e.repeat) { doing.more(); e.preventDefault() } return }
-  if (key === 'escape') sheet ? close() : doing.open({ sheet: 'menu' })
-  else if (sheet) return
-  else if (WAYS[key]) { const [x, y] = WAYS[key]; if (!map.busy) { const to = here(s).find(t => t.solid && t.x === s.x + x && t.y === s.y + y); if (to) { if (!e.repeat) use(to) } else walk({ path: [{ x: s.x + x, y: s.y + y }] }, ++trip) } }
-  else if (key === 'enter' && !onButton && !e.repeat) doing.near()
-  else if (key === 'g') { const o = goal(s); if (o) visit(o.step.at) }
-  else if ({ b: 1, k: 1, j: 1 }[key]) doing.open({ sheet: { b: 'bag', k: 'skills', j: 'journal' }[key] })
-  else return
-  e.preventDefault()
+  if (game.paused || (name === 'use' && !event && at && !at.matches('.skills .on'))) return false
+  if (name === 'use' && event?.repeat) return
+  if ($('pick').open) return name === 'use' ? $('pick').querySelector('button.main')?.click() : name === 'cancel' ? $('pick').close() : false
+  if (screen === 'battle') {
+    // Tab still walks the buttons for somebody who is on one.
+    if (name === 'nextUnit' && !(event?.code === 'Tab' && (at || event.shiftKey))) return fight.next(1)
+    return name === 'use' ? $('panel').querySelector('.go button')?.click() : false
+  }
+  if (screen !== 'map') return false
+  // The key that opens a sheet closes it too.
+  if (name === 'cancel' || sheet && name === sheet.name) return sheet ? close() : talk?.choices && talk.i === talk.lines.length - 1 ? $('talk').querySelector('[data-do=hush]')?.click() : false
+  if (talk) return name !== 'use' || (talk.choices && talk.i === talk.lines.length - 1) ? false : doing.more()
+  if (sheet) return false
+  if (WAYS[name]) {
+    const [x, y] = WAYS[name]
+    if (map.busy) return
+    const to = here(s).find(t => t.solid && t.x === s.x + x && t.y === s.y + y)
+    if (!to) walk({ path: [{ x: s.x + x, y: s.y + y }] }, ++trip)
+    else if (!event?.repeat) use(to)
+  } else if (name === 'use') { if (!near()) return false; doing.near() }
+  else if (name === 'goal') { const o = goal(s); if (o) visit(o.step.at) }
+  else if (['bag', 'skills', 'journal'].includes(name)) doing.open({ sheet: name })
+  else return false
+}
+input.listen(buttons, {
+  go: press,
+  menu: () => document.querySelector('dialog[open]') ?? (!$('paused').hidden ? $('paused') : sheet ? sheet.name in GOODS ? $('goods') : $('sheet') : talk ? $('talk') : $('app')),
 })
+// Digits pick from the row of skills.
+addEventListener('keydown', e => {
+  if (screen !== 'battle' || game.paused || e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return
+  e.preventDefault()
+  fight.number(+e.key)
+})
+const named = () => { document.querySelector('canvas').setAttribute('aria-label', 'The map. ' + buttons.text('Walk with {up} {left} {down} {right}. {use} uses what is next to you.')); drawSheet() }
 addEventListener('resize', () => { map.layout(); if (screen === 'battle') fight.draw() })
 const style = () => { map.still(calm.matches) }
 calm.addEventListener('change', style)
@@ -378,6 +429,7 @@ mount(runtime.createRuntime(manifest, campaign, 1, saved ?? undefined))
 show('title')
 if (recorder) debug.recorderPanel(recorder)
 artReady.then(() => { if (screen === 'map') map.layout() })
+named(); buttons.onChange(named)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.emberRoad = { view: () => game.view(), busy: () => map.busy || fight.busy, screen: () => screen, where: id => map.where(id) }

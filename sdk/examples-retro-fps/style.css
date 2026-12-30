@@ -5,7 +5,8 @@ body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-t
 h1, h2, p, ol, ul { margin: 0; padding: 0; list-style: none }
 [hidden] { display: none !important }
 #view, #front { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
-#front { touch-action: none }
+/* Two thumbs on two buttons are a pinch to the browser. While playing the page must not zoom. */
+#front, [data-screen=play] { touch-action: none }
 #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
 button { font: inherit; font-weight: 700; color: var(--ink); background: var(--cream); border: 3px solid var(--ink); border-radius: 10px; min-height: 48px; min-width: 48px; padding: 8px 16px; cursor: pointer; touch-action: manipulation }
@@ -53,13 +54,23 @@ h1 { margin-bottom: auto; font-size: clamp(3rem, 13vw, 6.4rem); line-height: .92
 #stick i { position: absolute; left: 28px; top: 28px; width: 50px; height: 50px; border-radius: 50%; background: rgb(255 241 214 / .72); transform: translate(var(--x), var(--y)) }
 #hands { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none }
 #hands button { pointer-events: auto }
+/* The player chose the stick for the right thumb. */
+.lefty #hands { right: auto; left: max(12px, env(safe-area-inset-left)); align-items: flex-start }
 #tools { display: flex; gap: 8px }
-#tools button { width: 62px; height: 56px; padding: 2px; font-size: .74rem; line-height: 1.05; background: rgb(255 241 214 / .8) center 3px / auto 30px no-repeat; display: flex; align-items: flex-end; justify-content: center }
+#tools button { width: calc(62px * var(--touch, 1)); height: calc(56px * var(--touch, 1)); padding: 2px; font-size: .74rem; line-height: 1.05; background: rgb(255 241 214 / .8) center 3px / auto 30px no-repeat; display: flex; align-items: flex-end; justify-content: center }
 #tools button[aria-pressed=true] { background-color: var(--brass); box-shadow: 0 0 0 3px var(--cream) }
 #tools button.none { filter: grayscale(1); opacity: .75 }
-#fire { width: 104px; height: 104px; border-radius: 50%; background: rgb(196 69 42 / .84); color: #fff; font-size: 1.15rem; touch-action: none }
+#fire { width: calc(104px * var(--touch, 1)); height: calc(104px * var(--touch, 1)); border-radius: 50%; background: rgb(196 69 42 / .84); color: #fff; font-size: 1.15rem; touch-action: none }
 #fire.down { background: var(--brass); color: var(--ink) }
-@media (hover: hover) and (pointer: fine) { #fire { display: none } }
+/* Dodge, duck and kick: a column beside the fire button, for the same thumb. */
+#moves { position: fixed; right: calc(max(12px, env(safe-area-inset-right)) + 10px + 104px * var(--touch, 1)); bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column-reverse; gap: 8px }
+.lefty #moves { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 10px + 104px * var(--touch, 1)) }
+#moves button { width: calc(62px * var(--touch, 1)); height: calc(62px * var(--touch, 1)); padding: 0; border-radius: 50%; font-size: .82rem; touch-action: none }
+#moves button[hidden] { display: none }
+#moves [aria-pressed=true], #melee { background: var(--brass); color: var(--ink) }
+#dodge.wait { opacity: .5 }
+#stick.run { border-color: var(--brass) }
+@media (hover: hover) and (pointer: fine) { #fire, #moves { display: none } }
 
 .card { position: fixed; inset: 0; margin: auto; width: min(92vw, 390px); height: fit-content; max-height: calc(100dvh - 24px); overflow: auto; flex-direction: column; gap: 10px; padding: 18px; background: var(--cream); border: 4px solid var(--ink); border-radius: 16px; text-align: center; box-shadow: 0 0 0 200vmax rgb(26 17 13 / .55) }
 h2 { font-size: 1.6rem; line-height: 1.1 }
@@ -106,7 +117,11 @@ h2 { font-size: 1.6rem; line-height: 1.1 }
   #result h2, #result ul, #result p, #result .big { grid-column: 1 / -1 }
   #replay:has(+ [hidden]) { grid-column: 1 / -1 }
   #tally { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px }
-  #fire { width: 92px; height: 92px }
+  #fire { width: calc(92px * var(--touch, 1)); height: calc(92px * var(--touch, 1)) }
+  /* No room for a column here, so they lie in a row. */
+  #moves { right: calc(max(12px, env(safe-area-inset-right)) + 10px + 92px * var(--touch, 1)); flex-direction: row-reverse; gap: 6px }
+  .lefty #moves { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 10px + 92px * var(--touch, 1)); flex-direction: row }
+  #moves button { width: calc(58px * var(--touch, 1)); height: calc(58px * var(--touch, 1)) }
   #hint { top: calc(max(10px, env(safe-area-inset-top)) + 4px); max-width: 44vw; font-size: .88rem }
   #boss + #hint { max-width: 44vw }
   #boss:not([hidden]) + #hint { top: 52px }

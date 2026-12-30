@@ -27,6 +27,9 @@ Any free port works. Then make the sample yours:
   file, take it out of the list in `sw.js`.
 - Never edit `sdk.js`. For other parts, delete it and make it again with
   `{{sdk}} bundle sdk.js <part,part,...>`. Its first line lists the parts it has now.
+- Keep the shared controls: `createBindings` in `{{docs}}screens-input-sound.md`. A thing other games have stays on the button it has
+  there, hints ask it for their key names, and the menu has its Controls screen.
+- A pack, chest, shop or workbench is `itemScreen` in `{{docs}}rpg-and-progression.md`. Do not draw your own list of buttons.
 - No sample may be close. Then take the one with the same kind of clock and controls,
   for its wiring only.
 

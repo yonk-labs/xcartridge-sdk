@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a1020">
+<title>Alley Kings</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body data-screen="title">
+<div id="view" aria-hidden="true"></div>
+<div id="rim" aria-hidden="true"></div>
+<div id="front" aria-hidden="true"></div>
+
+<div id="hud">
+  <div id="dee"><b id="hp" role="img"></b><i id="heat" aria-hidden="true"><em>Spin</em></i><span id="cash"></span><span id="weapon"></span></div>
+  <button id="pause" type="button">Pause</button>
+  <div id="boss"></div>
+  <p id="chain" aria-hidden="true"></p>
+  <p id="go" hidden><span></span></p>
+  <div id="banner"><b></b><span></span></div>
+  <p id="hint"></p>
+  <p id="tag" hidden><b></b><span></span></p>
+</div>
+<div id="stick" hidden><i></i></div>
+<div id="hands">
+  <button type="button" data-do="spin" id="spin" hidden>Spin!</button>
+  <button type="button" data-do="grab">Grab</button>
+  <button type="button" data-do="kick">Kick</button>
+  <button type="button" data-do="jump">Jump</button>
+  <button type="button" data-do="punch">Punch</button>
+</div>
+<div id="curtain" role="status"></div>
+
+<main>
+<section id="title">
+  <h1>Alley<br>Kings</h1>
+  <p id="story">A gang in paper crowns takes a toll in every back alley of the Flats. You are Dee, night cook at the diner. You are done paying.</p>
+  <button id="play" class="big" type="button" disabled>Loading the alleys…</button>
+  <button id="setup-open" type="button" hidden>New game</button>
+  <button id="settings-open" type="button">Settings</button>
+  <button id="fresh" type="button" hidden>Start again</button>
+</section>
+
+<section id="setup" class="card" aria-labelledby="setup-title">
+  <h2 id="setup-title">New game</h2>
+  <div id="modes" role="group" aria-label="How hard"></div>
+  <p id="mode-note"></p>
+  <button id="story-start" class="big" type="button">Walk home</button>
+  <button id="shift-start" type="button">Late Shift</button>
+  <p id="shift-note"></p>
+  <button id="setup-back" type="button">Back</button>
+</section>
+
+<section id="diner" role="dialog" aria-label="The diner">
+  <div id="menu"></div>
+  <footer><button id="diner-leave" type="button">Leave</button><button id="next" class="big" type="button"></button></footer>
+</section>
+
+<section id="settings" class="card" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <div id="options"></div>
+  <p id="keys"></p>
+  <button id="settings-back" class="big" type="button">Done</button>
+</section>
+
+<section id="paused" class="card" role="dialog" aria-labelledby="paused-title">
+  <h2 id="paused-title">Paused</h2>
+  <p id="paused-note"></p>
+  <ul id="moves"></ul>
+  <button id="resume" class="big" type="button">Resume</button>
+  <button id="paused-settings" type="button">Settings</button>
+  <button id="leave" type="button">Leave</button>
+</section>
+
+<section id="result" class="card" role="dialog" aria-labelledby="result-title">
+  <h2 id="result-title">Dee is home</h2>
+  <p id="result-note">Five paper crowns on the kitchen table. Nobody pays a toll in the Flats tomorrow.</p>
+  <ul id="tally"></ul>
+  <button id="late" class="big" type="button">Late Shift</button>
+  <button id="again" type="button">New game</button>
+</section>
+</main>
+
+<small id="save" role="status"></small>
+<p id="status" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>

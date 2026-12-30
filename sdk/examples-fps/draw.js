@@ -9,7 +9,7 @@ import {
 import { fps } from './sdk.js'
 import { ITEMS, TOOLS, TOOL_LIST } from './data.js'
 import { LEVELS, worldOf } from './rules.js'
-import { drones, fittings, pickups, plate, tools } from './models.js'
+import { boot, drones, fittings, pickups, plate, tools } from './models.js'
 
 const DOOR = 1.35, SPOTS = 4, SHEET = 32, MARKS = 12, HALF = Math.PI / 2
 const PICTURES = ['wall-station', 'wall-machine', 'wall-ice', 'floor-deck', 'floor-snow', 'door', 'sky']
@@ -143,6 +143,8 @@ export function painter(canvas, sight, rim, art) {
   const grip = new Group(), glove = metal.clone(), hand = Object.fromEntries(Object.entries(held).map(([name, t]) => { const mesh = new Mesh(t.body, glove); mesh.visible = false; grip.add(mesh); return [name, mesh] }))
   grip.scale.setScalar(0.6)
   camera.add(grip)
+  const leg = new Mesh(boot(), glove)
+  leg.visible = false; camera.add(leg)
 
   // ---- One level ----
   let level = null, W = 1, H = 1, ratio = 1
@@ -249,7 +251,7 @@ export function painter(canvas, sight, rim, art) {
   }
 
   // ---- What moves ----
-  let puffs = [], sparks = [], lines = [], fallen = new Map(), hits = new Map(), hurt = null, shot = -1e9, swapped = -1e9, tool = '', eyeZ = null, blown = -1e9, shake = 0, marked = -1e9
+  let puffs = [], sparks = [], lines = [], fallen = new Map(), hits = new Map(), hurt = null, shot = -1e9, swapped = -1e9, tool = '', eyeZ = null, rush = 0, blown = -1e9, shake = 0, marked = -1e9
   function clear() { puffs = []; sparks = []; lines = []; fallen = new Map(); hits = new Map(); hurt = null; shot = swapped = blown = marked = -1e9; eyeZ = null; tool = ''; flash.intensity = 0 }
   const burstOf = (x, y, z, count, speed, rgb) => { for (let i = 0; i < count && sparks.length < 160; i++) { const a = Math.random() * 6.283, k = Math.random() * speed; sparks.push({ x, y, z, vx: Math.cos(a) * k, vy: Math.sin(a) * k, vz: 0.8 + Math.random() * speed, life: 0.3 + Math.random() * 0.5, rgb }) } }
   const muzzle = new Vector3()
@@ -284,7 +286,7 @@ export function painter(canvas, sight, rim, art) {
     if (level?.number !== run.level) build(world, run.level)
     for (const mesh of live) mesh.count = 0
     // Follow the head. Steps up are smoothed, falls are not.
-    const jump = Math.hypot(p.x - q.x, p.y - q.y) > 0.5, ex = jump ? p.x : mix(q.x, p.x, a), ey = jump ? p.y : mix(q.y, p.y, a), ez = (jump ? p.z : mix(q.z, p.z, a)) + world.player.eye
+    const jump = Math.hypot(p.x - q.x, p.y - q.y) > 0.5, ex = jump ? p.x : mix(q.x, p.x, a), ey = jump ? p.y : mix(q.y, p.y, a), ez = (jump ? p.z : mix(q.z, p.z, a)) + fps.stature(world, p).eye
     eyeZ = eyeZ === null || jump || ez < eyeZ ? ez : mix(eyeZ, ez, 1 - Math.exp(-dt * 13))
     const speed = Math.hypot(p.vx, p.vy) / world.player.speed, down = p.hp ? 0 : Math.min(1, (100 - run.wait) / 40)
     shake = Math.max(0, shake - dt * 0.12)
@@ -388,7 +390,14 @@ export function painter(canvas, sight, rim, art) {
     for (const name of TOOL_LIST) hand[name].visible = name === p.gun && p.hp > 0
     const kick = Math.max(0, 1 - (now - shot) / 170), rise = Math.min(1, (now - swapped) / 170), sway = calm ? 0 : Math.sin(now / 210) * 0.004 * speed, tallView = W < H
     grip.position.set((tallView ? 0.012 : 0.1) + sway, (tallView ? -0.12 : -0.082) - (1 - rise) * 0.12 - (p.reload ? 0.045 : 0) - Math.abs(sway) * 0.6, -0.17 + kick * 0.02)
-    grip.rotation.set(kick * 0.13 + (p.reload ? -0.35 : 0), tallView ? 0.06 : 0.13, 0)
+    // On the run the tool is down and across.
+    rush = mix(rush, p.fast ? 1 : 0, Math.min(1, dt * 9))
+    grip.position.y -= rush * 0.03
+    grip.rotation.set(kick * 0.13 + (p.reload ? -0.35 : 0) - rush * 0.3, (tallView ? 0.06 : 0.13) + rush * 0.5, 0)
+    // The boot comes up from below, and is gone in under half a second.
+    const kicked = p.boot === undefined || !p.hp ? 1 : (s.t + a - p.boot) / 26, out = kicked < 0.23 ? kicked / 0.23 : Math.max(0, 1 - (kicked - 0.38) / 0.5)
+    leg.visible = kicked < 0.88
+    leg.position.set(-0.05, -0.62 + Math.min(1, out) * 0.5, -0.24 - Math.min(1, out) * 0.24); leg.rotation.x = (1 - Math.min(1, out)) * -0.7
     if (kick > 0.55 && p.hp) { const at = held[p.gun].tip; muzzle.set(...at); grip.updateWorldMatrix(true, false); muzzle.applyMatrix4(grip.matrixWorld); const [r, g, b] = p.gun === 'arc' ? [0.5, 0.9, 1] : [1, 0.75, 0.35]; shine(muzzle.x, muzzle.z, muzzle.y, 0.11, r, g, b); shine(muzzle.x, muzzle.z, muzzle.y, 0.045, 1, 1, 0.9) }
     for (const mesh of live) done(mesh)
   }

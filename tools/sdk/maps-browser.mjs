@@ -1,0 +1,133 @@
+// Opens the map table in a browser at desktop and phone size, looks at places and runs the code it hands out.
+// It draws in 3D, so it needs a graphics chip.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { chromium } from 'playwright-core'
+process.chdir(fileURLToPath(new URL('../../', import.meta.url)))
+
+const work = mkdtempSync(join(tmpdir(), 'xc-map-table-')), dir = join(work, 'page'), shots = 'dist/xcartridge-sdk/browser'
+execFileSync(process.execPath, ['sdk/cli/bin.mjs', 'maps', dir])
+mkdirSync(shots, { recursive: true })
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary' }
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url, 'http://x').pathname
+  try { response.setHeader('content-type', TYPES[extname(path)] ?? 'text/html'); response.end(await readFile(join(dir, path === '/' ? 'index.html' : path))) } catch { response.writeHead(404).end() }
+}).listen(0, '127.0.0.1')
+await new Promise(done => server.on('listening', done))
+const url = `http://127.0.0.1:${server.address().port}/`
+const cache = join(homedir(), '.cache/ms-playwright')
+const executablePath = process.env.CHROMIUM_PATH || [chromium.executablePath(),
+  ...(existsSync(cache) ? readdirSync(cache).sort().reverse().map(d => join(cache, d, 'chrome-linux64/chrome')) : [])].find(existsSync)
+const browser = await chromium.launch({ executablePath, args: ['--enable-gpu', '--use-angle=gl-egl', '--ignore-gpu-blocklist'] })
+try {
+  for (const [name, options] of [['desk', { viewport: { width: 1300, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }]]) {
+    const context = await browser.newContext(options), page = await context.newPage(), errors = [], phone = name === 'phone'
+    page.setDefaultTimeout(20000)
+    page.on('pageerror', e => errors.push(e.message)); page.on('response', r => { if (r.status() >= 400) errors.push(r.url()) })
+    const press = target => phone ? page.locator(target).tap() : page.locator(target).click()
+    const settled = async () => { await page.evaluate(() => window.mapTable.ready()); await page.waitForTimeout(250) }
+    const shot = async label => { await settled(); await page.screenshot({ path: `${shots}/maps-${name}-${label}.png` }) }
+    const where = () => page.locator('#where').textContent(), here = () => page.evaluate(() => window.mapTable.here()), tools = async open => { if (phone && await page.locator('#tools').isVisible() !== open) await press('#fold') }
+    // How many colours a small copy of the picture has. An empty picture has one or two.
+    const colours = () => page.evaluate(() => { const { renderer, draw } = window.mapTable.view(); draw(); const c = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }), x = c.getContext('2d'); x.drawImage(renderer.domElement, 0, 0, 40, 40); return new Set(new Uint32Array(x.getImageData(0, 0, 40, 40).data.buffer)).size })
+
+    await page.goto(url); await page.waitForFunction(() => window.mapTable); await shot('town')
+    assert.match(await where(), /^West town · \d+ × \d+ squares · \d+ doors$/)
+    assert.ok(await colours() > 100, 'the town is drawn')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing sticks out')
+
+    // Through a door from the list, along the street on foot, and in again by the button.
+    await tools(true)
+    const door = await page.evaluate(() => window.mapTable.region().doors.find(d => d.name === 'Saloon').id)
+    await press(`[data-door="${door}"]`); await tools(false); await shot('saloon')
+    assert.equal((await here()).door, door)
+    assert.match(await where(), /^Saloon/)
+    assert.equal(await page.locator('#use').textContent(), 'Go outside')
+    await press('#use'); await shot('street')
+    assert.equal((await here()).door, null)
+    const from = await page.evaluate(() => ({ ...window.mapTable.eye }))
+    if (phone) {
+      const cdp = await context.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] })
+      await touch('touchStart', 90, 600); await touch('touchMove', 90, 550); await page.waitForTimeout(500); await touch('touchEnd')
+    } else { await page.locator('#view').click(); await page.keyboard.down('KeyW'); await page.waitForTimeout(500); await page.keyboard.up('KeyW') }
+    const to = await page.evaluate(() => ({ ...window.mapTable.eye }))
+    assert.ok(Math.hypot(to.x - from.x, to.y - from.y) > 0.8, 'the walker walks')
+
+    // Look and feel: a ready style, one colour of my own, and back.
+    await tools(true)
+    const bright = () => page.evaluate(() => { const { renderer, draw } = window.mapTable.view(); draw(); const c = Object.assign(document.createElement('canvas'), { width: 20, height: 20 }), x = c.getContext('2d'); x.drawImage(renderer.domElement, 0, 0, 20, 20); return x.getImageData(0, 0, 20, 20).data.reduce((a, b) => a + b, 0) / 1600 })
+    const before = await bright()
+    await page.selectOption('#style', 'ashes'); await settled(); const dark = await bright()
+    assert.ok(dark < before - 25, `ashes are darker: ${before} to ${dark}`)
+    await page.locator('[data-style=Sky]').fill('#102030'); await page.locator('[data-style=Sky]').dispatchEvent('change'); await settled()
+    assert.equal(await page.locator('#style').inputValue(), 'mine')
+    assert.deepEqual((await page.evaluate(() => window.mapTable.style())).sky, ['#102030', '#8c6450'])
+    assert.match(decodeURIComponent(page.url()), /style=.*#102030/)
+    await tools(false); await shot('ashes'); await tools(true)
+    await press('#plain'); await settled()
+    assert.ok(Math.abs(await bright() - before) < 6, 'and back as it was')
+    await tools(false)
+
+    // One place on its own, with another look, and the code for it.
+    await tools(true)
+    await page.selectOption('[data-key=kind]', 'cave'); await page.selectOption('[data-key=look]', 'ice'); await page.selectOption('[data-key=lamps]', 'crystal')
+    await press('#open'); await tools(false); await shot('ice')
+    assert.ok(await colours() > 60, 'the cave is drawn')
+    const code = await page.locator('#code').textContent(), file = join(dir, `code-${name}.mjs`)
+    await writeFile(file, code.replace("'@xcartridge/places'", "'./places.mjs'") + '\nexport { map, here }\n')
+    await writeFile(join(dir, 'places.mjs'), "import { places } from './sdk.js'\nexport const { makeRegion, withPlace, enterPlace, placeAt } = places\n")
+    const mine = await import(pathToFileURL(file)), shown = await page.evaluate(() => { const { region, here } = window.mapTable; return import('./sdk.js').then(({ places }) => JSON.parse(JSON.stringify(places.placeAt(region(), here().door, here().level)))) })
+    assert.deepEqual(JSON.parse(JSON.stringify(mine.map)), shown, 'the code gives the map on the screen')
+
+    // The newest places: a harbor, a base in the desert, Main Street and a missile silo.
+    for (const [label, era, setting, terrain] of [['harbor', 'modern', 'harbor', 'any'], ['base', 'modern', 'base', 'desert'], ['mainstreet', 'mainstreet', 'downtown', 'any']]) {
+      await tools(true); await page.selectOption('[data-key=setting]', setting); await page.selectOption('[data-key=terrain]', terrain); await page.selectOption('[data-key=era]', era); await settled(); await tools(false); await shot(label)
+      assert.ok(await colours() > 80, label + ' is drawn'); assert.match(await where(), new RegExp(`^${era === 'mainstreet' ? 'Main Street' : 'Modern'} ${setting}`))
+    }
+    await tools(true); await page.selectOption('[data-key=kind]', 'military'); await page.selectOption('[data-key=look]', ''); await page.selectOption('[data-key=lamps]', ''); await press('#open'); await tools(false); await shot('military')
+    assert.ok(await colours() > 40, 'an army room is drawn')
+    await tools(true); await page.selectOption('[data-key=setting]', 'town'); await page.selectOption('[data-key=terrain]', 'any'); await settled()
+
+    // Another town, the check of every door, and the address opens the same map again.
+    await tools(true)
+    await page.selectOption('[data-key=era]', 'modern'); await page.selectOption('[data-key=light]', 'night'); await settled()
+    if (!phone) await press('#above')
+    await press('#check'); await page.waitForFunction(() => /every floor behind them/.test(document.querySelector('#said').textContent)); await shot('modern')
+    // High on the desktop, drawn in ink, and a long alley. The view changes and the map stays.
+    const town = await where()
+    await page.selectOption('[data-key=light]', 'day'); if (!phone) await page.selectOption('[data-key=quality]', 'high')
+    await page.selectOption('#style', 'comic'); await settled()
+    assert.equal(await where(), town)
+    assert.ok(await colours() > 60, 'the comic town is drawn')
+    for (const drawn of ['cel', 'toon']) { await page.selectOption('#style', drawn); await settled(); assert.ok(await colours() > 60, `the ${drawn} town is drawn`) }
+    await page.selectOption('#style', 'comic'); await settled()
+    // Crooked houses change the picture and not the map.
+    const straight = await page.locator('#view').screenshot(), crooked = page.locator('[data-style="Crooked houses"]')
+    await crooked.fill('1'); await crooked.dispatchEvent('change'); await settled(); await shot('crooked')
+    assert.deepEqual([(await page.evaluate(() => window.mapTable.style())).exaggerate, await where()], [1, town])
+    assert.ok(!straight.equals(await page.locator('#view').screenshot()), 'the houses are crooked')
+    await page.selectOption('[data-key=setting]', 'alley'); await settled(); await shot('comic-alley')
+    assert.match(await where(), /^Modern alley/)
+    // Three places asked for at once leave one standing.
+    assert.equal(await page.evaluate(async () => {
+      const { view, region, here } = window.mapTable, v = view(), r = region(), door = r.doors.find(d => d.place).id
+      await Promise.all([v.show(r, { door, level: 0 }), v.show(r, r.start), v.show(r, { door, level: 0 }), v.show(r, here())])
+      return v.scene.children.filter(o => o.isGroup && o !== v.actors).length
+    }), 1)
+    const link = page.url(), text = await where()
+    await page.goto('about:blank'); await page.goto(link); await page.waitForFunction(() => window.mapTable); await settled()
+    assert.equal(await where(), text)
+    // Nonsense in the address is left out, not shown.
+    await page.goto('about:blank'); await page.goto(url + '#era=space&seed=-4&kind=cheese&vehicles=9&look=__proto__&style=%7B%22sky%22%3A5%7D'); await page.waitForFunction(() => window.mapTable); await settled()
+    assert.match(await where(), /^West town/)
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('maps', name, 'ok')
+  }
+} finally { await browser.close(); server.close(); rmSync(work, { recursive: true, force: true }) }

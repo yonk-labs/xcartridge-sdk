@@ -95,9 +95,9 @@ function rows(level) {
 const single = (canvas, tall) => ({ levels: levels(canvas, 0, 0, canvas.width, canvas.height), tall, drop: 0 })
 
 export async function loadArt() {
-  const names = [...Object.keys(WALLS), ...Object.keys(STAFF), 'items', 'title', 'tool-rivet', 'tool-fan', 'tool-spring']
+  const names = [...Object.keys(WALLS), ...Object.keys(STAFF), 'items', 'title', 'boot', 'tool-rivet', 'tool-fan', 'tool-spring']
   const got = Object.fromEntries(await Promise.all(names.map(async name => [name, await load(name)])))
-  const art = { walls: {}, staff: {}, things: {}, tools: {} }
+  const art = { walls: {}, staff: {}, things: {}, tools: {}, boot: got.boot }
   for (const [name, paint] of Object.entries(WALLS)) art.walls[name.replace('wall-', '')] = levels(got[name] ?? sheet(256, 256, paint), 0, 0, got[name]?.width ?? 256, got[name]?.height ?? 256, 256, 256, name === 'floor' ? 1.9 : 1.75)
   // A locked door says which key it wants, in words as well as color.
   const items = got.items ?? itemSheet(), door = got.door ?? sheet(256, 256, WALLS.door), cell = items.width / 4

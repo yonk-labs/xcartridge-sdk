@@ -24,7 +24,7 @@ const CLIPS = {
   hurt: slide(240, 110, 0.25, 0.5), die: slide(330, 50, 1, 0.45), pick: notes([784, 1175], 0.07, 0.13), key: notes([659, 880, 1319], 0.09, 0.14),
   door: both(hiss(0.5, 0.3, 7, 0.5), slide(70, 130, 0.4, 0.35)), locked: notes([196, 165], 0.11, 0.2), empty: clang(1300, 0.06, 60, 0.15), reload: notes([420, 520, 640], 0.32, 0.1),
   wake: notes([880, 1109], 0.05, 0.1), windup: slide(300, 1100, 0.3, 0.16), phase: both(clang(150, 1.6, 2.4, 0.4), hiss(0.9, 0.15, 4, 1)), alarm: notes([880, 660, 880, 660], 0.13, 0.12), heater: notes([392, 523, 659], 0.09, 0.14),
-  won: notes([523, 659, 784, 1047, 784, 1047], 0.13, 0.14), lost: notes([392, 330, 262, 196], 0.2, 0.14), step: hiss(0.07, 0.3, 45, 0.35),
+  won: notes([523, 659, 784, 1047, 784, 1047], 0.13, 0.14), lost: notes([392, 330, 262, 196], 0.2, 0.14), step: hiss(0.07, 0.3, 45, 0.35), dodge: hiss(0.22, 0.2, 13, 0.6), kick: both(hiss(0.14, 0.25, 22, 0.6), clang(170, 0.25, 16, 0.3)),
 }
 // A slow loop: wind, a low hum, and a far signal that repeats a little differently each time.
 const CALL = [659, 0, 659, 784, 0, 0, 494, 0, 0, 0, 0, 0, 587, 0, 587, 740, 0, 0, 440, 0, 0, 0, 0, 0, 659, 0, 659, 988, 0, 784, 0, 0], BEAT = 0.4

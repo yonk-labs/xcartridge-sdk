@@ -12,8 +12,8 @@
   <button id="pause" type="button">Pause</button>
 </header>
 <div id="pad" aria-label="Controls">
-  <div><button type="button" data-action="L" aria-label="Left">◀</button><button type="button" data-action="R" aria-label="Right">▶</button></div>
-  <button type="button" data-action="J" aria-label="Jump">Jump</button>
+  <div><button type="button" data-action="left" aria-label="Left">◀</button><button type="button" data-action="right" aria-label="Right">▶</button></div>
+  <button type="button" data-action="jump" aria-label="Jump">Jump</button>
 </div>
 
 <main>
@@ -22,7 +22,7 @@
   <p>Eight islands. One satchel. Get the mail through.</p>
   <button id="play" class="big" type="button" disabled>Loading…</button>
   <button id="fresh" type="button" hidden>Start again</button>
-  <p class="keys">Arrows to run, Space to jump, Escape to pause</p>
+  <p class="keys"></p>
 </section>
 
 <section id="routes" aria-labelledby="routes-title">
@@ -36,6 +36,7 @@
   <h2 id="paused-title">Paused</h2>
   <button id="resume" class="big" type="button">Resume</button>
   <button id="again" type="button">Restart this route</button>
+  <button id="keys-open" type="button">Controls</button>
   <button id="leave" type="button">All routes</button>
 </section>
 

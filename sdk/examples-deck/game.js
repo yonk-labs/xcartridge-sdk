@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps, drags and keys. Rules live in rules.js and fight.js, HTML in screens.js and fightview.js.
-import { debug, runtime, storage, ui } from './sdk.js'
+import { debug, input, runtime, storage, ui } from './sdk.js'
 import { CARDS, FOES, LEVELS, WORDS } from './data.js'
 import { blockedBy, cardById, foeByKey, forecast, living, needsFoe, preview, spec } from './fight.js'
 import { voyage } from './rules.js'
@@ -18,6 +18,15 @@ const kept = (key, fallback) => { try { return { ...fallback, ...JSON.parse(loca
 const keep = (key, value) => { try { localStorage.setItem(manifest.id + '/' + key, JSON.stringify(value)) } catch { /* this visit only */ } }
 const settings = kept('settings', { sound: true, fast: false, taught: false }), best = kept('best', {})
 const sound = createSound(settings.sound)
+const buttons = input.createBindings({
+  id: manifest.id, actions: ['left', 'right', 'use', 'endTurn', 'cancel', 'pause'], more: { draw: { label: 'Draw pile', keys: ['KeyG'], pad: [3] } },
+  labels: { left: 'Foe to the left', right: 'Foe to the right', use: 'Play the card', cancel: 'Put the card back', pause: 'Menu' },
+})
+input.touchStyle(buttons); void buttons.learnKeyboard()
+// The buttons that work now, for the How to play list.
+const keyLine = () => input.connectedPad()
+  ? `Gamepad: the cross or stick picks a card or a foe and ${buttons.nameOfPad(0)} presses it. ${buttons.text('{endTurn} ends the turn, {draw} draw pile, {cancel} puts the card back, {pause} menu.', 'pad')}`
+  : buttons.text('Keys: 1 to 9 pick a card, {left} and {right} pick a foe, {use} plays, {endTurn} ends the turn, {draw} draw pile, {cancel} puts the card back, {pause} menu.')
 // A finger going down may not start sound, only one coming up. Every tap tries, because a phone call can stop it.
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
@@ -155,6 +164,7 @@ const doing = {
   sure: () => moved(screen === 'event' ? command('choose', { i: +choiceAt, id: want }) : command(why, { id: want }), 'bell'),
   // Looking closer
   close: () => $('pick').close(),
+  controls: () => { void input.openControls(buttons) },
   relics: () => dialog(screens.relics(s)),
   'relic-info': ({ id }) => dialog(`<p class="found">${relicHtml(id)}</p>${screens.closer}`),
   read({ id, up }) { const c = cardById(s, id); if (c) read(up ? { ...c, up: true } : c) },
@@ -181,6 +191,8 @@ document.addEventListener('click', e => {
 })
 function dialog(html) { ui.patch($('pick'), html); if (!$('pick').open) $('pick').showModal(); $('pick').scrollTop = 0 }
 $('pick').addEventListener('click', e => { if (e.target === $('pick')) $('pick').close() })
+// B on a pad asks the window to close, which a script has to do itself.
+$('pick').addEventListener('cancel', () => $('pick').close())
 function tell(text) { if ($('live').textContent !== text) $('live').textContent = text }
 function read(c) {
   dialog(`<div class="closeup">${cardHtml(c, { s: s.f?.piles.hand.includes(c.id) ? s : null, attrs: 'tabindex="-1"' })}<div>${wordsIn(c).map(wordHtml).join('') || '<p>No special words on this one.</p>'}${!c.up && CARDS[c.card].up ? `<p><b>Upgraded:</b> ${cardHtml({ ...c, up: true }).match(/aria-label="[^.]*\. ([^"]*)"/)[1]}</p>` : ''}</div></div>${screens.closer}`)
@@ -306,6 +318,8 @@ $('hand').addEventListener('pointerdown', e => {
   if (!el || press || e.button) return
   const id = el.dataset.id
   press = { id, el, x: e.clientX, y: e.clientY, pointer: e.pointerId, ghost: null, timer: setTimeout(() => { swallow = true; drop(); read(cardById(s, id)) }, 480) }
+  // Without this, the end of a quick drag counts as a fling, and that eats the next tap on a button.
+  el.ontouchmove = e => { if (press?.ghost) e.preventDefault() }
   if (!at.aiming) point(id)
 })
 const foeUnder = e => document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest?.('[data-foe]')).find(Boolean)?.dataset.foe ?? null
@@ -346,32 +360,48 @@ addEventListener('pointercancel', () => { if (press) { drop(); at = fresh(); ren
 // The click after a drag or a long press is not a tap.
 document.addEventListener('click', e => { if (swallow && e.target.closest?.('#hand')) { e.stopPropagation(); e.preventDefault() } swallow = false }, true)
 
-addEventListener('keydown', e => {
-  if (screen !== 'fight' || game.paused || ending || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('pick').open) return
-  const key = e.key.toLowerCase(), foes = living(s.f)
-  if (/^\d$/.test(key)) {
-    const id = s.f.piles.hand[(Number(key) + 9) % 10]
-    if (id && at.aiming && at.card === id && at.foe) play(id, at.foe)
-    else if (id) { tapCard(id); if (at.aiming) { at.foe = foes[0].key; render() } }
-  } else if (at.aiming && (key === 'arrowleft' || key === 'arrowright')) {
-    at.foe = foes[(foes.findIndex(x => x.key === at.foe) + (key === 'arrowright' ? 1 : foes.length - 1) + foes.length) % foes.length].key
+/** One action from a key or a pad button. False leaves it to the browser, or lets the pad press the button it is on. */
+function onAction(name, event) {
+  if ($('pick').open) return name === 'cancel' ? $('pick').close() : false
+  if (event?.repeat) return
+  if (name === 'pause') {
+    if (event?.code === 'Escape') return false // ui.mountScene does that itself.
+    if (game.paused) return event ? scene.resume() : false // It goes on with Start by itself.
+    return scene.pause()
+  }
+  if (game.paused) return name === 'cancel' ? scene.resume() : false
+  if (screen !== 'fight' || ending) return false
+  if (name === 'endTurn') endTurn()
+  else if (name === 'draw') doing.pile({ pile: 'draw' })
+  else if (name === 'cancel') { at = fresh(); render() }
+  // A pad moves the focus to a foe and presses it, so the rest is for keys.
+  else if (!event || !at.aiming) return false
+  else if (name === 'use') return at.foe ? play(at.card, at.foe) : false
+  else {
+    const foes = living(s.f), step = name === 'right' ? 1 : foes.length - 1
+    at.foe = foes[(foes.findIndex(x => x.key === at.foe) + step + foes.length) % foes.length].key
     render()
-  } else if (key === 'enter' && at.aiming && at.foe) play(at.card, at.foe)
-  else if (key === 'e') endTurn()
-  else if (key === 'd') doing.pile({ pile: 'draw' })
-  else if (key === 'x') { at = fresh(); render() }
-  else return
+  }
+}
+input.listen(buttons, { go: onAction, menu: () => document.querySelector('dialog[open]') ?? ($('paused').hidden ? $('app') : $('paused')) })
+// Digits pick a card from the hand.
+addEventListener('keydown', e => {
+  if (screen !== 'fight' || game.paused || ending || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('pick').open || !/^\d$/.test(e.key)) return
   e.preventDefault()
+  const id = s.f.piles.hand[(Number(e.key) + 9) % 10]
+  if (id && at.aiming && at.card === id && at.foe) play(id, at.foe)
+  else if (id) { tapCard(id); if (at.aiming) { at.foe = living(s.f)[0].key; render() } }
 })
 
 // ---- Menu and the frame loop ----
 function menu() {
+  if (!s) return
   ui.patch($('menu'), `${s.map ? `<p>${screens.where(s)}. ${LEVELS[s.level].name}, voyage number ${s.seed}.</p>` : ''}
     <div class="grid two"><button type="button" data-do="sound">Sound: ${settings.sound ? 'on' : 'off'}</button><button type="button" data-do="fast">Speed: ${settings.fast ? 'fast' : 'normal'}</button>
-    <button type="button" data-do="teach" class="${settings.taught ? '' : 'off'}">Tips on the next voyage${settings.taught ? '' : '<small>On</small>'}</button><button type="button" data-do="title">Save and go to title</button></div>
+    <button type="button" data-do="teach" class="${settings.taught ? '' : 'off'}">Tips on the next voyage${settings.taught ? '' : '<small>On</small>'}</button><button type="button" data-do="title">Save and go to title</button><button type="button" data-do="controls">Controls</button></div>
     <h3>How to play</h3><ul><li>You have 3 energy and 5 cards each turn. What you do not play is dropped, and comes back later.</li><li>The tag over a foe is its next move. The small line is what gets through your Guard.</li><li>Tap a card to play it. With several foes, tap the card, then the foe. You can also drag it.</li><li>Hold a card to read it in large. Tap a mark or a foe to read about it.</li><li>From turn 15 the storm itself hits you, harder each turn.</li></ul>
     <h3>Words on the cards</h3>${Object.keys(WORDS).map(wordHtml).join('')}
-    <p class="keys">Keys: 1 to 9 pick a card, arrows pick a foe, Enter plays, E ends the turn, D draw pile, X puts the card back, Esc menu.</p>`)
+    <p class="keys">${keyLine()}</p>`)
 }
 function style() { fx.style({ calm: stillness.matches, fast: settings.fast }); document.body.classList.toggle('fast', settings.fast) }
 stillness.addEventListener('change', style)
@@ -399,6 +429,7 @@ function mount(next) {
 mount(runtime.createRuntime(manifest, voyage, 1, saved ?? undefined))
 show('title')
 if (recorder) debug.recorderPanel(recorder)
+buttons.onChange(menu)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.stormDeck = { view: () => game.view(), screen: () => screen, busy: () => ending || writing }

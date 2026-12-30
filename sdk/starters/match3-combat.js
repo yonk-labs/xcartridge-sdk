@@ -1,5 +1,5 @@
-import {match3,runtime} from './sdk.js'
-import {play,board,$} from './shell.js'
+import {match3,runtime,input} from './sdk.js'
+import {play,board,$,manifest} from './shell.js'
 
 const icons=['✦','◆','✚','▲','●']
 const colors=['#ff9c71','#84cdff','#a4f1bc','#eab7ff','#ffe688']
@@ -7,6 +7,7 @@ const effects=['strike','shield','heal','charge','strike']
 const finished=s=>s.hull<=0||s.wave>3
 let cells
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['pause']}),
   title:'Signal Guard',genre:'Match-3 combat  /  Outpost',
   goal:'Swap two neighbors. Each clear strikes. Blue shields, green heals, violet charges a pulse. Stop three raids. Time starts on your first match.',
   buttons:{hint:'Hint',pulse:'Pulse · 6'},

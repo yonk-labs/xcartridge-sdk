@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps, keys and the clock. Rules live in rules.js, painting in draw.js.
-import { debug, rendercanvas, runtime, storage, ui } from './sdk.js'
+import { debug, input, rendercanvas, runtime, storage, ui } from './sdk.js'
 import { FOES, TOWERS } from './data.js'
 import { MAPS } from './maps.js'
 import { canCall, levelOf, mapOf, nextLevels, waveCount, watch } from './rules.js'
@@ -14,6 +14,17 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const settings = { sound: true, music: true }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(manifest.id + '/settings'))) } catch { /* blocked or broken: use the defaults */ }
 const sound = createSound(settings)
+const buttons = input.createBindings({
+  id: manifest.id, actions: ['up', 'down', 'left', 'right', 'use', 'cancel', 'time', 'faster', 'pause'],
+  more: { wave: { label: 'Send the next wave', keys: ['KeyN'], pad: [3] }, sell: { label: 'Sell', keys: ['Backspace', 'KeyG'], pad: [4] } },
+  labels: { up: 'Deck above', down: 'Deck below', left: 'Deck to the left', right: 'Deck to the right', use: 'Open, pay', cancel: 'Back', time: 'Pause or go on', pause: 'Menu' },
+})
+input.touchStyle(buttons); void buttons.learnKeyboard()
+// The buttons that work now, for the How it works list.
+const keyLine = () => input.connectedPad()
+  ? `Gamepad: the cross or stick picks a deck or a button and ${buttons.nameOfPad(0)} presses it. ${buttons.text('{time} pauses, {faster} speed, {wave} sends a wave, {sell} sells, {cancel} goes back, {pause} menu.', 'pad')}`
+  : buttons.text('Keys: {up} {left} {down} {right} move between decks, {use} opens one and pays, 1 to 4 pick, {cancel} goes back, {sell} sells, {wave} sends a wave, {faster} speed, {time} pause, {pause} menu.')
+const drawMenu = () => s && ui.patch($('menu'), screens.menu(s, { settings, sure, keys: keyLine() }))
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
 // ---- Saves. An older copy is kept every few commits, so a damaged save can go back. ----
@@ -129,7 +140,7 @@ function openMenu() {
   if (screen !== 'play' || !$('paused').hidden) return
   $('paused').hidden = false
   $('resume').textContent = blocked ? 'Reload to go on here' : 'Back to the game'
-  ui.patch($('menu'), screens.menu(s, { settings, sure }))
+  drawMenu()
   $('resume').focus({ preventScroll: true })
   clock()
   save()
@@ -144,10 +155,12 @@ function nextCard() {
   clock()
 }
 $('meet').addEventListener('close', () => { nextCard(); clock() })
+// B on a pad asks the card to close, which a script has to do itself.
+$('meet').addEventListener('cancel', () => $('meet').close())
 
-const setting = key => { settings[key] = !settings[key]; sound.set(); try { localStorage.setItem(manifest.id + '/settings', JSON.stringify(settings)) } catch { /* this visit only */ } screen === 'title' ? show('title') : ui.patch($('menu'), screens.menu(s, { settings, sure })) }
+const setting = key => { settings[key] = !settings[key]; sound.set(); try { localStorage.setItem(manifest.id + '/settings', JSON.stringify(settings)) } catch { /* this visit only */ } screen === 'title' ? show('title') : drawMenu() }
 const asked = ui.askFirst()
-const twice = (key, act) => { if (!asked.tap(key)) { sure = key; return ui.patch($('menu'), screens.menu(s, { settings, sure })) } leaveMenu(); act() }
+const twice = (key, act) => { if (!asked.tap(key)) { sure = key; return drawMenu() } leaveMenu(); act() }
 function start(map, mode) {
   if (!command('start', { map, mode })) return
   field.clear(); cards.length = 0; ended = 0; held = false; heard = []
@@ -170,6 +183,7 @@ const doing = {
   again: () => twice('again', () => start(s.run.map, s.run.mode)),
   leave: () => twice('leave', () => { command('leave'); show('maps') }),
   met: () => $('meet').close(),
+  controls: () => { void input.openControls(buttons) },
   pick({ pick }) { const id = pick === 'sell' || TOWERS[pick] ? pick : Number(pick); if (at.pick === id) return buy(); at.pick = id; render() },
   unpick() { at.pick = null; render() },
   back() { select(); render() },
@@ -291,24 +305,33 @@ function moveFocus(dx, dy) {
   })
   if (best !== null) $('pads').children[best].focus({ preventScroll: true })
 }
-const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+const arrows = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }
+/** One action from a key or a pad button. False leaves it to the browser, or lets the pad press the button it is on. */
+function press(name, event) {
+  if (screen !== 'play') return false
+  if (event?.repeat) return
+  if ($('meet').open) return name === 'use' ? $('meet').close() : false
+  if (!$('paused').hidden) return name === 'pause' || name === 'cancel' ? $('resume').click() : false
+  // A pad walks every button with its cross, and presses the one it is on.
+  if (!event && (arrows[name] || name === 'use')) return false
+  if (arrows[name]) moveFocus(...arrows[name])
+  else if (name === 'pause') openMenu()
+  else if (name === 'time') $('pause').click()
+  else if (name === 'faster') $('speed').click()
+  else if (name === 'wave') $('call').click()
+  else if (name === 'cancel') { select(); render() }
+  else if (name === 'sell') { if (towerNow()) { at.pick = 'sell'; render() } }
+  else if (name === 'use') { if (at.pick !== null) buy(); else document.activeElement?.closest?.('[data-pad]')?.click() }
+}
+input.listen(buttons, { go: press, menu: () => document.querySelector('dialog[open]') ?? ($('paused').hidden ? $('app') : $('paused')) })
 addEventListener('keydown', e => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || screen !== 'play' || $('meet').open) return
-  if (!$('paused').hidden) { if (e.key === 'Escape') $('resume').click(); return }
-  const key = e.key.toLowerCase(), tower = towerNow()
-  if (arrows[e.key]) moveFocus(...arrows[e.key])
-  else if (key === 'escape') openMenu()
-  else if (key === ' ') $('pause').click()
-  else if (key === 'f') $('speed').click()
-  else if (key === 'n') $('call').click()
-  else if (key === 'x') { select(); render() }
-  else if (key === 'e') buy()
-  else if (key === 's' && tower) { at.pick = 'sell'; render() }
-  else if (/^[1-4]$/.test(key) && at.pad !== null) {
-    const pick = tower ? nextLevels(tower)[key - 1] : Object.keys(TOWERS)[key - 1]
-    if (pick !== undefined) { at.pick = pick; render() }
-  } else return
-  e.preventDefault()
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || screen !== 'play' || $('meet').open || !$('paused').hidden) return
+  // A deck keeps the focus while the player walks them. Space still holds time there.
+  if (buttons.keys[e.code] === 'time' && e.target.matches?.('[data-pad]')) { e.preventDefault(); return $('pause').click() }
+  // Digits pick from the row under the field.
+  if (!/^[1-4]$/.test(e.key) || at.pad === null) return
+  const tower = towerNow(), pick = tower ? nextLevels(tower)[e.key - 1] : Object.keys(TOWERS)[e.key - 1]
+  if (pick !== undefined) { e.preventDefault(); at.pick = pick; render() }
 })
 addEventListener('blur', () => { if (s.run?.wave) openMenu() })
 document.addEventListener('visibilitychange', () => {
@@ -350,6 +373,7 @@ try {
   note = 'The pictures could not load. Reload to try again.'
   show('title')
 }
+buttons.onChange(drawMenu)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('Offline play is not available'))
 // For the browser tests and the console.
 window.reedWatch = { view: () => game.view(), screen: () => screen, held: () => held || !!game.paused, spot: i => field.spot(mapOf(s.run).pads[i]) }

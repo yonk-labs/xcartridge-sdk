@@ -1,11 +1,12 @@
-import {city} from './sdk.js'
-import {play,board,$} from './shell.js'
+import {city,input} from './sdk.js'
+import {play,board,$,manifest} from './shell.js'
 const at=i=>({x:i%5,y:Math.floor(i/5)})
 const defs={home:{kind:'home',w:1,h:1,cost:3,touchRoad:true},mill:{kind:'mill',w:2,h:1,cost:5,touchRoad:true}}
 const count=(s,kind)=>s.grid.buildings.filter(b=>b.kind===kind).length
 const won=s=>count(s,'home')>=4&&count(s,'mill')>=2
 let cells
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['undo','pause']}),
   title:'Canal Ward',genre:'City builder  /  Land grant',
   goal:'Build four homes and two double-width mills beside connected roads. Extend the central road around water. Each mill occupies its tile and the next tile to the right.',
   buttons:{road:'Road · 1',home:'Home · 3',mill:'Mill · 5',undo:'Undo'},

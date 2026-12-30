@@ -1,5 +1,5 @@
 // The shell: saves, the clock, taps and keys. Rules live in rules.js, drawing in street.js, words in screens.js.
-import { debug, runtime, storage, ui } from './sdk.js'
+import { debug, input, runtime, storage, ui } from './sdk.js'
 import { EVENTS, HOUSES, TRADES } from './data.js'
 import { HOUSE_AT, PITCHES, reachable, shopAt, SPOTS, spotOf, trade, weekOf, yours } from './town.js'
 import { costOf, market, rank, whyNot, worth } from './rules.js'
@@ -16,6 +16,16 @@ const kept = (key, fallback) => { try { return { ...fallback, ...JSON.parse(loca
 const keep = (key, value) => { try { localStorage.setItem(manifest.id + '/' + key, JSON.stringify(value)) } catch { /* this visit only */ } }
 const settings = kept('settings', { sound: true, speed: 1 }), best = kept('best', {}), taught = kept('taught', {})
 const sound = createSound(settings.sound)
+const buttons = input.createBindings({
+  id: manifest.id, actions: ['time', 'faster', 'cancel', 'journal', 'pause'],
+  more: { day: { label: 'One day', keys: ['KeyD'], pad: [3] }, until: { label: 'Until needed', keys: ['KeyN'], pad: [4] }, builds: { label: 'Build', keys: ['KeyB'] }, rivals: { label: 'Rivals', keys: ['KeyR'] } },
+  labels: { time: 'Run a week or pause', faster: 'Speed', cancel: 'Back', journal: 'Almanac', pause: 'Menu' },
+})
+input.touchStyle(buttons); void buttons.learnKeyboard()
+// The buttons that work now, for the How to play list.
+const keyLine = () => input.connectedPad()
+  ? `Gamepad: the cross or stick picks a place or a button and ${buttons.nameOfPad(0)} presses it. ${buttons.text('{time} runs a week or pauses, {day} one day, {until} until needed, {faster} speed, {journal} almanac, {cancel} goes back, {pause} menu.', 'pad')}`
+  : buttons.text('Keys: {time} runs a week or pauses, {day} one day, {until} until needed, {faster} speed, {builds} build, {journal} almanac, {rivals} rivals, {cancel} goes back, {pause} menu.')
 // A finger going down may not start sound, only one coming up. Every tap tries, because a phone call can stop it.
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
@@ -102,6 +112,8 @@ function show(next) {
 }
 function dialog(html) { ui.patch($('pick'), html); if (!$('pick').open) { $('pick').showModal(); $('pick').scrollTop = 0 } }
 $('pick').addEventListener('click', e => { if (e.target === $('pick')) $('pick').close() })
+// B on a pad asks the window to close, which a script has to do itself.
+$('pick').addEventListener('cancel', () => $('pick').close())
 
 // What the panel shows: one place on the street, a choice to confirm, the building list, a report, or home.
 let at = {}, said = '', idea = null
@@ -175,6 +187,7 @@ const doing = {
   rivals: () => dialog(screens.rivals(s)), goal: () => dialog(screens.goal(s)), mood: () => dialog(screens.mood(s)),
   books() { dialog(screens.books(s)); listWeeks() },
   close: () => $('pick').close(),
+  controls: () => { void input.openControls(buttons) },
   answer: ask,
   reply({ pick }) {
     const { id } = s.event
@@ -341,17 +354,24 @@ function renderFrame(now) {
     ghost: c?.type === 'open' ? c.args.trade : null, near: nearSpot(c?.args.spot ?? at.spot), pulse: !yours(s).length && !s.day ? 0 : null,
   })
 }
-function menu() { ui.patch($('menu'), screens.menu(settings)) }
+function menu() { ui.patch($('menu'), screens.menu(settings, keyLine())) }
 
-addEventListener('keydown', e => {
-  if (screen !== 'market' || game.paused || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('pick').open) return
-  // Space on a focused button presses that button.
-  if (e.key === ' ' && document.activeElement?.closest('button')) return
-  const key = { ' ': running ? 'hold' : s.event ? 'answer' : game.backlog ? 'goon' : 'week', d: 'day', n: 'until', s: 'speed', b: 'builds', a: 'almanac', r: 'rivals', x: at.choice ? 'back' : 'leave' }[e.key.toLowerCase()]
-  if (!key) return
-  doing[key]({})
-  e.preventDefault()
-})
+/** One action from a key or a pad button. False leaves it to the browser. */
+function onAction(name, event) {
+  if ($('pick').open) return name === 'cancel' ? $('pick').close() : false
+  if (event?.repeat) return
+  if (name === 'pause') {
+    if (event?.code === 'Escape') return false // ui.mountScene does that itself.
+    if (game.paused) return event ? scene.resume() : false // It goes on with Start by itself.
+    return scene.pause()
+  }
+  if (game.paused) return name === 'cancel' ? scene.resume() : false
+  if (screen !== 'market') return false
+  if (name === 'time') doing[running ? 'hold' : s.event ? 'answer' : game.backlog ? 'goon' : 'week']({})
+  else if (name === 'cancel') doing[at.choice ? 'back' : 'leave']({})
+  else doing[{ day: 'day', until: 'until', faster: 'speed', builds: 'builds', journal: 'almanac', rivals: 'rivals' }[name]]({})
+}
+input.listen(buttons, { go: onAction, menu: () => document.querySelector('dialog[open]') ?? ($('paused').hidden ? $('app') : $('paused')) })
 calm.addEventListener('change', () => street.still(calm.matches))
 street.still(calm.matches)
 
@@ -379,6 +399,7 @@ mount(runtime.createRuntime(manifest, market, saved?.seed ?? 1, saved ?? undefin
 show('title')
 if (recorder) { const host = document.createElement('div'); $('menu').after(host); debug.recorderPanel(recorder, host) }
 artReady.then(() => render())
+buttons.onChange(menu)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.cobbleRow = { view: () => game.view(), backlog: () => game.backlog, screen: () => screen, running: () => !!running, folk: () => street.folk }

@@ -17,7 +17,7 @@ const alias = Object.fromEntries(Object.keys(JSON.parse(readFileSync('sdk/releas
 const setup = (html: string) => `import 'fake-indexeddb/auto'
 import { JSDOM } from 'jsdom'
 const { window: page } = new JSDOM(${JSON.stringify('<!doctype html><body>' + html)}, { url: 'http://localhost/', pretendToBeVisual: true })
-for (const key of ['document','HTMLElement','Event','KeyboardEvent','MouseEvent','AbortController','AbortSignal','requestAnimationFrame','cancelAnimationFrame','location','localStorage'])
+for (const key of ['document','Element','HTMLElement','Event','KeyboardEvent','MouseEvent','AbortController','AbortSignal','requestAnimationFrame','cancelAnimationFrame','location','localStorage'])
   Object.defineProperty(globalThis, key, { value: typeof page[key] === 'function' && /^[a-z]/.test(key) ? page[key].bind(page) : page[key], configurable: true, writable: true })
 globalThis.window = page
 `

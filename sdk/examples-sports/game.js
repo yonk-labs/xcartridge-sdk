@@ -1,5 +1,5 @@
 // The shell: saves, input, sound and the live game's clock. Rules live in rules.js, screens in screens.js.
-import { debug, runtime, storage, ui } from './sdk.js'
+import { debug, input, runtime, storage, ui } from './sdk.js'
 import { league, why, myGame, sweetener, clubOf, find, table, clubName } from './rules.js'
 import * as Screens from './screens.js'
 import { drawCourt, reveal } from './court.js'
@@ -15,6 +15,9 @@ const settings = { sound: true, speed: 'Normal' }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(manifest.id + '/settings'))) } catch { /* blocked or empty */ }
 const keepSettings = () => { try { localStorage.setItem(manifest.id + '/settings', JSON.stringify(settings)) } catch { /* this visit only */ } }
 const sound = sounds(settings.sound)
+// A career has the id of the game, and so do the player's changes to the controls.
+const buttons = input.createBindings({ id: manifest.id, actions: ['cancel', 'pause'], labels: { cancel: 'Back' } })
+input.touchStyle(buttons); void buttons.learnKeyboard()
 document.addEventListener('pointerup', () => sound.unlock(), true)
 document.addEventListener('keydown', () => sound.unlock(), true)
 
@@ -285,6 +288,24 @@ function flipSound() {
 $('sound').textContent = settings.sound ? 'Sound: on' : 'Sound: off'
 $('sound').onclick = flipSound
 $('help').onclick = () => { v.sheet = 'help'; draw() }
+$('controls').onclick = () => { void input.openControls(buttons) }
+// B on a pad asks the window to close, which a script has to do itself.
+$('sheet').addEventListener('cancel', () => $('sheet').close())
+/** One action from a key or a pad button. False leaves it to the browser. */
+function onAction(name, event) {
+  if (!game || event?.repeat) return false
+  if (name === 'pause') {
+    if (event?.code === 'Escape' || v.sheet) return false // ui.mountScene does Escape itself.
+    if (game.paused) return event ? scene.resume() : false // It goes on with Start by itself.
+    return scene.pause()
+  }
+  if (v.sheet) v.sheet = v.sheet.from ?? null
+  else if (game.paused) return scene.resume()
+  else if (v.start) v.start = null
+  else return false
+  draw()
+}
+input.listen(buttons, { go: onAction, menu: () => $('sheet').open ? $('sheet') : !$('paused').hidden ? $('paused') : game ? $('app') : $('title') })
 $('leave').onclick = async () => {
   await save()
   // A failed or blocked write must not cost the career while the page is open.

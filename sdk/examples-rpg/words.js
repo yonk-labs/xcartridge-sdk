@@ -1,5 +1,4 @@
 // Numbers and rules turned into short text. All screens share it, so a skill reads the same everywhere.
-import { rpgui } from './sdk.js'
 import { CLASSES, ITEMS, KINDS, SKILLS, STATUSES } from './data.js'
 import { PEOPLE, questOf } from './quests.js'
 import { placeOf, thingOf } from './places.js'
@@ -11,8 +10,6 @@ export const cap = text => text.charAt(0).toUpperCase() + text.slice(1)
 export const things = items => Object.entries(items ?? {}).filter(([, n]) => n).map(([k, n]) => (n > 1 ? n + ' ' : '') + (ITEMS[k]?.name ?? k).toLowerCase())
 export const itemName = i => ITEMS[i.key].name + (i.rank ? ' +' + i.rank : '')
 export const givesText = gives => Object.entries(gives).map(([k, n]) => `${signed(n)} ${STAT[k]}`).join(', ')
-/** What changes when somebody puts this on: green for better, red for worse. */
-export const changes = (before, after) => rpgui.compareStats(before, after).map(c => `<span class="${c.delta > 0 ? 'good' : 'bad'}">${signed(c.delta)} ${STAT[c.stat]}</span>`).join(', ') || 'no change'
 export const status = id => STATUSES.find(x => x.id === id)
 
 const WHO = { foe: 'one foe', foes: 'every foe', ally: 'one friend', allies: 'the whole party', self: 'yourself', fallen: 'a fallen friend' }

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Map table</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,"></head>
+<body>
+<div id="view"></div>
+<div id="pad" hidden><i></i></div>
+<button id="use" type="button" hidden></button>
+<p id="where" role="status">Loading</p>
+
+<aside id="panel" aria-label="Map options">
+  <header><h1>Map table</h1><button id="fold" type="button" aria-expanded="true" aria-controls="tools">Hide</button></header>
+  <div id="tools">
+    <div class="two"><button id="walk" type="button">Walk</button><button id="above" type="button">From above</button></div>
+    <fieldset><legend>Town</legend><div id="town"></div>
+      <div class="seed"><label>Seed <input id="seed" type="number" min="0" step="1" inputmode="numeric"></label><button id="dice" type="button">Another one</button></div>
+    </fieldset>
+    <fieldset><legend>Doors</legend><button id="out" type="button" hidden>Back to the street</button><div id="floors" class="row"></div><ul id="doors"></ul></fieldset>
+    <fieldset><legend>One place on its own</legend><div id="place"></div>
+      <div class="two"><button id="open" type="button">Open it</button><button id="reroll" type="button">Another one</button></div>
+    </fieldset>
+    <fieldset><legend>Look and feel</legend>
+      <label>Style <select id="style"></select></label>
+      <div id="outside" class="pairs"></div>
+      <div id="inside" class="pairs" hidden></div>
+      <div id="surface" class="pairs"></div>
+      <div class="two"><button id="plain" type="button">As it was</button><button id="keep" type="button">Copy style</button></div>
+    </fieldset>
+    <fieldset><legend>Use it in your game</legend>
+      <pre id="code"></pre>
+      <div class="two"><button id="copy" type="button">Copy code</button><button id="check" type="button">Check every door</button></div>
+      <div class="two"><button id="text" type="button">Copy as text</button><button id="file" type="button">Save as file</button></div>
+      <p id="said" role="status"></p>
+    </fieldset>
+  </div>
+</aside>
+<script type="module" src="./maps.js"></script></body></html>

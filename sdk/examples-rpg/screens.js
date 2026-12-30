@@ -1,12 +1,12 @@
 // Every menu screen as a string of HTML, made from the state. game.js puts it on the page and handles the taps.
 // A button says what it does with data-do and more data fields.
-import { inventory, quests } from './sdk.js'
-import { BAG, CLASSES, FRIENDS, ITEMS, SHOPS, SKILLS, SLOTS, TREE, XP } from './data.js'
-import { PEOPLE, QUESTS, ROAD, questOf } from './quests.js'
+import { quests } from './sdk.js'
+import { CLASSES, FRIENDS, ITEMS, SKILLS, TREE, XP } from './data.js'
+import { QUESTS, ROAD, questOf } from './quests.js'
 import { thingOf } from './places.js'
-import { AWARDS, awardRows, beside, canLearn, canWear, classOf, count, epilogue, facts, forgeLit, gives, goal, health, holds, jobsNow, lacks, legTo, levelOf, nameOf, news, nodeOf, openNow, points, recipes, sheet, stations, stoneIn, worn } from './rules.js'
-import { cap, changes, costText, forWhom, givesText, itemName, list, modsText, nameAt, placeName, skillText, STAT, things, wants } from './words.js'
-import { face, picture } from './art.js'
+import { AWARDS, awardRows, canLearn, classOf, count, epilogue, facts, gives, goal, health, holds, jobsNow, legTo, levelOf, nameOf, news, nodeOf, openNow, points, sheet } from './rules.js'
+import { cap, costText, modsText, nameAt, placeName, skillText, STAT, things, wants } from './words.js'
+import { picture } from './art.js'
 
 export const button = (label, action, data = {}, { cls = '', off = false } = {}) => `<button type="button" data-do="${action}" data-key="${action}${Object.values(data).join('-')}" ${Object.entries(data).map(([k, v]) => `data-${k}="${v}"`).join(' ')} class="${cls}" ${off ? 'disabled' : ''}>${label}</button>`
 const icon = key => picture(['items', ITEMS[key].art], 40, 'icon')
@@ -60,27 +60,6 @@ function person(s, id) {
     <p class="dim">${['attack', 'power', 'defense', 'speed', 'maxFocus', 'regen'].map(k => `<span>${cap(STAT[k])} <b>${stats[k]}</b></span>`).join(' ')}</p><p class="dim">Strike does ${kind} damage.</p></div></div>`
 }
 
-export function bagScreen(s, { who }) {
-  const { stats } = sheet(s, who), mine = s.bag.items.filter(i => i.place === 'bag'), loose = type => mine.filter(i => !i.slot && ITEMS[i.key].type === type)
-  const slots = Object.entries(SLOTS).map(([slot, name]) => {
-    const i = worn(s, who, slot), stone = stoneIn(s, i)
-    return i ? row(i.key, itemName(i), `${name}. ${givesText(gives(i))}${ITEMS[i.key].kind ? '. Strikes with ' + ITEMS[i.key].kind : ''}${stone ? '. Holds a ' + ITEMS[stone.key].name.toLowerCase() : ''}`, slot === 'weapon' ? '' : button('Take off', 'unequip', { id: i.id }), 'slot' + slot)
-      : `<li class="item empty" data-key="slot${slot}"><i class="icon"></i><div><b>${name}</b><small>Nothing worn</small></div></li>`
-  }).join('')
-  const gear = mine.filter(i => !i.slot && ['weapon', 'gear'].includes(ITEMS[i.key].type)).map(i => canWear(s, who, i)
-    ? row(i.key, itemName(i), changes(stats, sheet(s, who, i).stats) + (ITEMS[i.key].kind ? `. Strikes with ${ITEMS[i.key].kind}` : ''), button('Wear', 'equip', { id: i.id, who }), i.id)
-    : row(i.key, itemName(i), `Only a ${forWhom(i.key)} can use it`, '', i.id)).join('')
-  const weapon = worn(s, who, 'weapon'), fits = weapon && ITEMS[weapon.key].sockets.length
-  const stones = loose('stone').filter(i => !s.bag.items.some(w => w.parts.includes(i.id))).map(i => row(i.key, ITEMS[i.key].name, ITEMS[i.key].text + (fits ? '' : ' A worn weapon has no place for one.'), button('Fit', 'fit', { id: weapon?.id, part: i.id }, { off: !fits }), i.id)).join('')
-  const story = Object.entries(facts(s).metrics).filter(([k, n]) => k.startsWith('item:') && n > 0).map(([k]) => k.slice(5))
-  return frame('Bag', `${person(s, who)}<h3>Worn</h3><ul>${slots}</ul>
-    ${gear ? `<h3>Can be worn</h3><ul>${gear}</ul>` : ''}${stones ? `<h3>Stones</h3><ul>${stones}</ul>` : ''}
-    <h3>Goods</h3><ul>${loose('goods').map(i => row(i.key, `${ITEMS[i.key].name} × ${i.count}`, ITEMS[i.key].text, i.key === 'bread' ? button('Eat', 'eat', {}, { off: s.party.every(p => p.share >= 1) }) : '', i.id)).join('') || '<li class="dim">None. Hesk sells some at the inn.</li>'}</ul>
-    <h3>Materials</h3><ul>${Object.keys(ITEMS).filter(k => ITEMS[k].type === 'material').map(k => row(k, `${ITEMS[k].name} × ${count(s, k, 'bag')}`, ITEMS[k].found)).join('')}</ul>
-    ${story.length || loose('keepsake').length ? `<h3>Carried for somebody</h3><p>${cap(list([...story.map(k => STORY[k] ?? k), ...loose('keepsake').map(i => ITEMS[i.key].name)]))}. The story needs it, so it cannot be sold or used up.</p>` : ''}`, people(s, who, 'bag'))
-}
-const STORY = { key: 'the store room key', clapper: 'the iron clapper', ring: 'Hesk\'s ring', ladle: 'the good ladle', letters: 'a bundle of letters' }
-
 export function skillsScreen(s, { who }) {
   const { taken } = s.party.find(p => p.id === who), { stats, skills } = sheet(s, who), left = points(s, who), owner = classOf(s, who), level = levelOf(s)
   const node = n => {
@@ -116,47 +95,11 @@ export function journalScreen(s) {
     <h3>Awards</h3><ul class="awards">${awardRows(s).map(a => `<li class="${a.unlocked ? 'got' : ''}"><b>${a.name}</b> <small>${a.text}${a.goal > 1 && !a.unlocked ? ` (${Math.min(a.count, a.goal)} of ${a.goal})` : ''}</small></li>`).join('')}</ul>`)
 }
 
-const GROUPS = [['Weapons', d => d.type === 'weapon'], ['Clothes and charms', d => d.type === 'gear'], ['Stones for a weapon', d => d.type === 'stone'], ['To use up', d => ['goods', 'keepsake'].includes(d.type)]]
-export function craftScreen(s) {
-  const at = stations(s), pot = at.includes('pot'), held = s.party.map(p => CLASSES[classOf(s, p.id)].weapon)
-  // Older weapons and clothes than anybody still wears are left out, so the list stays short.
-  const outgrown = d => ['weapon', 'body'].includes(d.slot) && s.party.filter(p => !d.weapon || CLASSES[classOf(s, p.id)].weapon === d.weapon).every(p => (ITEMS[worn(s, p.id, d.slot)?.key]?.tier ?? 0) > d.tier)
-  const shown = recipes(s).filter(({ key }) => { const d = ITEMS[key]; return pot === (d.make === 'pot') && (!d.weapon || held.includes(d.weapon)) && !outgrown(d) })
-  const entry = ({ key }) => {
-    const d = ITEMS[key], need = lacks(s, key), short = need.filter(x => x.have < x.need), cold = !at.includes(d.make)
-    const who = d.slot && s.party.filter(p => canWear(s, p.id, { key }))
-    const text = d.slot ? who.map(p => `${nameOf(p.id)}: ${changes(sheet(s, p.id).stats, sheet(s, p.id, { key, rank: 0, parts: [] }).stats)}`).join('<br>') + (d.kind ? `<br>Strikes with ${d.kind}` : '') : d.text
-    return `<li class="item make" data-key="${key}">${icon(key)}<div><b>${d.name}</b> <small>${text}</small>
-      <small class="need">${need.map(x => `<span class="${x.have < x.need ? 'bad' : 'good'}">${ITEMS[x.key].name} ${x.have}/${x.need}</span>`).join(' ')}</small>
-      ${cold ? '<small class="warn">Needs a burning forge.</small>' : short.length ? `<small class="warn">${short.map(x => `${ITEMS[x.key].name}: ${ITEMS[x.key].found}`).join(' ')}</small>` : ''}</div>
-      <div class="acts">${button('Make', 'craft', { item: key }, { cls: short.length || cold ? '' : 'main', off: !!short.length || cold })}</div></li>`
-  }
-  const known = shown.filter(r => r.known), learnable = shown.filter(r => !r.known && ITEMS[r.key].from)
-  const ready = r => lacks(s, r.key).every(x => x.have >= x.need) && at.includes(ITEMS[r.key].make)
-  const upgrades = s.bag.items.filter(i => i.place === 'bag' && ITEMS[i.key].upgrades?.length > i.rank).map(i => { const cost = ITEMS[i.key].upgrades[i.rank], who = i.slot && nameOf(i.slot.split(':')[0]); return row(i.key, `${itemName(i)}${who ? ` (${who})` : ''}`, `+2 ${i.slot?.endsWith('weapon') || ITEMS[i.key].slot === 'weapon' ? STAT[Object.keys(ITEMS[i.key].gives)[0]] : 'defense'} for ${cost} coins`, button('Improve', 'upgrade', { id: i.id }, { off: !forgeLit(s) || s.bag.cash < cost }), 'up' + i.id) }).join('')
-  const apart = s.bag.items.filter(i => i.place === 'bag' && !i.slot && ITEMS[i.key].salvage).map(i => { const flag = ITEMS[i.key].needs?.flag; return row(i.key, itemName(i), `Gives ${list(things(ITEMS[i.key].salvage))}${flag?.startsWith('learned:') && !s.flags.includes(flag) ? ', and teaches you to make it' : ''}`, button('Take apart', 'salvage', { id: i.id }), 'apart' + i.id) }).join('')
-  return frame(pot ? 'Sedge\'s cauldron' : 'Maren\'s forge', `${pot ? '' : forgeLit(s) ? '' : '<p class="tip">The forge is cold. Maren can still beat simple things out of cold ore.</p>'}
-    ${GROUPS.map(([name, test]) => { const all = known.filter(r => test(ITEMS[r.key])).sort((a, b) => ready(b) - ready(a)); return all.length ? `<h3>${name}</h3><ul>${all.map(entry).join('')}</ul>` : '' }).join('')}
-    ${pot ? '' : `${upgrades ? `<h3>Improve <small>You have ${s.bag.cash} coins</small></h3><ul>${upgrades}</ul>` : ''}${apart ? `<h3>Take apart</h3><ul>${apart}</ul>` : ''}`}
-    ${learnable.length ? `<h3>Not known yet</h3><ul>${learnable.map(r => row(r.key, ITEMS[r.key].name, ITEMS[r.key].from + '.')).join('')}</ul>` : ''}`)
-}
-
-export function shopScreen(s, { shop }) {
-  const sell = s.bag.items.filter(i => i.place === 'bag' && !i.slot && ITEMS[i.key].sell && !s.bag.items.some(w => w.parts.includes(i.id)))
-  return frame(`${PEOPLE[shop].name}'s shop`, `<p>You have <b class="gold">${s.bag.cash} coins</b>.</p><h3>Buy</h3><ul>${SHOPS[shop].map(k => row(k, ITEMS[k].name, `${ITEMS[k].text ?? 'For crafting.'} You have ${count(s, k, 'bag')}.`, button(`${ITEMS[k].buy} coins`, 'buy', { item: k }, { off: s.bag.cash < ITEMS[k].buy }), 'buy' + k)).join('')}</ul>
-    ${sell.length ? `<h3>Sell</h3><ul>${sell.map(i => row(i.key, itemName(i) + (i.count > 1 ? ` × ${i.count}` : ''), `One for ${ITEMS[i.key].sell} coins`, button('Sell one', 'sell', { id: i.id }), 'sell' + i.id)).join('')}</ul>` : ''}`)
-}
-
-export function chestScreen(s) {
-  const side = (place, label, action) => s.bag.items.filter(i => i.place === place && !i.slot).map(i => row(i.key, itemName(i) + (i.count > 1 ? ` × ${i.count}` : ''), ITEMS[i.key].text ?? givesText(gives(i)), button(label, action, { id: i.id }), action + i.id)).join('') || '<li class="dim">Empty</li>'
-  return frame('Chest at the inn', `<p class="dim">Your bag holds ${BAG.capacity} stacks. What does not fit comes here by itself.</p><h3>In the chest</h3><ul>${side('vault', 'Take', 'withdraw')}</ul><h3>In your bag</h3><ul>${side('bag', 'Put in', 'store')}</ul>`)
-}
-
-export const menuScreen = (s, { sound, fast, sure }) => frame('Menu', `<div class="pair">${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}${button('Fights: ' + (fast ? 'fast' : 'normal speed'), 'fast')}</div>
+export const menuScreen = (s, { sound, fast, sure, keys }) => frame('Menu', `<div class="pair">${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}${button('Fights: ' + (fast ? 'fast' : 'normal speed'), 'fast')}${button('Controls', 'controls')}</div>
   <h3>How to play</h3><ul class="help"><li>Tap the ground to walk. Tap somebody or something to walk up and use it.</li><li>Walk there on the goal card takes you to the next step. It stops before a fight.</li>
   <li>! is a step of the story, ? is a job, new is something that was not here before.</li><li>In a fight, foes show what they will do next. Pick a skill, pick a target, and read the number before you use it.</li>
   <li>If the party falls you wake at the last place you rested. You keep everything but a few coins.</li><li>The game saves after every move.</li></ul>
-  <p class="keys">Keys: arrows or WASD walk, Enter uses what is next to you, B bag, K skills, J journal, G walk there, Esc closes or opens the menu. In a fight: 1 to 9 pick a skill, Tab a target, Enter uses it.</p>
+  <p class="keys">${keys}</p>
   <div class="pair">${button('Title', 'title')}${button(sure ? 'Yes, give up this game' : 'Start over', 'classes')}</div>`)
 
 /** What a finished story line changed: said once, in full, when it happens. */

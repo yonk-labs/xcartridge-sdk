@@ -1,0 +1,5 @@
+textures, library   CC0 from https://ambientcg.com, 512 pixels
+textures/c_*, e_*, t_*, comic, cel, toon   made with an AI image generator for the builders, MIT, see LICENSE.txt
+textures/foliage    made for the builders, MIT, see LICENSE.txt
+models              made with an AI model generator for the builders, MIT, see LICENSE.txt
+models/goods*.json  food and garden tools from the Kenney kits (kenney.nl, CC0), the rest made for the builders, MIT, see LICENSE.txt

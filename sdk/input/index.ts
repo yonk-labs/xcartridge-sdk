@@ -1,6 +1,9 @@
 import { TapLatch, type LatchConfig } from '../../packages/input-latch/src/input-latch.js'
 export { TapLatch }
 export type { TickInput } from '../../packages/input-latch/src/input-latch.js'
+export { shooterControls, type ShooterControlsOptions, type ShooterDevice } from './shooter.js'
+export { STANDARD, canBind, createBindings, padNames, type Action, type Bindings, type BindingsOptions, type ControlOptions, type StandardAction } from './bindings.js'
+export { controlsScreen, listen, moveFocus, openControls, touchStyle, walkMenu } from './screen.js'
 
 /** Converts a drag offset into an x and y direction of length 0 to 1, with a dead zone. */
 export function stick(dx: number, dy: number, radius: number, deadZone = 0.15) {
@@ -11,7 +14,7 @@ export function stick(dx: number, dy: number, radius: number, deadZone = 0.15) {
 }
 
 // Controls opt in via data-action. Multiple physical sources can hold one action.
-export function bindInput(root: HTMLElement, config: LatchConfig, keys: Record<string,string>, active: () => boolean) {
+export function bindInput(root: HTMLElement, config: LatchConfig, keys: Readonly<Record<string,string>>, active: () => boolean) {
   const abort = new AbortController()
   const opts = { signal: abort.signal }
   const latch = new TapLatch(config)
@@ -27,6 +30,7 @@ export function bindInput(root: HTMLElement, config: LatchConfig, keys: Record<s
     sources.delete(id)
     if (action && ![...sources.values()].includes(action)) latch.setHeld(action,false)
   }
+  const walk = (name: string | undefined) => name && Object.values(keys).includes(name) ? name : undefined
   let neutralRequired = false
   function clear() { sources.clear(); latch.reset(); neutralRequired = true }
   window.addEventListener('keydown', e => {
@@ -37,10 +41,16 @@ export function bindInput(root: HTMLElement, config: LatchConfig, keys: Record<s
     down(e.code,keys[e.code])
   }, opts)
   window.addEventListener('keyup', e => up(e.code), opts)
+  // A player may have put an action on the mouse.
+  const free = (e: Event) => !(e.target instanceof Element && e.target.closest('button,a,input,select,textarea,summary,[data-action]'))
+  window.addEventListener('mousedown', e => { const code = 'Mouse' + e.button; if (Object.hasOwn(keys,code) && active() && free(e)) { e.preventDefault(); down(code,keys[code]) } }, opts)
+  window.addEventListener('mouseup', e => up('Mouse' + e.button), opts)
+  window.addEventListener('contextmenu', e => { if (Object.hasOwn(keys,'Mouse2') && active() && free(e)) e.preventDefault() }, opts)
+  window.addEventListener('wheel', e => { const code = e.deltaY > 0 ? 'WheelDown' : 'WheelUp'; if (Object.hasOwn(keys,code) && active()) { e.preventDefault(); latch.tap(keys[code]) } }, { ...opts, passive: false })
   // A clicked button keeps focus, so Space would press it again instead of acting in
   // the game. Keyboard focus stays: a click made with a key has no detail count.
-  if (keys.Space || keys.Enter) window.addEventListener('click', e => {
-    if (e.detail && e.target instanceof Element) e.target.closest<HTMLElement>('button,a')?.blur()
+  window.addEventListener('click', e => {
+    if ((keys.Space || keys.Enter) && e.detail && e.target instanceof Element) e.target.closest<HTMLElement>('button,a')?.blur()
   }, { ...opts, capture: true })
   window.addEventListener('blur', clear, opts)
   document.addEventListener('visibilitychange', clear, opts)
@@ -61,17 +71,51 @@ export function bindInput(root: HTMLElement, config: LatchConfig, keys: Record<s
     }, opts)
   return {
     clear,
-    pollPad(pad: Gamepad | null, buttons: readonly string[]) {
+    /** `buttons` is a list by number, or the `pad` of `createBindings`. With that one the left stick and a free d-pad also
+     *  hold `left`, `right`, `up` and `down`, if `keys` has them. */
+    pollPad(pad: Gamepad | null, buttons: readonly string[] | Readonly<Record<number,string>>) {
       if (!active()) { clear(); return }
       if (neutralRequired && !pad?.buttons.some(b => b.pressed)) neutralRequired = false
-      buttons.forEach((action,i) => {
+      for (let i = 0; i < 17; i++) {
+        const action = buttons[i] ?? (Array.isArray(buttons) ? undefined : walk(['up','down','left','right'][i-12]))
         if (action && pad?.buttons[i]?.pressed && !neutralRequired) down('g'+i,action)
         else up('g'+i)
-      })
+      }
+      if (!Array.isArray(buttons)) for (const [axis,sign,name] of [[0,-1,'left'],[0,1,'right'],[1,-1,'up'],[1,1,'down']] as const) {
+        const action = walk(name)
+        if (action && (pad?.axes[axis] ?? 0) * sign > 0.4) down('s'+name,action)
+        else up('s'+name)
+      }
     },
     flush() { if (!active()) clear(); return latch.flush() },
     dispose() { abort.abort(); clear() },
   }
+}
+
+/** Runs `go` when a button is pressed, also while another finger holds a stick. Browsers send a click only for a
+ *  finger that is alone, so `onclick` misses the second thumb. Mouse, keys and screen readers still use the click.
+ *  Use it for buttons that are pressed during play. Returns a function that removes it. */
+export function onPress(button: HTMLButtonElement, go: () => void) {
+  const abort = new AbortController(), { signal } = abort
+  button.addEventListener('touchstart', e => {
+    e.preventDefault() // No click follows, which could land on whatever `go` puts under the finger.
+    if (!button.disabled) go()
+  }, { signal, passive: false })
+  button.addEventListener('click', go, { signal })
+  return () => abort.abort()
+}
+
+/** Put it on anything a finger drags across: a look area, a stick, a map. Without it, Chromium takes the end of a
+ *  quick drag for a fling, and the next tap within about 300 ms only stops that: the button gets its pointer events
+ *  and never a click. Touches on `target` then make no click or mouse events of their own, so read pointer events
+ *  there. Buttons inside it still work. `mapPointer` does this itself. Returns a function that removes it. */
+export function noFling(target: HTMLElement) {
+  const abort = new AbortController()
+  target.addEventListener('touchstart', e => {
+    const button = e.target instanceof Element && e.target.closest('button,a,input,select,textarea')
+    if (e.cancelable && (!button || button === target)) e.preventDefault()
+  }, { signal: abort.signal, passive: false })
+  return () => abort.abort()
 }
 
 /** A position in CSS pixels from the top left of the element. */
@@ -93,7 +137,7 @@ export function mapPointer(target: HTMLElement, on: {
   hover?(at: Point | null): void
 }, slop = 10) {
   const abort = new AbortController(), opts = { signal: abort.signal }
-  const held = new Map<number, Point>()
+  const held = new Map<number, Point>(), keepClicks = noFling(target)
   let start: Point = { x: 0, y: 0 }, last = start, spread = 0
   let button = 0, dragging = false
   let using: ReturnType<NonNullable<typeof on.grab>>
@@ -152,7 +196,7 @@ export function mapPointer(target: HTMLElement, on: {
     measure()
   }
   for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) target.addEventListener(kind, end, opts)
-  target.addEventListener('pointerleave', () => { if (!held.size) on.hover?.(null) }, opts)
+  target.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !held.size) on.hover?.(null) }, opts)
   target.addEventListener('contextmenu', e => e.preventDefault(), opts)
   target.addEventListener('wheel', e => {
     e.preventDefault()
@@ -163,6 +207,7 @@ export function mapPointer(target: HTMLElement, on: {
   return () => {
     if (abort.signal.aborted) return
     abort.abort()
+    keepClicks()
     held.clear()
     stopUsing('cancel')
     target.style.touchAction = touchAction

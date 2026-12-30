@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps and keys. Rules live in rules.js and battle.js, drawing in board.js.
-import { debug, runtime, storage, ui } from './sdk.js'
+import { debug, input, runtime, storage, ui } from './sdk.js'
 import { CLASSES, FOES, PROPS, SKILLS } from './data.js'
 import { MAPS, goalText } from './maps.js'
 import { campaign } from './rules.js'
@@ -17,6 +17,15 @@ const kept = (key, fallback) => { try { return { ...fallback, ...JSON.parse(loca
 const keep = (key, value) => { try { localStorage.setItem(manifest.id + '/' + key, JSON.stringify(value)) } catch { /* this visit only */ } }
 const settings = kept('settings', { sound: true, fast: false }), won = kept('won', {})
 const sound = createSound(settings.sound)
+const buttons = input.createBindings({
+  id: manifest.id, actions: ['nextUnit', 'undo', 'endTurn', 'cancel', 'pause'], more: { foes: { label: 'Show foes', keys: ['KeyF'], pad: [3] } },
+  labels: { nextUnit: 'Next hero', pause: 'Menu' },
+})
+input.touchStyle(buttons); void buttons.learnKeyboard()
+// The buttons that work now, for the How to play list.
+const keyLine = () => input.connectedPad()
+  ? `Gamepad: the cross or stick picks a tile or a button and ${buttons.nameOfPad(0)} presses it. ${buttons.text('{nextUnit} next hero, {foes} foes, {endTurn} end turn, {cancel} cancel, {pause} menu.', 'pad')}`
+  : buttons.text('Keys: arrows look around, Enter picks, {nextUnit} next hero, 1 to 3 skills, {undo} undo, {foes} foes, {endTurn} end turn, {cancel} cancel, {pause} menu.')
 // A finger going down may not start sound, only one coming up. Every tap tries, because a phone call can stop it.
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
@@ -117,6 +126,7 @@ const doing = {
   about: ({ id }) => dialog(screens.about(s.heroes.find(h => h.id === id))),
   perk: ({ id, perk }) => { if (command('promote', { id, perk })) { sound.play('won'); $('pick').close(); show('camp') } },
   close: () => $('pick').close(),
+  controls: () => { void input.openControls(buttons) },
   deploy: () => { if (command('deploy')) { pointed(); last = []; show('battle') } },
   retreat() {
     if (!retreating.tap('retreat')) { at.leaving = true; return menu() }
@@ -136,6 +146,8 @@ document.addEventListener('click', e => {
 })
 function dialog(html) { $('pick').innerHTML = html; if (!$('pick').open) $('pick').showModal() }
 $('pick').addEventListener('click', e => { if (e.target === $('pick')) $('pick').close() })
+// B on a pad asks the window to close, which a script has to do itself.
+$('pick').addEventListener('cancel', () => $('pick').close())
 function tell(text) { if ($('live').textContent !== text) $('live').textContent = text }
 
 // ---- Battle ----
@@ -378,26 +390,42 @@ function render() { overlay(); panel() }
 function menu() {
   const fighting = screen === 'battle' && !s.b.result
   ui.patch($('menu'), `${fighting ? `<p>${MAPS[s.b.map].name}. ${goalText(MAPS[s.b.map])}</p>` : ''}
-    <div class="pair"><button type="button" data-do="sound">Sound: ${settings.sound ? 'on' : 'off'}</button><button type="button" data-do="fast">Speed: ${settings.fast ? 'fast' : 'normal'}</button></div>
+    <div class="pair"><button type="button" data-do="sound">Sound: ${settings.sound ? 'on' : 'off'}</button><button type="button" data-do="fast">Speed: ${settings.fast ? 'fast' : 'normal'}</button><button type="button" data-do="controls">Controls</button></div>
     ${last.length && screen === 'battle' ? `<h3>What just happened</h3><p>${last.join(' ')}</p>` : ''}
     <h3>How to play</h3><ul><li>Each hero has 2 actions a turn, and one attack.</li><li>Tap once to look. Tap again, or press the button, to do it.</li><li>Boulders, crates and walls give 20% cover. Pines and arches give 40%. Only the side facing the shot counts, so go around.</li><li>A shot at somebody in the open does 1 more damage.</li><li>Blades and magic ignore cover.</li><li>! marks where a new foe arrives next round.</li></ul>
-    <p class="keys">Keys: arrows look around, Enter picks, N next hero, 1 to 3 skills, U undo, F foes, T end turn, X cancel, Esc menu.</p>
+    <p class="keys">${keyLine()}</p>
     <div class="pair">${fighting ? `<button type="button" data-do="retreat" class="${at.leaving ? 'danger' : ''}">${at.leaving ? 'Yes, give up this battle' : 'Retreat'}</button>` : ''}<button type="button" data-do="title">Title</button></div>
     ${at.leaving ? `<p class="warn">A retreat counts as a defeat. Second chances left: ${s.banners}.</p>` : ''}`)
 }
-addEventListener('keydown', e => {
-  if (screen !== 'battle' || game.paused || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('pick').open) return
-  const key = e.key.toLowerCase(), u = heroNow()
-  if (key === 'n') {
+/** One action from a key or a pad button. False leaves it to the browser. */
+function press(name, event) {
+  if ($('pick').open) return name === 'cancel' ? $('pick').close() : false
+  if (event?.repeat) return
+  if (name === 'pause') {
+    if (event?.code === 'Escape') return false // ui.mountScene does that itself.
+    if (game.paused) return event ? scene.resume() : false // It goes on with Start by itself.
+    return scene.pause()
+  }
+  if (game.paused) return name === 'cancel' ? scene.resume() : false
+  if (screen !== 'battle') return false
+  if (name === 'nextUnit') {
+    // Tab goes from hero to hero. From any other tile or button it still walks the page.
+    const on = document.activeElement?.closest?.('button,summary')
+    if (event?.code === 'Tab' && (event.shiftKey || (on && +on.dataset.cell !== heroNow()?.cell))) return false
     const list = fighters(s.b, 'hero').filter(h => h.actions > 0), next = list[(list.findIndex(h => h.id === at.hero) + 1) % list.length]
     if (next && !board.busy) { board.focusCell(next.cell); clear(); at.foe = null; at.hero = next.id; render() }
-  } else if ('123'.includes(key) && u) { const k = skillsOf(u)[key - 1]; if (k) pickSkill(k) }
-  else if (key === 'u') undo()
-  else if (key === 'f') doing.foes()
-  else if (key === 't') endTurn()
-  else if (key === 'x') doing.cancel()
-  else return
-  e.preventDefault()
+  } else if (name === 'undo') undo()
+  else if (name === 'foes') doing.foes()
+  else if (name === 'endTurn') endTurn()
+  else if (name === 'cancel') doing.cancel()
+  else return false
+}
+input.listen(buttons, { go: press, menu: () => document.querySelector('dialog[open]') ?? ($('paused').hidden ? $('app') : $('paused')) })
+// Digits pick from the row of skills.
+addEventListener('keydown', e => {
+  if (screen !== 'battle' || game.paused || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('pick').open || !/^[1-3]$/.test(e.key)) return
+  const u = heroNow(), k = u && skillsOf(u)[e.key - 1]
+  if (k) { e.preventDefault(); pickSkill(k) }
 })
 function style() { board.style({ still: calm.matches, fast: settings.fast }) }
 calm.addEventListener('change', style)
@@ -426,6 +454,7 @@ mount(runtime.createRuntime(manifest, campaign, 1, saved ?? undefined))
 show('title')
 if (recorder) debug.recorderPanel(recorder)
 artReady.then(() => { board.refresh() })
+buttons.onChange(menu)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.stonePass = { view: () => game.view(), busy: () => board.busy, screen: () => screen }

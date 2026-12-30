@@ -9,11 +9,11 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@xcartridge/contracts": "2.0.0-alpha.26",
-    "@xcartridge/runtime": "2.0.0-alpha.26",
-    "@xcartridge/storage": "2.0.0-alpha.26",
-    "@xcartridge/testkit": "2.0.0-alpha.26",
-    "@xcartridge/ui": "2.0.0-alpha.26"
+    "@xcartridge/contracts": "2.0.0-alpha.27",
+    "@xcartridge/runtime": "2.0.0-alpha.27",
+    "@xcartridge/storage": "2.0.0-alpha.27",
+    "@xcartridge/testkit": "2.0.0-alpha.27",
+    "@xcartridge/ui": "2.0.0-alpha.27"
   },
   "devDependencies": {
     "@types/node": "^26.0.1",

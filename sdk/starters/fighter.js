@@ -1,5 +1,5 @@
-import {combat} from './sdk.js'
-import {play,canvas} from './shell.js'
+import {combat,input} from './sdk.js'
+import {play,canvas,manifest} from './shell.js'
 const {combos}=combat
 const c=canvas(360,200)
 const jab={id:'jab',startup:5,active:4,recovery:19,hitboxes:[{x:8,y:16,w:54,h:21}],
@@ -24,9 +24,12 @@ function paint(f,color,guard){
   c.restore()
 }
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['punch','kick','pause'],
+    more:{guard:{label:'Guard',keys:['KeyG'],pad:[1]}},labels:{punch:'Jab',kick:'Cross'}}),
   title:'Brass Ring',genre:'Fighter  /  Training bout',
-  goal:'You are teal. Jab to start. Chain a cross after contact or hold guard against the amber windup. Use buttons or J, K and G.',
-  buttons:{jab:'Jab',cross:'Cross',guard:'Guard'},hold:['guard'],controls:{priority:['guard','jab','cross']},keys:{KeyJ:'jab',KeyK:'cross',KeyG:'guard'},
+  goal:'You are teal. Jab to start. Chain a cross after contact or hold guard against the amber windup.',
+  tip:'Keys: {punch} jabs, {kick} crosses, {guard} guards.',
+  buttons:{jab:'Jab',cross:'Cross',guard:'Guard'},hold:['guard'],controls:{priority:['guard','punch','kick']},commands:{punch:'jab',kick:'cross'},
   init:()=>({blue:combos.createFighter({id:'blue',team:'a',x:151,hp:48}),
     red:combos.createFighter({id:'red',team:'b',x:209,facing:-1,hp:48}),guard:false,t:0,keys:[],started:false}),
   finished:done,

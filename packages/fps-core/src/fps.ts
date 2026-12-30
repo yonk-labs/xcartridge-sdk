@@ -109,6 +109,8 @@ export type FoeKind = {
   range: number
   /** Ticks of warning before an attack, then ticks until the next one can start. */
   windup: number; rest: number
+  /** Up to this many ticks more before the next attack, never the same twice, so a group does not keep time. */
+  spread?: number
   /** shoot and lob: the distance it likes to keep. */
   keep?: number
   /** Speed of a bolt or a charge per tick. */
@@ -131,8 +133,22 @@ export type Stats = {
   step: number
   /** What the player carries at the start, and the most of each store. */
   guns: string[]; ammo: Record<string, number>; most: Record<string, number>
+  // Four moves a game may give the player. A move that is left out does nothing.
+  /** How many times faster running is than walking. Only ahead, and never while firing. */
+  run?: number
+  /** Kneeling: the size then, and the share of the walking speed. Furniture and fences give cover, shots spread less, and foes who have
+   *  not noticed anybody notice later. */
+  crouch?: { tall: number; eye: number; speed: number }
+  /** A quick dash for `ticks`. Nothing hurts during the first `safe` of them, and `rest` ticks later it can be done again. `speed` is cells per tick. */
+  dodge?: { ticks: number; safe: number; speed: number; rest: number }
+  /** A kick at whoever stands in front, no further than `reach` from the edge of their body. It costs no ammunition, throws them back `push`
+   *  cells and breaks off their attack, but not a brute's, and nobody's twice in a row. `wait` is the ticks between two kicks. */
+  kick?: { damage: number; reach: number; push: number; wait: number }
 }
-export type World = { map: FpsMap; guns: Record<string, Gun>; foes: Record<string, FoeKind>; items: Record<string, ItemKind>; player: Stats }
+export type World = { map: FpsMap; guns: Record<string, Gun>; foes: Record<string, FoeKind>; items: Record<string, ItemKind>; player: Stats
+  /** Ticks between one foe that starts an attack and the next one. Without it a group that wakes together strikes together. */
+  turns?: number
+}
 
 /** Checks a game's data and puts it together. Things on the map that are foes or items are placed by `createState`. */
 export function makeWorld(world: Omit<World, 'player'> & { player?: Partial<Stats> }): World {
@@ -142,10 +158,16 @@ export function makeWorld(world: Omit<World, 'player'> & { player?: Partial<Stat
   need(player.guns.length && player.guns.every(g => Object.hasOwn(world.guns, g)), 'unknown starting gun')
   for (const [name, g] of Object.entries(world.guns)) need(g.damage > 0 && g.wait > 0 && !g.clip === !g.reload && !(g.splash && !g.speed), 'gun ' + name)
   for (const [name, f] of Object.entries(world.foes)) {
-    need(f.hp > 0 && f.speed >= 0 && f.radius > 0 && f.radius < 0.5 && f.tall > 0 && f.windup > 0, 'foe ' + name)
+    need(f.hp > 0 && f.speed >= 0 && f.radius > 0 && f.radius < 0.5 && f.tall > 0 && f.windup > 0 && (f.spread ?? 0) >= 0, 'foe ' + name)
     for (const p of [f, ...(f.phases ?? []).map(p => ({ ...f, ...p }))]) need(p.role === 'rush' || (p.role === 'lob' ? p.area! > 0 && p.flight! > 0 : p.shotSpeed! > 0) && (p.role !== 'brute' || p.area! > 0), 'foe ' + name)
   }
   for (const [name, i] of Object.entries(world.items)) need(!i.gun || Object.hasOwn(world.guns, i.gun), 'item ' + name)
+  need((world.turns ?? 0) >= 0, 'turns')
+  const { run, crouch, dodge, kick } = player
+  need(run === undefined || run >= 1, 'player run')
+  need(!crouch || crouch.tall > 0 && crouch.eye > 0 && crouch.eye <= player.eye && crouch.speed > 0, 'player crouch')
+  need(!dodge || dodge.ticks > 0 && dodge.safe >= 0 && dodge.safe <= dodge.ticks && dodge.speed > 0 && dodge.rest >= 0, 'player dodge')
+  need(!kick || kick.damage >= 0 && kick.reach > 0 && kick.push >= 0 && kick.wait > LAND, 'player kick')
   return { ...world, player }
 }
 
@@ -164,6 +186,14 @@ export type Player = {
   kick: number
   /** Aim help in radians: a shot this close to a foe is turned to it. */
   aid: number
+  /** Running now. */
+  fast?: boolean
+  /** Kneeling, or on the way down, and how far down: 0 is standing and 1 is kneeling. */
+  duck?: boolean; low?: number
+  /** The dodge: ticks left, ticks that nothing hurts, ticks until the next one, and the way it goes. */
+  dash?: { left: number; safe: number; rest: number; x: number; y: number }
+  /** The tick the last kick began. It lands a tenth of a second later. */
+  boot?: number
 }
 export type FoeMode = 'asleep' | 'walk' | 'windup' | 'charge' | 'broken'
 export type Foe = {
@@ -174,13 +204,17 @@ export type Foe = {
   /** The first tick it may attack again. */
   ready: number
   sees: boolean; phase: number
+  /** Flying back from a kick, in cells per tick. */
+  push?: { x: number; y: number }
+  /** The first tick a kick can throw it back again. */
+  firm?: number
 }
 export type Shot = { x: number; y: number; z: number; vx: number; vy: number; vz: number; by: string; mine: boolean; damage: number; splash: number; life: number }
 /** A place on the floor that is about to hurt. A `lane` runs from x, y to x2, y2. Draw it with radius `r`: nobody
  *  whose middle is outside is ever hit. `from` is where it was thrown, so an arc can be drawn. */
 export type FloorMark = { kind: 'burst' | 'lane'; x: number; y: number; z: number; x2: number; y2: number; r: number; born: number; due: number; damage: number; foe: number; hit: boolean; from: { x: number; y: number; z: number } }
 export type FpsEvent = {
-  type: 'shot' | 'hit' | 'break' | 'hurt' | 'pick' | 'door' | 'locked' | 'empty' | 'reload' | 'wake' | 'windup' | 'attack' | 'burst' | 'phase' | 'spark' | 'die'
+  type: 'shot' | 'hit' | 'break' | 'hurt' | 'pick' | 'door' | 'locked' | 'empty' | 'reload' | 'wake' | 'windup' | 'attack' | 'burst' | 'phase' | 'spark' | 'die' | 'dodge' | 'dodged' | 'kick'
   kind?: string; x: number; y: number; z: number; amount?: number; foe?: number
 }
 export type FpsState = {
@@ -197,7 +231,11 @@ export type FpsState = {
   events: FpsEvent[]
 }
 /** One tick of play. x is right and y is forward, each -1 to 1. `turn` and `look` are radians, right and up. */
-export type FpsInput = { x?: number; y?: number; turn?: number; look?: number; fire?: boolean; reload?: boolean; gun?: string }
+export type FpsInput = { x?: number; y?: number; turn?: number; look?: number; fire?: boolean; reload?: boolean; gun?: string
+  /** Held. */
+  run?: boolean
+  /** For one tick each: kneel or stand up, dodge the way the player walks (backwards when standing), and kick. */
+  crouch?: boolean; dodge?: boolean; kick?: boolean }
 
 const cellAt = (map: FpsMap, x: number, y: number) => Math.floor(y) * map.width + Math.floor(x)
 const floorAt = (map: FpsMap, x: number, y: number) => map.floors[cellAt(map, x, y)]
@@ -290,8 +328,13 @@ export function trace(world: World, s: { doors: number[] }, from: Point, to: Poi
 }
 /** True when nothing solid is between two points. This is the test for sight, for shots and for bursts. */
 export const clearLine = (world: World, s: { doors: number[] }, from: Point, to: Point) => trace(world, s, from, to).what === null
+/** How tall the player is now and how high the eyes are: less while kneeling. */
+export function stature(world: World, p: Player) {
+  const { tall, eye, crouch } = world.player, low = crouch ? p.low ?? 0 : 0
+  return low ? { tall: tall + (crouch!.tall - tall) * low, eye: eye + (crouch!.eye - eye) * low } : { tall, eye }
+}
 /** Where the player's eyes are. */
-export const eyes = (world: World, p: Player): Point => ({ x: p.x, y: p.y, z: p.z + world.player.eye })
+export const eyes = (world: World, p: Player): Point => ({ x: p.x, y: p.y, z: p.z + stature(world, p).eye })
 const middle = (world: World, f: Foe): Point => ({ x: f.x, y: f.y, z: f.z + world.foes[f.kind].tall / 2 })
 
 /** The direction a shot takes after aim help. With `aid` 0, or when already on a foe, it is the player's own aim. */
@@ -432,6 +475,7 @@ const note = (s: FpsState, type: FpsEvent['type'], at: Point, more: Partial<FpsE
 function hurtPlayer(s: FpsState, amount: number, from: Point, kind: string) {
   const p = s.player
   if (p.hp <= 0) return
+  if (p.dash?.safe) return note(s, 'dodged', from, { kind })
   p.hp = Math.max(0, p.hp - amount)
   note(s, 'hurt', from, { amount, kind })
   if (!p.hp) note(s, 'die', p, { kind })
@@ -468,6 +512,43 @@ function burst(world: World, s: FpsState, at: Point, r: number, damage: number, 
   if (inMark(world, s, area, s.player)) hurtPlayer(s, mine ? Math.ceil(damage / 3) : damage, at, by)
 }
 
+/** Fast at first, then slower. Other bodies do not stop it, walls do. */
+function dodge(world: World, s: FpsState, input: FpsInput, x: number, y: number) {
+  const p = s.player, { ticks, safe, speed, rest } = world.player.dodge!, d = p.dash ??= { left: 0, safe: 0, rest: 0, x: 0, y: 0 }
+  if (d.rest) d.rest--
+  if (input.dodge && !d.left && !d.rest) {
+    const ahead = facing(p.yaw)
+    if (!x && !y) y = -1
+    const long = length(x, y)
+    Object.assign(d, { left: ticks, safe, x: (ahead.x * y - ahead.y * x) / long + 0, y: (ahead.y * y + ahead.x * x) / long + 0 })
+    p.duck = false
+    note(s, 'dodge', p)
+  }
+  if (!d.left) return
+  const pace = speed * (0.55 + 0.9 * d.left / ticks)
+  slide(world, s, p, d.x * pace, d.y * pace, world.player.radius)
+  if (!--d.left) d.rest = rest
+}
+/** Ticks from the start of a kick until it lands. */
+const LAND = 6
+function kick(world: World, s: FpsState, input: FpsInput) {
+  const p = s.player, { damage, reach, push, wait } = world.player.kick!
+  if (input.kick && !p.dash?.left && (p.boot === undefined || s.t >= p.boot + wait)) { p.boot = s.t; note(s, 'kick', p) }
+  if (p.boot === undefined || s.t !== p.boot + LAND) return
+  const eye = eyes(world, p), away = (f: Foe) => length(f.x - p.x, f.y - p.y) - world.foes[f.kind].radius
+  const f = s.foes.filter(f => f.mode !== 'broken' && away(f) <= reach && Math.abs(f.z - p.z) < 1 && Math.abs(turnTo(p.yaw, bearing(f.x - p.x, f.y - p.y))) < 1 && clearLine(world, s, eye, middle(world, f))).sort((a, b) => away(a) - away(b))[0]
+  if (!f) return
+  hurtFoe(world, s, f, damage)
+  if (f.hp <= 0 || s.t < (f.firm ?? 0) || foeKind(world, f).role === 'brute') return
+  const far = length(f.x - p.x, f.y - p.y) || 1, first = push * (1 - SLOW)
+  f.push = { x: (f.x - p.x) / far * first + 0, y: (f.y - p.y) / far * first + 0 }
+  f.firm = s.t + 150
+  if (f.mode === 'windup') f.mode = 'walk'
+  f.ready = Math.max(f.ready, s.t + 45)
+}
+/** What is left of the speed of a push after each tick. */
+const SLOW = 0.82
+
 function control(world: World, s: FpsState, input: FpsInput) {
   const p = s.player, stats = world.player, { map } = world
   p.yaw = turnTo(0, p.yaw + (input.turn ?? 0))
@@ -475,9 +556,18 @@ function control(world: World, s: FpsState, input: FpsInput) {
   let x = clamp(input.x ?? 0, -1, 1), y = clamp(input.y ?? 0, -1, 1)
   const size = Math.max(1, length(x, y)), ahead = facing(p.yaw)
   x /= size; y /= size
+  if (stats.dodge) dodge(world, s, input, x, y)
+  // The legs are busy.
+  if (p.dash?.left) x = y = 0
+  if (stats.run) { p.fast = !!input.run && y > 0.3 && !input.fire && !p.dash?.left; if (p.fast) p.duck = false }
+  if (stats.crouch) {
+    if (input.crouch) p.duck = !p.duck
+    p.low = clamp((p.low ?? 0) + (p.duck ? 0.125 : -0.125), 0, 1)
+  }
+  const pace = stats.speed * (p.fast ? stats.run! : 1) * (stats.crouch ? 1 + (stats.crouch.speed - 1) * p.low! : 1)
   // `+ 0` turns -0 into 0, which JSON cannot hold.
-  p.vx += ((ahead.x * y - ahead.y * x) * stats.speed - p.vx) * 0.25
-  p.vy += ((ahead.y * y + ahead.x * x) * stats.speed - p.vy) * 0.25
+  p.vx += ((ahead.x * y - ahead.y * x) * pace - p.vx) * 0.25
+  p.vy += ((ahead.y * y + ahead.x * x) * pace - p.vy) * 0.25
   p.vx = (Math.abs(p.vx) < 1e-5 ? 0 : p.vx) + 0
   p.vy = (Math.abs(p.vy) < 1e-5 ? 0 : p.vy) + 0
   const bumps = (dx: number, dy: number) => s.foes.some(f => {
@@ -539,12 +629,13 @@ function shoot(world: World, s: FpsState, input: FpsInput) {
   }
   if (p.reload) return
   const spare = !gun.ammo || (p.ammo[gun.ammo] ?? 0) > 0
-  if (gun.clip && spare && (p.clip[name] <= 0 || (input.reload && p.clip[name] < gun.clip)) && s.t >= p.ready) {
+  // A reload that is asked for does not wait for the gun to settle, or a press right after a shot would be lost.
+  if (gun.clip && spare && (p.clip[name] <= 0 && s.t >= p.ready || input.reload && p.clip[name] < gun.clip)) {
     p.reload = s.t + gun.reload!
     note(s, 'reload', p, { kind: name })
     return
   }
-  if (!input.fire || s.t < p.ready) return
+  if (!input.fire || s.t < p.ready || p.dash?.left) return
   if (!canFire(world, p, name)) {
     note(s, 'empty', p, { kind: name })
     p.ready = s.t + 20
@@ -555,7 +646,7 @@ function shoot(world: World, s: FpsState, input: FpsInput) {
   if (gun.clip) p.clip[name]--
   else if (gun.ammo) p.ammo[gun.ammo]--
   note(s, 'shot', p, { kind: name })
-  const aim = aimHelp(world, s), eye = eyes(world, p), spread = (gun.spread ?? 0) + p.kick
+  const aim = aimHelp(world, s), eye = eyes(world, p), spread = ((gun.spread ?? 0) + p.kick) * (1 - 0.4 * (p.low ?? 0))
   if (gun.kick) p.kick = Math.min(gun.kick * 6, p.kick + gun.kick)
   if (!gun.speed) {
     // Pellets that land on one foe are added up, so it takes one hit.
@@ -599,13 +690,27 @@ function foeOnLine(world: World, s: FpsState, from: Point, to: Point): Foe | nul
   return best
 }
 
+/** Ticks until this foe may attack again. The extra comes from who it is and when, so a replay gives the same. */
+function pause(s: FpsState, f: Foe, kind: FoeKind): number {
+  if (!kind.spread) return kind.rest
+  let h = Math.imul(f.id * 7919 + s.t + 1, 0x9e3779b1); h = Math.imul(h ^ h >>> 15, 0x85ebca6b)
+  return kind.rest + ((h ^ h >>> 13) >>> 0) % (Math.floor(kind.spread) + 1)
+}
+
 function act(world: World, s: FpsState, f: Foe) {
   const p = s.player
   if (f.mode === 'broken') return
-  const kind = foeKind(world, f), at = middle(world, f), chest = { x: p.x, y: p.y, z: p.z + world.player.tall * 0.6 }
+  const kind = foeKind(world, f), at = middle(world, f), chest = { x: p.x, y: p.y, z: p.z + stature(world, p).tall * 0.6 }
   const dx = p.x - f.x, dy = p.y - f.y, far = length(dx, dy)
   // Looking is the costly part, so foes take turns.
-  if ((s.t + f.id) % 4 === 0) f.sees = far <= (kind.sight ?? 12) && clearLine(world, s, at, chest)
+  if ((s.t + f.id) % 4 === 0) f.sees = far <= (kind.sight ?? 12) * (f.mode === 'asleep' && p.duck ? 0.6 : 1) && clearLine(world, s, at, chest)
+  if (f.push) {
+    slide(world, s, f, f.push.x, f.push.y, kind.radius)
+    f.z = fall(f.z, ground(world, f, kind.radius))
+    f.push = { x: f.push.x * SLOW, y: f.push.y * SLOW }
+    if (length(f.push.x, f.push.y) < 0.01) delete f.push
+    return
+  }
   if (f.mode === 'asleep') { if (f.sees) wake(s, f); return }
   if (f.mode === 'windup') {
     if (kind.role !== 'brute') f.yaw = bearing(dx, dy)
@@ -615,7 +720,7 @@ function act(world: World, s: FpsState, f: Foe) {
   if (f.mode === 'charge') {
     const lane = s.marks.find(m => m.kind === 'lane' && m.foe === f.id)
     const left = lane ? length(lane.x2 - f.x, lane.y2 - f.y) : 0
-    if (!lane || left < 0.05 || s.t >= f.until) { f.mode = 'walk'; f.ready = s.t + kind.rest; s.marks = s.marks.filter(m => m !== lane); return }
+    if (!lane || left < 0.05 || s.t >= f.until) { f.mode = 'walk'; f.ready = s.t + pause(s, f, kind); s.marks = s.marks.filter(m => m !== lane); return }
     const go = Math.min(kind.shotSpeed!, left), was = { x: f.x, y: f.y, z: f.z }, room = kind.radius + world.player.radius
     slide(world, s, f, (lane.x2 - f.x) / left * go, (lane.y2 - f.y) / left * go, kind.radius)
     const near = length(p.x - f.x, p.y - f.y)
@@ -626,7 +731,9 @@ function act(world: World, s: FpsState, f: Foe) {
   }
   // A foe on a ledge a whole cell higher or lower cannot strike or charge. It has to come down first.
   const reach = kind.role === 'shoot' || kind.role === 'lob' || Math.abs(f.z - p.z) < 1
-  if (f.sees && far <= kind.range && s.t >= f.ready && reach) {
+  // Whoever started less than `turns` ago is still winding up, so nothing about it has to be kept.
+  const wait = world.turns && s.foes.some(o => o !== f && o.mode === 'windup' && s.t - (o.until - foeKind(world, o).windup) < world.turns!)
+  if (f.sees && far <= kind.range && s.t >= f.ready && reach && !wait) {
     f.mode = 'windup'
     f.until = s.t + kind.windup
     f.yaw = bearing(dx, dy)
@@ -683,25 +790,25 @@ const fall = (z: number, floor: number) => (z > floor ? Math.max(floor, z - 0.12
 function strike(world: World, s: FpsState, f: Foe, kind: FoeKind, far: number) {
   const p = s.player, at = middle(world, f), count = kind.count ?? 1
   f.mode = 'walk'
-  f.ready = s.t + kind.rest
+  f.ready = s.t + pause(s, f, kind)
   note(s, 'attack', at, { kind: f.kind, foe: f.id })
   if (kind.role === 'rush') { if (far <= kind.range + 0.15 && clearLine(world, s, at, eyes(world, p)) && Math.abs(f.z - p.z) < 1) hurtPlayer(s, kind.damage, f, f.kind) }
   if (kind.role === 'brute') { f.mode = 'charge'; f.until = s.t + Math.ceil(kind.range / kind.shotSpeed!) + 5 }
   if (kind.role === 'shoot') for (let i = 0; i < count; i++) {
-    const way = facing(bearing(p.x - f.x, p.y - f.y) + (i - (count - 1) / 2) * 0.22), chest = p.z + world.player.tall * 0.6, speed = kind.shotSpeed!
+    const way = facing(bearing(p.x - f.x, p.y - f.y) + (i - (count - 1) / 2) * 0.22), chest = p.z + stature(world, p).tall * 0.6, speed = kind.shotSpeed!
     s.shots.push({ x: f.x, y: f.y, z: at.z, vx: way.x * speed, vy: way.y * speed, vz: (chest - at.z) / Math.max(0.5, far) * speed, by: f.kind, mine: false, damage: kind.damage, splash: 0, life: Math.ceil(16 / speed) })
   }
   if (kind.role === 'lob') for (let i = 0; i < count; i++) {
     // The first goes where the player stands. Others land around it.
     const way = facing(draw(s) * TAU), off = i ? 1 + draw(s) * 1.6 : 0
-    const reach = off * trace(world, s, eyes(world, p), { x: p.x + way.x * off, y: p.y + way.y * off, z: p.z + world.player.eye }).at * 0.9
+    const reach = off * trace(world, s, eyes(world, p), { x: p.x + way.x * off, y: p.y + way.y * off, z: eyes(world, p).z }).at * 0.9
     const x = p.x + way.x * reach, y = p.y + way.y * reach
     s.marks.push({ kind: 'burst', x, y, z: floorAt(world.map, x, y), x2: x, y2: y, r: kind.area!, born: s.t, due: s.t + kind.flight! + i * 6, damage: kind.damage, foe: f.id, hit: false, from: { ...at } })
   }
 }
 
 function fly(world: World, s: FpsState) {
-  const p = s.player, { radius, tall } = world.player
+  const p = s.player, { radius } = world.player, { tall } = stature(world, p)
   s.shots = s.shots.filter(shot => {
     const from = { x: shot.x, y: shot.y, z: shot.z }, way = trace(world, s, from, { x: shot.x + shot.vx, y: shot.y + shot.vy, z: shot.z + shot.vz })
     let end: Point = way, gone = way.what !== null || --shot.life <= 0, hit: Foe | null = null, me = false
@@ -753,11 +860,22 @@ export function step(world: World, s: FpsState, input: FpsInput = {}): FpsState 
   if (s.player.hp <= 0) return s
   control(world, s, input)
   shoot(world, s, input)
+  if (world.player.kick) kick(world, s, input)
   for (const f of [...s.foes]) act(world, s, f)
   fly(world, s)
   look(world, s)
+  if (s.player.dash?.safe) s.player.dash.safe--
   s.t++
   return s
+}
+
+/** Whether the map has changed under a saved state: it has another size or other doors, or somebody stands in a wall now.
+ *  Ask before `checkState`, and put the player at the way in instead of refusing the save. */
+export function mapMoved(world: World, s: FpsState) {
+  const { map } = world, inside = (b: { x: number; y: number }) => b.x > 0 && b.y > 0 && b.x < map.width && b.y < map.height, p = s.player
+  return s.seen.length !== map.walls.length || s.doors.length !== map.doors.length
+    || inside(p) && !fits(world, s, p.x, p.y, p.z, world.player.radius)
+    || s.foes.some(f => f.mode !== 'broken' && inside(f) && map.walls[Math.floor(f.y) * map.width + Math.floor(f.x)])
 }
 
 /** Checks a saved state against the world it belongs to and returns it. Throws when anything is off. */
@@ -770,6 +888,8 @@ export function checkState(world: World, value: unknown): FpsState {
   need(s && count(s.t) && count(s.rng) && count(s.nextId) && s.player, 'state')
   const p = s.player
   need(inside(p) && real(p.z, p.vx, p.vy, p.vz, p.yaw, p.pitch, p.hp, p.ready, p.reload, p.kick, p.aid) && p.hp >= 0 && p.hp <= world.player.hp, 'player')
+  need([p.fast, p.duck].every(b => b === undefined || typeof b === 'boolean') && (p.low === undefined || real(p.low) && p.low >= 0 && p.low <= 1) && (p.boot === undefined || count(p.boot) && p.boot <= s.t), 'moves')
+  need(p.dash === undefined || p.dash && count(p.dash.left) && count(p.dash.safe) && count(p.dash.rest) && Math.max(p.dash.left, p.dash.safe) <= (world.player.dodge?.ticks ?? 0) && p.dash.rest <= 1000 && real(p.dash.x, p.dash.y) && length(p.dash.x, p.dash.y) < 1.01, 'dodge')
   need(Array.isArray(p.guns) && p.guns.length && p.guns.every(g => has(world.guns, g)) && p.guns.includes(p.gun), 'guns')
   need(Array.isArray(p.keys) && p.keys.every(k => typeof k === 'string') && p.ammo && p.clip && [...Object.values(p.ammo), ...Object.values(p.clip)].every(count), 'stores')
   need(p.guns.every(g => !world.guns[g].clip || count(p.clip[g])), 'clips')
@@ -781,7 +901,7 @@ export function checkState(world: World, value: unknown): FpsState {
   need(typeof s.seen === 'string' && s.seen.length === map.walls.length && !/[^01]/.test(s.seen), 'automap')
   need([s.foes, s.shots, s.marks, s.items, s.events].every(Array.isArray), 'lists')
   for (const f of s.foes) need(f && has(world.foes, f.kind) && inside(f) && count(f.id) && real(f.z, f.yaw, f.hp, f.until, f.ready) && f.hp <= world.foes[f.kind].hp && (f.hp > 0) === (f.mode !== 'broken')
-    && ['asleep', 'walk', 'windup', 'charge', 'broken'].includes(f.mode) && count(f.phase) && f.phase <= (world.foes[f.kind].phases?.length ?? 0), 'foes')
+    && ['asleep', 'walk', 'windup', 'charge', 'broken'].includes(f.mode) && count(f.phase) && f.phase <= (world.foes[f.kind].phases?.length ?? 0) && (f.push === undefined || f.push && real(f.push.x, f.push.y) && length(f.push.x, f.push.y) < 1) && (f.firm === undefined || real(f.firm)), 'foes')
   for (const b of s.shots) need(b && inside(b) && real(b.z, b.vx, b.vy, b.vz, b.damage, b.splash, b.life) && has(b.mine ? world.guns : world.foes, b.by), 'shots')
   for (const m of s.marks) need(m && inside(m) && real(m.z, m.x2, m.y2, m.r, m.born, m.due, m.damage, m.foe) && ['burst', 'lane'].includes(m.kind) && m.from && real(m.from.x, m.from.y, m.from.z), 'marks')
   for (const i of s.items) need(i && inside(i) && has(world.items, i.kind), 'items')

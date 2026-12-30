@@ -1,10 +1,12 @@
 // The screen. rules.js decides what a swap does and levels.js holds the levels.
-import { debug, match3, runtime, storage, ui } from './sdk.js'
+import { debug, input, match3, runtime, storage, ui } from './sdk.js'
 import { MATERIALS, deal, apply, won, hint, legal } from './rules.js'
 import levels from './levels.js'
 
 const $ = id => document.getElementById(id)
 const manifest = await (await fetch('./game.manifest.json')).json()
+const buttons = input.createBindings({ id: manifest.id, actions: ['cancel', 'pause'], labels: { cancel: 'Put the tile back' } })
+input.touchStyle(buttons); void buttons.learnKeyboard()
 
 const ART = {
   leaf: '<path d="M6 34C6 14 20 6 35 5c1 17-8 30-26 29z" fill="#6fbf4a"/><path d="M8 33C16 24 22 18 30 11" stroke="#2f6b25" stroke-width="3" fill="none"/>',
@@ -50,7 +52,7 @@ const garden = {
 let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false, game = null
 try {
   slot = await storage.openSlot(manifest.id)
-  ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot))
+  ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, garden, 1, old))) // An older copy only counts when these rules can open it.
   revision = saved?.revision ?? 0
   try { game = runtime.createRuntime(manifest, garden, 1, saved ?? undefined) } catch (error) {
     if (!saved || !confirm('This save cannot be opened. Start again? The old one is kept.')) throw error
@@ -126,11 +128,11 @@ function build(board) {
   shown = []
 }
 
-// One tab stop for the whole bed. Arrows move inside it and skip holes.
+// One tab stop for the whole bed. Arrows move inside it and skip holes. A pad's cross only reaches tab stops, so with one every tile is a stop.
 let cursor = 0
 function focusable(i) {
   cursor = i
-  cells.forEach((el, n) => { el.tabIndex = n === i ? 0 : -1 })
+  cells.forEach((el, n) => { el.tabIndex = n === i || input.connectedPad() ? 0 : -1 })
 }
 $('board').addEventListener('keydown', e => {
   const { w, h } = game.view().play.board
@@ -213,6 +215,22 @@ $('hint').onclick = () => {
 $('retry').onclick = () => act('retry', null)
 $('next').onclick = () => act('open', game.view().level + 1)
 $('levels').onclick = () => showMap($('map').hidden)
+$('controls').onclick = () => { void input.openControls(buttons) }
+/** One action from a key or a pad button. False leaves it to the browser. A pad also walks the tiles and buttons and presses them. */
+function onAction(name, event) {
+  if (event?.repeat) return false
+  if (name === 'pause') {
+    if (event?.code === 'Escape') return false // ui.mountScene does that itself.
+    if (game.paused) return event ? scene.resume() : false // It goes on with Start by itself.
+    return scene.pause()
+  }
+  if (game.paused) return scene.resume()
+  if (!$('map').hidden) return showMap(false)
+  if (picked === null) return false
+  picked = null
+  draw()
+}
+input.listen(buttons, { go: onAction, menu: () => $('paused').hidden ? document.querySelector('main') : $('paused') })
 
 // No clock here, so returning to the tab carries straight on (autoResume).
 scene = ui.mountScene(game, { pause: $('pause'), overlay: $('paused'), resume: $('resume') }, {
@@ -223,6 +241,7 @@ scene = ui.mountScene(game, { pause: $('pause'), overlay: $('paused'), resume: $
   dirty: () => dirty,
 }, { autoResume: true })
 draw()
+addEventListener('gamepadconnected', draw)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { $('save').textContent = 'Offline cache unavailable' })
 // For the browser tests and the console.
 window.glassGarden = { view: () => game.view() }

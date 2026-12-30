@@ -1,5 +1,5 @@
-import {puzzleboard as puzzle} from './sdk.js'
-import {play,board} from './shell.js'
+import {puzzleboard as puzzle,input} from './sdk.js'
+import {play,board,manifest} from './shell.js'
 
 const moves=Array.from({length:9},(_,i)=>i)
 function toggle(tiles,i){
@@ -9,6 +9,7 @@ function toggle(tiles,i){
 const won=tiles=>tiles.every(Boolean)
 let cells
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['undo','pause']}),
   title:'Moon Lock',genre:'Puzzle  /  Observatory',goal:'Light all nine moons. Each tap flips a moon and its neighbors above, below, left and right.',
   buttons:{undo:'Undo',hint:'Hint'},
   setup(act){cells=board(3,act)},

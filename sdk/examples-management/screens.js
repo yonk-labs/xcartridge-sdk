@@ -242,7 +242,7 @@ export function books(s) {
     ${rows.length ? `<p class="dim">Today: ${people(rows)} customers at your stalls.</p>` : ''}
     <h3>Go back to an earlier week</h3><div id="restores" data-keep></div>${button('Close', 'close', { cls: 'main' })}`
 }
-export const menu = ({ sound, speed }) => `<div class="pair">${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}${button('Speed: ' + speed + '×', 'speed')}</div>
+export const menu = ({ sound, speed }, keys) => `<div class="pair">${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}${button('Speed: ' + speed + '×', 'speed')}</div>
   <h3>How to play</h3><ul class="how"><li>Rent pitches, open stalls, then let the days run. Choosing takes no time.</li><li>Every card shows the cost, what the next 7 days change, and why.</li><li>Stalls of one trade share the custom. The better one keeps it, then the cheaper, then the nearer.</li><li>Neighbours count: cheese likes bread, books like tea and hate noise, nobody likes fish.</li><li>Rivals say what they will do two weeks ahead. Read how to stop them.</li><li>Money left over buys pitches and houses. They count at the end of the year.</li></ul>
-  <p class="keys">Keys: Space runs a week or pauses, D one day, N until needed, S speed, B build, A almanac, R rivals, X back, Esc menu.</p>
-  ${button('Title', 'title')}`
+  <p class="keys">${keys}</p>
+  <div class="pair">${button('Controls', 'controls')}${button('Title', 'title')}</div>`

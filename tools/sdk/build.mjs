@@ -23,15 +23,16 @@ try {
     mkdirSync(dir,{recursive:true})
     const dependencies = {}
     for (const ext of ['js','d.ts']) {
-      let source = readFileSync(join(compiled,'sdk',name,'index.'+ext),'utf8')
-      for (const dep of spec.dependencies ?? []) {
-        dependencies['@xcartridge/'+dep] = modules[dep].version ?? version
-        source = source.replaceAll('../'+dep+'/index.js','@xcartridge/'+dep)
-      }
-      if (source.includes("/index.js'") && !source.includes('../../packages/')) throw Error('Undeclared import in '+name)
-      writeFileSync(join(dir,'index.'+ext),source)
       // A module may keep part of its code in files beside index.ts.
-      for (const f of readdirSync(join(compiled,'sdk',name))) if (f.endsWith('.'+ext) && !f.startsWith('index.') && (ext !== 'js' || !f.endsWith('.d.ts'))) cpSync(join(compiled,'sdk',name,f),join(dir,f))
+      for (const f of readdirSync(join(compiled,'sdk',name))) if (f.endsWith('.'+ext)) {
+        let source = readFileSync(join(compiled,'sdk',name,f),'utf8')
+        for (const dep of spec.dependencies ?? []) {
+          dependencies['@xcartridge/'+dep] = modules[dep].version ?? version
+          source = source.replaceAll('../'+dep+'/index.js','@xcartridge/'+dep)
+        }
+        if (/['"]\.\.\/[a-z-]+\/index\.js['"]/.test(source)) throw Error('Undeclared import in '+name+'/'+f)
+        writeFileSync(join(dir,f),source)
+      }
       for (const seed of spec.seeds ?? []) {
         const file = 'packages/'+seed+'.'+ext
         cpSync(join(compiled,file),join(pkg,file))

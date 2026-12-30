@@ -62,6 +62,17 @@ console.log(state.foes[0].mode, heard.has('door'), heard.has('reload')) // => br
   to 1. `turn` and `look` are radians for this tick.
 - **`step` changes the state in place.** Read `state.events` after every step,
   also when two run in one frame.
+- **Four moves are ready.** Give the `player` of `makeWorld` the ones your game has, and send them in the input:
+
+  | In `player` | In the input | What it does |
+  | --- | --- | --- |
+  | `run: 1.5` | `run`, held | That much faster, straight ahead. Not while firing |
+  | `crouch: { tall, eye, speed }` | `crouch`, one tick | Lower and slower until pressed again. Low furniture hides you, shots spread less, and sleeping foes notice you later |
+  | `dodge: { ticks, safe, speed, rest }` | `dodge`, one tick | A quick dash the way you walk. Nothing hurts during the first `safe` ticks |
+  | `kick: { damage, reach, push, wait }` | `kick`, one tick | Lands after 6 ticks, pushes a foe away and breaks off its attack. A `brute` does not move |
+
+  `stature(world, player)` is how tall the player is now, and where the eyes are: put the camera there. The events are `dodge`, `dodged` when something
+  went past, and `kick`.
 - **Foe roles** are `rush`, `shoot`, `lob` and `brute`. Each stands in `windup`
   before it hits. Show that. A boss is a foe with `phases`.
 - **`state.marks`** are the areas a burst or a charge will hit. Draw them from the
@@ -74,12 +85,44 @@ console.log(state.foes[0].mode, heard.has('door'), heard.has('reload')) // => br
   reached. Test every level with it.
 - **`hiddenSpot`** finds a place near the player and out of sight, for foes that
   arrive late.
-- **Saves:** the state is plain JSON. Call `checkState(world, saved)` in `decode`.
+- **Saves:** the state is plain JSON. Call `checkState(world, saved)` in `decode`. If an update may change your maps, ask `mapMoved(world, saved)` first and put the player at the way in, so a moved wall never costs anybody their game.
 - **Retries:** call `calm(state)` on the copy you go back to. Otherwise the attack that
   was in the air at the checkpoint lands again.
 
-The `retro-fps` sample shows how to draw it on a 2D canvas, and how to ask for the
-mouse from a click, pause when it is lost and play on when the browser says no.
+### Controls
+
+`shooterControls` from the `input` module reads mouse, keys, touch and gamepad and
+gives one answer per tick: a list of whole numbers that fits in a replay. It works
+over the shoulder too.
+
+```js no-run
+import { shooterControls } from '@xcartridge/input'
+
+const controls = shooterControls({
+  field: $('view'), knob: $('stick'), fire: $('fire'), // the picture, the thumb stick, the fire button
+  active: () => screen === 'play',
+  settings,                                            // { speed: 1, invert: false }, read on every move
+  guns: ['pistol', 'shotgun'],                         // in the order of the number keys
+  bindings,                                            // from `createBindings`: which button does what
+  actions: ['use', 'run', 'dodge'], early: { dodge: 9 }, // a dodge pressed 9 ticks too early still counts
+  on: { lost: pause, toggle: what => what === 'map' ? showMap() : pause() },
+})
+
+// Every tick:
+const [x, y, turn, look, buttons, gun] = controls.tick(player.guns, player.gun)
+step(world, state, { x: x / 100, y: y / 100, turn: turn / 1e4, look: look / 1e4, fire: !!(buttons & 1), reload: !!(buttons & 2), gun: guns[gun] })
+if (buttons & 4) use()  // actions are 4, 8, 16 and so on
+```
+
+- **`run` counts for as long as it is held.** With a thumb it starts when the stick is pushed well past its ring, and the knob gets the class `run`.
+- **Ready to use:** WASD and arrows, F fires, R reloads, Q takes the next gun, M or Tab opens the map. On a gamepad the right trigger
+  fires, X reloads, the shoulder buttons change guns, Y opens the map and Start pauses. `keys` and `pad` add to these or replace them.
+- **Call `poll()` every frame,** also in menus. It returns the gamepad buttons a menu needs.
+- **Call `clear()` and `release()`** when a menu opens, and `grab()` in the click that goes back to the game.
+- **When the browser will not give the mouse,** `on.device('drag')` says so. Tell the player that dragging looks around.
+- **Buttons on the screen** call `press('use')` or `choose(1)`. Wire them with `onPress`, so they work while the other thumb walks.
+
+The `retro-fps` sample shows how to draw the rules on a 2D canvas.
 
 ### In 3D with three.js
 

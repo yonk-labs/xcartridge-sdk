@@ -7,13 +7,23 @@ import { sounds } from './sound.js'
 const $ = id => document.getElementById(id)
 const manifest = await (await fetch('./game.manifest.json')).json()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
-const BITS = { L: 1, R: 2, J: 4 }
+const BITS = { left: 1, right: 2, jump: 4 }
+// Which button does what. A player can change it, and every hint reads it from here.
+const buttons = input.createBindings({ id: manifest.id, actions: ['left', 'right', 'jump', 'pause'] })
+input.touchStyle(buttons); void buttons.learnKeyboard()
+let device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys'
+/** Fills in the buttons that work now. */
+const tell = words => buttons.text(words, device)
+const keyLine = () => { document.querySelector('.keys').textContent = tell('Run with {left} and {right}, jump with {jump}, pause with {pause}') }
+keyLine(); buttons.onChange(keyLine)
+const using = name => { if (device !== name) { device = name; keyLine() } }
+addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') using('touch') })
 
 // Saves
 let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
-  ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot))
+  ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, sky, 103, old))) // An older copy only counts when these rules can open it.
   revision = saved?.revision ?? 0
 } catch { slot = null }
 const note = text => { if ($('save').textContent !== text) $('save').textContent = text }
@@ -95,8 +105,8 @@ function show(next, focus) {
   fit()
   if (focus) $(focus).focus({ preventScroll: true })
 }
-const controls = input.bindInput($('pad'), { priority: ['J'], opposites: [['L', 'R']] },
-  { ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R', Space: 'J', ArrowUp: 'J', KeyW: 'J' }, () => screen === 'play')
+const controls = input.bindInput($('pad'), { priority: ['jump'], opposites: [['left', 'right']] }, buttons.keys, () => screen === 'play')
+const gamepad = input.standardPad()
 
 // A menu choice is one command between ticks.
 function choose(type, args = null) {
@@ -168,7 +178,7 @@ function result() {
 function say(text) { $('status').textContent = text }
 
 $('play').onclick = () => state.run && !state.run.done ? resume() : routes()
-$('pause').onclick = pause
+input.onPress($('pause'), pause) // also while a thumb holds a direction
 $('resume').onclick = resume
 $('again').onclick = $('replay').onclick = () => begin(state.run.level)
 $('leave').onclick = $('back').onclick = routes
@@ -180,8 +190,11 @@ $('erase').onclick = () => {
   choose('erase')
   routes()
 }
+$('keys-open').onclick = () => { void input.openControls(buttons) }
 addEventListener('keydown', e => {
-  if (e.code !== 'Escape' || e.repeat) return
+  const what = buttons.actionOf(e)
+  if (what) using('keys')
+  if (what !== 'pause' || e.repeat) return
   if (screen === 'play') pause()
   else if (screen === 'paused') resume()
 })
@@ -205,11 +218,21 @@ function happened() {
 }
 
 let last = 0, lastSave = 0, ended = 0
+/** A gamepad runs and jumps, and walks through the buttons of a menu. */
+function pad() {
+  const from = input.connectedPad(), s = gamepad.poll(from)
+  if (s.held || s.move.x) using('pad')
+  controls.pollPad(from, buttons.pad)
+  const pausing = buttons.padOf('pause').some(b => s.pressed & 1 << b)
+  if (screen === 'play') { if (pausing || s.disconnected) pause(); return }
+  input.walkMenu(s, { start: () => { if (screen === 'paused') resume() }, back: () => { if (screen === 'paused') resume(); else if (screen === 'result') routes() } })
+}
 function frame(now) {
   requestAnimationFrame(frame)
   const dt = Math.min(0.1, (now - last) / 1000)
   last = now
   if (document.hidden) return
+  pad()
   if (screen === 'play' && quality.sample(dt * 1000)) fit()
   if (screen === 'title' || !state.run) return paint.cover(now, calm.matches)
   if (screen === 'play' && !state.run.done && !game.paused) {
@@ -227,7 +250,7 @@ function frame(now) {
     $('time').textContent = clock(run.t)
     $('stamps').textContent = run.me.collected.length + ' / 3'
     const col = run.me.body.x / TILE, hint = LEVELS[run.level].hints.findLast(([from]) => from <= col)
-    const text = hint && col < hint[0] + 16 ? hint[1] : ''
+    const text = hint && col < hint[0] + 16 ? tell(hint[1]) : ''
     if ($('hint').textContent !== text) $('hint').textContent = text
     if (run.done) { controls.clear(); save() } else if (now - lastSave > 5000) { lastSave = now; save() }
   } else if (screen === 'play' && now - ended > (calm.matches ? 200 : 900)) result()

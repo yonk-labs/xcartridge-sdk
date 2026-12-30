@@ -1,0 +1,9 @@
+people, cloth, skin, moves   made for the people builder, some of it from MakeHuman and mesh2motion parts, CC0
+Main Street people          drawn in code for the people builder, CC0
+weapons.json, library       made with Meshy on a paid plan by the same owner: shapes and pictures CC0
+
+Two licences for the ready-made people in library/people.
+  Shapes and pictures   CC0. Use them for anything.
+  Skeletons and moves   For those with a .moves.glb file, these are Meshy's. Use them with their own character, changed or not, in games
+                        and in packs of characters. Do not offer them on their own, or use them on characters that were not made with Meshy.
+                        https://help.meshy.ai/en/articles/900000394-animation-library-motion-and-ai-identifiers-what-your-license-covers

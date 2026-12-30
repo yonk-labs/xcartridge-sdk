@@ -8,3 +8,13 @@ It is a new implementation: a pure state machine with its own tests.
 
 The game guide (sdk/guide) adapts the phased interview of specy, and its story page adapts Dialogue Coach,
 both by the same owner.
+
+The item icons in sdk/rpg-ui/icons and the pictures of the samples were made with an AI image generator. They are Apache-2.0 like the rest.
+
+The town and interior builders in packages/place-maps and packages/place-view, and their art, come from
+exterior-map-gen and interior-map-gen, under the MIT license in packages/place-maps/BUILDERS.LICENSE.txt.
+
+The people in packages/people come from the people builder of the same owner, with parts of MakeHuman and mesh2motion (CC0), three.js and
+meshoptimizer (MIT). They have two licences. Their shapes and pictures are CC0. The skeletons and moves of the ready-made people that come
+with a .moves.glb file, and the skeletons of the characters in sdk/examples-city-*/art/people, are Meshy's: use them only with their own
+character, and do not offer them on their own. See packages/people/art/SOURCES.txt.

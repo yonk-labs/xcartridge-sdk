@@ -28,7 +28,7 @@ export const ITEMS = {
   fan: { name: 'Steam fan', gun: 'fan' },
   spring: { name: 'Spring launcher', gun: 'spring' },
 }
-export const PLAYER = { hp: 100, speed: 0.058, radius: 0.24, tall: 0.75, eye: 0.55, guns: ['rivet'], ammo: { steam: 0, springs: 0 }, most: { steam: 24, springs: 10 } }
+export const PLAYER = { hp: 100, speed: 0.058, radius: 0.24, tall: 0.75, eye: 0.55, run: 1.5, crouch: { tall: 0.48, eye: 0.34, speed: 0.5 }, dodge: { ticks: 16, safe: 10, speed: 0.12, rest: 42 }, kick: { damage: 12, reach: 0.7, push: 1.1, wait: 38 }, guns: ['rivet'], ammo: { steam: 0, springs: 0 }, most: { steam: 24, springs: 10 } }
 
 /** `alarm` is how many Winders come running when a key is taken, and when the Master Clock changes. */
 export const MODES = {

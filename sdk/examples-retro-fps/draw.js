@@ -34,7 +34,7 @@ function lightMap(world) {
 export function painter(view, front, art) {
   const g = view.getContext('2d', { alpha: false }), o = front.getContext('2d')
   let W = 0, H = 0, F = 0, base = 0, image, px, depths, tops, ends, cw = 0, ch = 0, light = null, lit = null, doorAt = null
-  let sprites = [], sparks = [], flashes = {}, puffs = [], shot = -1e9, hurt = null, swapped = -1e9, tool = null
+  let sprites = [], sparks = [], flashes = {}, puffs = [], shot = -1e9, hurt = null, swapped = -1e9, tool = null, rush = 0
   let fx = 1, fy = 0, ex = 0, ey = 0, ez = 0.55, horizon = 0
 
   /** `ratio` 1 to 2 is how sharp to draw. The picture never has more pixels than a slow phone can fill in time. */
@@ -206,7 +206,7 @@ export function painter(view, front, art) {
     const yaw = q.yaw + fps.turnTo(q.yaw, p.yaw) * a, pitch = mix(q.pitch, p.pitch, a), speed = Math.hypot(p.vx, p.vy) / 0.058, sway = calm ? 0 : Math.sin(now / 105) * speed
     fx = Math.cos(yaw); fy = Math.sin(yaw)
     // Breaking down sinks to the floor.
-    ez = 0.55 + sway * 0.012 - (p.hp ? 0 : Math.min(0.4, (100 - run.wait) / 60 * 0.4))
+    ez = fps.stature(world, p).eye + sway * 0.012 - (p.hp ? 0 : Math.min(0.4, (100 - run.wait) / 60 * 0.4))
     horizon = base + Math.tan(pitch) * F
     walls(world, s)
     ground(world)
@@ -240,16 +240,24 @@ export function painter(view, front, art) {
     for (const b of sparks) { b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.vz -= 7 * dt; b.z = Math.max(0.01, b.z + b.vz * dt); dot(b, 0.022) }
     sparks = sparks.filter(b => b.life > 0)
     g.putImageData(image, 0, 0)
-    overlay(run, yaw, now, calm, speed)
+    overlay(run, yaw, now, dt, calm, speed, p.boot === undefined || !p.hp ? 1 : (s.t + a - p.boot) / 26)
   }
 
-  function overlay(run, yaw, now, calm, speed) {
+  function overlay(run, yaw, now, dt, calm, speed, kicked) {
     const p = run.fps.player, x = cw / 2, y = base / H * ch
     o.clearRect(0, 0, cw, ch)
     if (p.hp) {
       if (tool !== p.gun) { tool = p.gun; swapped = now }
       const pic = art.tools[p.gun], tall = Math.min(ch * (ch > cw ? 0.31 : 0.5), 400), wide = pic.width / pic.height * tall
-      const kick = Math.max(0, 1 - (now - shot) / 160), rise = Math.min(1, (now - swapped) / 160), away = p.reload ? 0.35 : 0
+      const kick = Math.max(0, 1 - (now - shot) / 160), rise = Math.min(1, (now - swapped) / 160)
+      // On the run the tool is down.
+      rush = mix(rush, p.fast ? 1 : 0, Math.min(1, dt * 9))
+      const away = p.reload ? 0.35 : rush * 0.3
+      // The boot comes up from below, and is gone in under half a second.
+      if (kicked < 0.88 && art.boot) {
+        const out = Math.min(1, kicked < 0.23 ? kicked / 0.23 : 1 - (kicked - 0.38) / 0.5), high = Math.min(ch * (ch > cw ? 0.5 : 0.72), 620), broad = art.boot.width / art.boot.height * high
+        o.drawImage(art.boot, x - broad * 0.62, ch - high * out, broad, high)
+      }
       const bob = calm ? 0 : Math.sin(now / 210) * 7 * speed
       const top = ch - tall * 0.92 + (1 - rise) * tall + away * tall + kick * 16 + Math.abs(bob) * 0.6
       if (kick > 0.45 && !calm) {

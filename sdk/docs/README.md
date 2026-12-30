@@ -15,6 +15,8 @@ New here? Read [Getting started](getting-started.md), then
 | Make a tycoon, city or strategy management game | [Management games](management-games.md) |
 | Add items, skills, loot and quests | [RPG and progression](rpg-and-progression.md) |
 | Build missions, branching quests and places that change | [Quests and story maps](quests.md) |
+| Build a town with shops, homes and dungeons behind its doors | [Cities and interiors](places.md) |
+| Put animated townspeople, police and monsters in it, in 3D or as sprites | [People](people.md) |
 | Make a platformer, first-person shooter, tower defense or tactics game | [Action and strategy](action-and-strategy.md) |
 | Run a season or a card battle | [Sports and cards](sports-and-cards.md) |
 | Test rules and tune difficulty | [Testing and balance](testing-and-balance.md) |

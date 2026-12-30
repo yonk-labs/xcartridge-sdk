@@ -174,6 +174,18 @@ test('a screen that runs at 30 or 50 Hz keeps its sharpness, and a slow chip sti
   expect(run(fifty,45 * 6,ratio => Math.max(20,ratio * 22))).toBeLessThan(1.5)
   expect(run(fifty,45 * 20,() => 20)).toBe(2)
 })
+test('a large window starts at a size the chip can draw, and a step up that fails is not tried all the time',()=>{
+  // 2004 by 1073 on a screen of ratio 1.875, where a frame costs 7 ms for each million pixels.
+  const area = 2004 * 1073, q = resolutionController(2,45,{ least: 0.75, pixels: 2.3e6 }), cost = (r: number) => Math.max(16.7,area * r * r / 1e6 * 7)
+  expect(q.ratio(1.875,area)).toBe(1)
+  expect(resolutionController(2,45,{ pixels: 2.3e6 }).ratio(3,390 * 844)).toBe(2)
+  let changes = 0
+  for (let i = 0; i < 45 * 200; i++) if (q.sample(cost(q.ratio(1.875,area)))) changes++
+  expect(q.ratio(1.875,area)).toBe(1); expect(changes).toBeLessThan(9)
+  for (let i = 0; i < 45; i++) q.sample(30)
+  expect(q.ratio(1.875,area)).toBe(0.75)
+  expect(() => resolutionController(2,45,{ least: 0 })).toThrow('Invalid'); expect(() => resolutionController(2,45,{ pixels: 0 })).toThrow('Invalid')
+})
 test('connectedPad finds a pad in any slot and survives a refusal',()=>{
   const pad = { connected: true, index: 2 }, was = Object.getOwnPropertyDescriptor(globalThis,'navigator')
   const use = (getGamepads: () => unknown) => Object.defineProperty(globalThis,'navigator',{ configurable: true, value: { getGamepads } })

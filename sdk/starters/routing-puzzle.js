@@ -1,5 +1,5 @@
-import {puzzleboard} from './sdk.js'
-import {play,board,$} from './shell.js'
+import {puzzleboard,input} from './sdk.js'
+import {play,board,$,manifest} from './shell.js'
 
 // Ports are north, east, south, west. Trace reciprocal links from west to east.
 const ports=[[0,2],[1,3],[0,1],[1,2],[2,3],[3,0]]
@@ -7,6 +7,7 @@ const symbols=['│','─','└','┌','┐','┘']
 const trace=tiles=>puzzleboard.traceRoute(tiles,4,ports,{cell:0,port:3},{cell:15,port:1})
 let cells
 await play({
+  bindings:input.createBindings({id:manifest.id,actions:['undo','pause']}),
   title:'Switch Yard',genre:'Routing puzzle  /  Junction 01',
   goal:'Connect the west entrance at the top left to the east exit at the bottom right. Tap a track to rotate clockwise. Only connected track lights up.',
   buttons:{undo:'Undo'},setup(act){cells=board(4,act)},

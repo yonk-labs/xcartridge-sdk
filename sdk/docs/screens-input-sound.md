@@ -159,6 +159,75 @@ console.log(game.paused, $('#overlay').hidden) // => null true
 host.dispose()
 ```
 
+## The same buttons in every game
+
+`createBindings` gives a game its controls. The same thing is on the same button in every game that uses it: E opens a door, B
+opens the pack, M the map, Escape pauses. Players can change every key, mouse button and gamepad button, and hints follow.
+
+```js
+import { createBindings } from '@xcartridge/input'
+
+const controls = createBindings({
+  id: 'my-game', actions: ['up', 'down', 'left', 'right', 'use', 'bag', 'pause'],
+  labels: { use: 'Open or talk' },
+})
+console.log(controls.text('{use} opens doors.')) // => E opens doors.
+console.log(controls.text('{use} opens doors.', 'pad')) // => A opens doors.
+
+controls.set('use', 'keys', 'KeyF', 'KeyE') // F instead of E. Without the last one it is added.
+console.log(controls.text('{use} opens doors.')) // => F opens doors.
+console.log(controls.actionOf(new KeyboardEvent('keydown', { code: 'KeyF' }))) // => use
+```
+
+| Action | Keys and mouse | Gamepad |
+| --- | --- | --- |
+| Walk | W A S D, arrows | Left stick |
+| Look | Mouse, arrows | Right stick |
+| `use`: open, talk, take, choose | E, Enter | A |
+| `jump` | Space | A |
+| `dodge` | Space | B |
+| `run`, held | Shift | Press the left stick |
+| `crouch` | C | D-pad down |
+| `melee`: a kick or a blow up close | X, V | Press the right stick |
+| `fire` | Left mouse, F | RT |
+| `reload` | R | X |
+| `heal` | H | D-pad up |
+| `next`, `previous` | Q, mouse wheel | RB, LB |
+| `punch`, `kick`, `grab`, `special` | J, K, L, I | X, Y, B, RB |
+| `bag`, `map`, `journal`, `skills` | B, M, J, K | Y, Select |
+| `cancel`, `undo`, `endTurn` | X, U, T | B, none, X |
+| `pause` | Escape, P | Start |
+
+- **Name only the actions your game has.** For one of your own, add it with `more`. Look at the table first.
+- **Write hints with `text`**, never with a key in the words. `{use}` becomes the button the player has now, on the device they use.
+- **Two actions of one game never share a button.** If both want A, the one you name first gets it and the other gets its next choice.
+  When a player changes one, `set` says which action lost its button. Escape always pauses.
+- **Changes stay on the device**, apart from the save.
+
+**A screen to change them.** Put a Controls button in your settings:
+
+```js no-run
+import { openControls, touchStyle } from '@xcartridge/input'
+touchStyle(controls)
+settingsButton.onclick = () => openControls(controls, { look: true, touch: true })
+```
+
+`look` adds look speed and up and down swapped. `touch` adds the stick for the right thumb and larger buttons: `touchStyle` puts the
+class `lefty` and the number `--touch` on the page for your CSS.
+
+**Which reader to give it to:**
+
+| Your game | Use |
+| --- | --- |
+| First or third person | `shooterControls({ ..., bindings: controls })` |
+| Runs in ticks, such as a platformer | `bindInput(root, config, controls.keys, active)` and `pollPad(pad, controls.pad)` |
+| Menus, cards, boards, maps | `listen(controls, { go(action, event) { ... } })` |
+
+`listen` also walks a gamepad through the buttons on the page. A direction goes to your `go` first. Return `false` from it, and the
+gamepad moves to the next button instead. While a dialog is open, B closes it. For the menus of the first two kinds, give `walkMenu` what your gamepad
+reader returned. When a key opens another screen, check `event.defaultPrevented` in your own key listener, or that one press also
+counts on the new screen.
+
 ## Keys and touch
 
 `bindInput(root, config, keys, active)` maps key codes and `data-action`
@@ -187,6 +256,26 @@ game.frame(now, tick => {
 In HTML, `<button data-action="jump">Jump</button>` is enough for touch. Add
 `touch-action: none` in CSS so a hold does not scroll the page. Call `clear()`
 on scene changes. `TapLatch` is the same logic without the DOM.
+
+**Buttons during play.** A browser sends a click only when one finger is down. A
+player who holds a stick with the left thumb gets nothing from a Pause or Reload
+button that uses `onclick`. Use `onPress` for those:
+
+```js no-run
+import { onPress } from '@xcartridge/input'
+onPress(document.querySelector('#pause'), () => game.pause())
+```
+
+**Areas a finger drags across**, such as a look area or your own stick, need `noFling`. Without it, a button
+tapped within about 0.3 seconds of a quick drag does nothing in Chromium. `mapPointer` already includes it.
+
+```js no-run
+import { noFling } from '@xcartridge/input'
+noFling(document.querySelector('#view'))
+```
+
+Also set `touch-action: none` on the whole play screen. Without it, two thumbs on
+two buttons zoom the page.
 
 ```js
 import { TapLatch } from '@xcartridge/input'
@@ -334,6 +423,8 @@ for games that run their own audio output.
 - `resolutionController(maxDpr)` lowers the canvas pixel ratio after slow
   frames and raises it again. It never goes above 2. If the lowest ratio is no faster,
   the screen itself is slow and the full ratio comes back.
+  For a 3D game, `resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })` with `ratio(devicePixelRatio, innerWidth * innerHeight)` starts
+  a large window at a size a laptop can draw, and may go under 1. A window of 2000 by 1070 on a sharp screen has 7 million pixels otherwise.
 - `stackLabel(taken, label, height)` moves a label up until it covers no other.
 - `idlePolicy(idleFps)` tells you when to skip a frame that would look the same.
 - `frameObjective(player, target, min, max)` keeps a target clear of your HUD,

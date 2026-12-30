@@ -104,7 +104,7 @@ const start = (mode, level, seed, carry) => {
   return run
 }
 /** Turns the seven whole numbers of a `go` command into an input. Whole numbers keep recordings small. */
-export const readInput = ([x, y, turn, look, bits, tool, aid]) => ({ x: x / 100, y: y / 100, turn: turn / 1e4, look: look / 1e4, fire: !!(bits & 1), reload: !!(bits & 2), gun: TOOL_LIST[tool], aid: AIM_HELP[aid]?.[1] ?? 0 })
+export const readInput = ([x, y, turn, look, bits, tool, aid]) => ({ x: x / 100, y: y / 100, turn: turn / 1e4, look: look / 1e4, fire: !!(bits & 1), reload: !!(bits & 2), run: !!(bits & 4), crouch: !!(bits & 8), dodge: !!(bits & 16), kick: !!(bits & 32), gun: TOOL_LIST[tool], aid: AIM_HELP[aid]?.[1] ?? 0 })
 
 export const station = {
   // `open` is the last level that can be started. `best` holds the fastest finish per level for each way to play.

@@ -21,7 +21,8 @@ test('starter creates a standalone, budgeted bundle and refuses to overwrite it'
   expect(sdkCommand(['gate',report,'local-game',bundle.build],root).metricGate).toBe(false)
 })
 
-test('SDK starters expose named profiles and independent offline scenes',()=>{
+// It writes every sample with all its art, about 200 MB.
+test('SDK starters expose named profiles and independent offline scenes',{timeout:60_000},()=>{
   const root=process.cwd(), parent=tmpTestDir('xc-genre-')
   const list=sdkCommand(['starters'],root)
   for(const name of Object.keys(list).filter(k=>k!=='tidepool')){

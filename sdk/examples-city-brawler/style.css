@@ -1,0 +1,141 @@
+/* A printed comic: ink lines, cream paper, one red and one yellow. */
+:root { --ink: #1a1020; --paper: #fff3d2; --shade: #ead9ab; --red: #d8172f; --yellow: #ffcf1a; --blue: #1f4fd8; --font: Impact, "Arial Black", "Archivo Black", "Anton", sans-serif; font: 15px/1.4 Verdana, "DejaVu Sans", Tahoma, Geneva, sans-serif; color: var(--ink) }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: #57708c; overscroll-behavior: none; -webkit-tap-highlight-color: transparent }
+body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+h1, h2, p, ul { margin: 0; padding: 0; list-style: none }
+[hidden] { display: none !important }
+#view, #front, #rim { position: fixed; inset: 0 }
+#view canvas { display: block }
+/* Two thumbs on two buttons are a pinch to the browser. While playing the page must not zoom. */
+#front, [data-screen=play] { touch-action: none }
+#rim { opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 48%, rgb(216 23 47 / .75)) }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+button { font: inherit; font-weight: 700; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 6px; min-height: 48px; min-width: 48px; padding: 8px 16px; cursor: pointer; touch-action: manipulation; box-shadow: 3px 3px 0 var(--ink) }
+button:hover { background: #fff }
+button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink) }
+button:focus-visible { outline: 4px solid var(--blue); outline-offset: 3px }
+button:disabled { opacity: 1; background: var(--shade); color: #5d5140; box-shadow: none; cursor: default }
+button.big { background: var(--red); color: #fff; font: italic 400 1.5rem/1.1 var(--font); letter-spacing: .02em; min-height: 58px }
+button.big:hover { background: #ec2741 }
+button.big:disabled { background: var(--shade); color: #5d5140 }
+
+/* One screen at a time. */
+main > section, #hud, #hands, body:not([data-screen=play]) #stick { display: none }
+[data-screen=title] #title, [data-screen=setup] #setup, [data-screen=diner] #diner, [data-screen=settings] #settings, [data-screen=paused] #paused, [data-screen=result] #result { display: flex }
+[data-screen=play] #hud { display: block }
+[data-screen=play] #hands { display: grid }
+
+#title { position: fixed; inset: 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; padding: 4vh max(5vw, 24px) }
+h1 { font: italic 400 clamp(4.6rem, 13vw, 10.5rem)/.82 var(--font); letter-spacing: -.01em; color: var(--yellow); -webkit-text-stroke: clamp(8px, 1.1vw, 16px) var(--ink); paint-order: stroke fill; text-shadow: .05em .06em 0 var(--red); transform: rotate(-4deg); margin: 0 0 8px }
+#story { max-width: 25em; font-weight: 700; padding: 10px 14px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink) }
+#title button { width: min(100%, 290px) }
+
+#hud { position: fixed; inset: 0; pointer-events: none; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)) }
+#pause { position: absolute; right: max(12px, env(safe-area-inset-right)); pointer-events: auto; padding: 4px 13px }
+#dee { position: absolute; width: min(46vw, 300px); display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center }
+#hp, #heat { grid-column: 1 / 3; display: block; position: relative; border: 3px solid var(--ink); background: #5b4250; border-radius: 3px; overflow: hidden; transform: skewX(-12deg); box-shadow: 3px 3px 0 var(--ink) }
+#hp { height: 26px }
+#hp::before { content: ""; position: absolute; inset: 0; background: var(--yellow); transform-origin: left; transform: scaleX(var(--part, 1)) }
+#hp.low::before { background: #ff4a2a }
+#heat { height: 18px; width: 72% }
+#heat::before { content: ""; position: absolute; inset: 0; background: #39c5ff; transform-origin: left; transform: scaleX(var(--part, 0)) }
+#heat.full::before { background: #fff }
+#heat em { position: absolute; left: 10px; font: italic 400 .8rem/12px var(--font); letter-spacing: .06em; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000 }
+#heat.full em { color: var(--red); text-shadow: none }
+#cash, #weapon { font: 400 1.1rem/1 var(--font); color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill }
+#boss { position: absolute; left: 50%; transform: translateX(-50%); width: min(38vw, 440px); display: grid; gap: 6px }
+.king { font: italic 400 1.15rem/1.1 var(--font); text-align: center; color: #fff; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill }
+.king i { display: block; height: 18px; margin-top: 3px; border: 3px solid var(--ink); border-radius: 3px; background: #5b4250 linear-gradient(var(--red), var(--red)) left / calc(var(--part, 1) * 100%) 100% no-repeat; box-shadow: 3px 3px 0 var(--ink) }
+#chain { position: absolute; left: max(16px, env(safe-area-inset-left)); top: 31%; font: italic 400 3.1rem/.9 var(--font); color: var(--yellow); -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; transform: rotate(-6deg) }
+#chain:empty { display: none }
+#go { position: absolute; right: max(18px, env(safe-area-inset-right)); top: 36%; font: italic 400 3.4rem/1 var(--font); color: #fff; -webkit-text-stroke: 10px var(--red); paint-order: stroke fill; animation: go .7s steps(2) infinite }
+#go span::after { content: "GO ▶" }
+#go.up span::after { content: "IN ▲" }
+@keyframes go { 50% { opacity: .35 } }
+#banner { position: absolute; left: 0; right: 0; top: 24%; padding: 12px 24px; text-align: center; background: var(--paper); border-block: 4px solid var(--ink); transform: rotate(-1.5deg) scaleX(1.05); opacity: 0; transition: opacity .25s }
+#banner.on { opacity: 1 }
+#banner b { display: block; font: italic 400 clamp(2rem, 6vw, 3.4rem)/1 var(--font); color: var(--red) }
+#banner span { font-weight: 700 }
+#hint { position: absolute; left: 50%; bottom: max(5%, 22px); transform: translateX(-50%); width: max-content; max-width: min(92vw, 34em); text-align: center; background: var(--paper); border: 3px solid var(--ink); padding: 7px 14px; font-weight: 700; box-shadow: 3px 3px 0 var(--ink) }
+#hint:empty { display: none }
+/* The name of what lies next to Dee, over the thing itself, with the button for it. */
+#tag { position: absolute; left: 0; top: 0; width: max-content; display: flex; align-items: center; gap: 7px; background: var(--ink); color: #fff; border: 3px solid var(--yellow); border-radius: 4px; padding: 4px 9px; font-weight: 700; pointer-events: none }
+#tag[hidden] { display: none }
+#tag b { background: var(--yellow); color: var(--ink); border-radius: 3px; padding: 0 7px; min-width: 1.5em; text-align: center }
+#tag b:empty { display: none }
+
+#stick { position: fixed; width: 116px; height: 116px; margin: -58px 0 0 -58px; border-radius: 50%; border: 4px solid rgb(26 16 32 / .75); background: rgb(255 243 210 / .3); pointer-events: none }
+#stick i { position: absolute; left: 29px; top: 29px; width: 50px; height: 50px; border-radius: 50%; background: rgb(255 243 210 / .9); border: 3px solid var(--ink); transform: translate(var(--x), var(--y)) }
+/* Punch under the thumb, Kick above it, Jump and Grab beside them. */
+#hands { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); grid-template: "spin spin" auto "grab kick" calc(84px * var(--touch, 1)) "jump punch" calc(84px * var(--touch, 1)) / calc(84px * var(--touch, 1)) calc(84px * var(--touch, 1)); gap: 10px; pointer-events: none }
+#hands button { pointer-events: auto; touch-action: none; border-radius: 50%; padding: 0; font: italic 400 1.15rem/1 var(--font); opacity: .92 }
+#hands [data-do=punch] { grid-area: punch; background: var(--red); color: #fff }
+#hands [data-do=kick] { grid-area: kick; background: var(--yellow) }
+#hands [data-do=jump] { grid-area: jump }
+#hands [data-do=grab] { grid-area: grab }
+#hands [data-do=grab].on { background: #7dff9a }
+#hands #spin { grid-area: spin; border-radius: 12px; min-height: 52px; background: #39c5ff; font-size: 1.4rem }
+/* The player chose the stick for the right thumb: the buttons go left, and Punch stays under the thumb. */
+.lefty #hands { right: auto; left: max(12px, env(safe-area-inset-left)); grid-template-areas: "spin spin" "kick grab" "punch jump" }
+@media (hover: hover) and (pointer: fine) { [data-screen=play] #hands { display: none } }
+
+/* The diner fills the screen: red and white checks at the top, the menu, and the way out. */
+#diner { position: fixed; z-index: 1; inset: 0; flex-direction: column; padding-top: 22px; background: repeating-conic-gradient(var(--red) 0 25%, #fff 0 50%) 0 0 / 22px 22px repeat-x #f3e7c9 }
+#menu { flex: 1; min-height: 0 }
+#menu button { box-shadow: none; transform: none }
+#diner footer { display: flex; justify-content: flex-end; gap: 10px; padding: 0 12px max(12px, env(safe-area-inset-bottom)) }
+#diner footer .big { flex: 0 1 340px }
+.card { position: fixed; z-index: 1; inset: 0; margin: auto; width: min(92vw, 460px); height: fit-content; max-height: calc(100dvh - 28px); overflow: auto; flex-direction: column; gap: 10px; padding: 18px; background: var(--paper); border: 4px solid var(--ink); box-shadow: 7px 7px 0 var(--ink) }
+.card > * { flex: none }
+h2 { font: italic 400 2.1rem/1 var(--font); color: var(--red) }
+#modes { display: flex; gap: 8px }
+#modes button { flex: 1; padding: 8px 6px }
+#modes button[aria-pressed=true] { background: var(--yellow) }
+#options, #moves { display: grid; gap: 8px }
+#options button { display: flex; justify-content: space-between; gap: 12px; text-align: left }
+#options b { color: var(--red) }
+#moves { font-size: .88rem; gap: 3px }
+#moves b { display: inline-block; min-width: 8.6em }
+#keys, #shift-note { font-size: .86rem }
+@media (hover: none) { #keys { display: none } }
+#tally li { display: flex; justify-content: space-between; border-bottom: 2px solid var(--shade); padding: 5px 4px }
+#tally b { font: italic 400 1.4rem/1 var(--font); color: var(--red) }
+
+#curtain { position: fixed; z-index: 2; inset: 0; pointer-events: none; display: grid; place-items: center; text-align: center; padding: 20px; background: var(--ink); color: var(--yellow); font: italic 400 2.6rem/1.1 var(--font); opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s }
+.moving #curtain { opacity: 1; visibility: visible; transition: none }
+#save { position: fixed; left: 10px; bottom: max(6px, env(safe-area-inset-bottom)); background: var(--paper); border: 2px solid var(--ink); padding: 2px 8px; pointer-events: none }
+#save.bad { z-index: 3; background: var(--yellow) }
+#save:empty, [data-screen=play] #save:not(.bad) { display: none }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  #title { align-items: center; justify-content: flex-end; text-align: center; padding: 20px 20px max(5vh, 30px) }
+  h1 { margin: 6vh 0 auto; font-size: min(27vw, 10rem) }
+  #dee { width: 62vw }
+  #boss { top: calc(max(10px, env(safe-area-inset-top)) + 92px); width: 88vw }
+  #chain { top: 25% }
+  #go { top: 27% }
+  #hint { bottom: calc(106px + 168px * var(--touch, 1)) }
+}
+/* A phone on its side: less height, so smaller gaps and more columns. */
+@media (max-height: 480px) {
+  h1 { font-size: 5.4rem; margin: 0 }
+  #title { padding: 10px max(24px, env(safe-area-inset-left)) 26px; gap: 9px }
+  #story { font-size: .86rem; padding: 6px 10px; max-width: 30em }
+  #title button { min-height: 44px }
+  .card { width: min(94vw, 700px); padding: 12px 16px; gap: 8px }
+  .card h2 { font-size: 1.6rem }
+  .card .big { min-height: 48px; font-size: 1.25rem }
+  #options { grid-template-columns: 1fr 1fr }
+  #moves { grid-template-columns: 1fr 1fr; gap: 3px 14px; font-size: .82rem }
+  #hands { grid-template: "spin spin" auto "grab kick" calc(72px * var(--touch, 1)) "jump punch" calc(72px * var(--touch, 1)) / calc(72px * var(--touch, 1)) calc(72px * var(--touch, 1)); gap: 8px }
+  .lefty #hands { grid-template-areas: "spin spin" "kick grab" "punch jump" }
+  #hands button { font-size: 1rem }
+  #hands #spin { min-height: 44px }
+  #hint { bottom: 12px; max-width: 46vw; font-size: .88rem }
+  #boss { width: 34vw }
+  #go { top: 17% }
+  .lefty #chain { left: auto; right: max(16px, env(safe-area-inset-right)); top: 45% }
+}
+@media (prefers-reduced-motion: reduce) { #go { animation: none } #banner { transition: none } }
