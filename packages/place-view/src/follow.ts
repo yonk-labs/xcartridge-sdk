@@ -12,6 +12,10 @@ export type FollowOptions = {
   seconds?: number
   /** The angle of the lens. An upright phone needs more, about 76. */
   lens?: number
+  /** How much lower the camera is, for somebody who kneels or lies. */
+  low?: number
+  /** How near it may come before it looks through the wall behind, 1.45. Over somebody who lies it can come to 0.5, so it stays in the room. */
+  nearest?: number
 }
 const TALL = new Set(['stalagmite', 'stairsup', 'rack', 'bookcase', 'tank', 'wardrobe', 'shelf', 'mushrooms', 'arcade', 'fridge', 'cratestack', 'machine', 'cabinet', 'jukebox', 'pillar', 'van', 'semi', 'ambulance', 'firetruck'])
 const LOW: number[] = [TILE.WATER, TILE.FENCE, TILE.COVER], NEAREST = 1.45
@@ -42,7 +46,7 @@ export function makeFollow({ THREE, camera, renderer, look }: { THREE: any; came
   let solid: ((x: number, y: number) => boolean) | null = null
   return {
     reset() { solid = null; cam.fresh = true; cam.down = cam.up = FREE; cut.constant = 1e6 },
-    follow(region: Region, at: Pick<Spot, 'door' | 'level'>, who: { x: number; y: number; z?: number }, yaw: number, { pitch = 0, distance = 2.9, seconds = 1 / 60, lens = 62 }: FollowOptions = {}): Eye & { back: number } {
+    follow(region: Region, at: Pick<Spot, 'door' | 'level'>, who: { x: number; y: number; z?: number }, yaw: number, { pitch = 0, distance = 2.9, seconds = 1 / 60, lens = 62, low = 0, nearest = NEAREST }: FollowOptions = {}): Eye & { back: number } {
       // Always on once it is used and only moved: switching it on makes every material compile again, which would stop a fight.
       if (renderer.clippingPlanes[0] !== cut) renderer.clippingPlanes = [cut]
       const wall = solid ??= solidIn(region, at), map = mapAt(region, at), c = Math.cos(yaw), s = Math.sin(yaw), jump = cam.fresh, step = (rate: number) => jump ? 1 : Math.min(1, seconds * rate)
@@ -54,7 +58,7 @@ export function makeFollow({ THREE, camera, renderer, look }: { THREE: any; came
         let r = 0
         while (r < distance && [-0.2, 0.2].every(o => !wall(ox - c * (r + 0.3) - s * o, oy - s * (r + 0.3) + c * o))) r += 0.1
         const worth = r + (side > 0 ? 0.3 : 0) + (side === cam.want ? 0.4 : 0)
-        if (worth > best) { best = worth; beside = side; room = Math.max(r, Math.min(distance, NEAREST)) }
+        if (worth > best) { best = worth; beside = side; room = Math.max(r, Math.min(distance, nearest)) }
       }
       cam.want = beside
       // In at once, out slowly: a wall must not be between the two.
@@ -67,7 +71,7 @@ export function makeFollow({ THREE, camera, renderer, look }: { THREE: any; came
       let top = 2.24
       for (let i = -2; i < 10 && top > 2; i++) if ([-0.25, 0, 0.25].some(o => frame(mix(x, who.x, i / 10) - s * o, mix(y, who.y, i / 10) + c * o))) top = 1.76
       cam.top = mix(cam.top, top, step(top < cam.top ? 30 : 4))
-      const z = clamp(1.74 + tight * 0.42 - Math.sin(clamp(pitch, -0.6, 0.22)) * cam.back, 0.35, at.door === null ? 99 : cam.top) + (who.z ?? 0)
+      const z = clamp(1.74 + tight * 0.42 - Math.sin(clamp(pitch, -0.6, 0.22)) * cam.back - low, 0.35, at.door === null ? 99 : cam.top) + (who.z ?? 0)
       // Three lines, to the middle and to both sides, in steps too small to jump over the corner of a wall.
       let hidden = false
       for (const o of [-0.22, 0, 0.22]) for (let i = 0; i < 24 && !hidden; i++) hidden = wall(mix(x, who.x - s * o, i / 24), mix(y, who.y + c * o, i / 24))

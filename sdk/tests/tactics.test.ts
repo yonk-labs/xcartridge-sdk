@@ -385,3 +385,17 @@ test('a save comes back whole, a broken one is refused, and the old sample start
   expect(campaign.decode(old, 1)).toEqual(campaign.init(1))
   expect(() => campaign.decode(old, 2)).toThrow()
 })
+
+test('a shield on a tile means cover from those who shoot, as the odds have it, and blades do not count', () => {
+  const s = campaign.init(1); play(s, 'begin', { level: 'normal' })
+  const { b } = s, u = B.living(b, 'hero').find(h => h.kind === 'archer'), bow = B.living(b, 'foe').find(f => f.kind === 'crossbow'), home = u.cell
+  let safe = 0, bare = 0
+  for (const c of b.land.keys()) {
+    if (B.blocked(b, c) || B.unitAt(b, c) && c !== home) continue
+    const at = B.shelter(b, c); u.cell = c
+    if (at.all.length) { expect(at.all).toEqual([bow]); expect(at.cover).toBe(Number(/-(\d+)% (high )?cover/.exec(B.odds(b, bow, u, 'strike', bow.cell).why.join())?.[1] ?? 0)); at.cover ? safe++ : bare++ }
+    u.cell = home
+  }
+  expect([safe > 1, bare > 10]).toEqual([true, true])
+  bow.hp = 0; expect(B.shelter(b, home)).toEqual({ all: [], safe: 0, cover: 0 })
+})

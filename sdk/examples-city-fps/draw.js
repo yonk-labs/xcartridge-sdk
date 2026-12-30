@@ -82,6 +82,11 @@ export async function painter(host, sight, rim, look, quality) {
   const disc = new THREE.CircleGeometry(1, 28).rotateX(-HALF), square = new THREE.PlaneGeometry(1, 1).rotateX(-HALF)
   const loot = Object.fromEntries(Object.entries(LOOT).map(([kind, [name]]) => [kind, many(thing(name), matter, 24)]))
   const shade = many(disc, flat('#1a0f08', 0.36), 40), glow = many(new THREE.RingGeometry(0.2, 0.27, 20).rotateX(-HALF), flat('#ffd76a', 0.85), 60)
+  // A shield over whoever is down behind something.
+  const crest = document.createElement('canvas'); crest.width = crest.height = 72
+  { const c = crest.getContext('2d'); c.scale(3, 3); c.lineWidth = 2; c.strokeStyle = '#101822'; c.fillStyle = '#f4f7ff'; const p = new Path2D(fps.SHIELD); c.fill(p); c.stroke(p) }
+  const shields = many(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(crest), transparent: true, depthWrite: false, fog: false, toneMapped: false }), 14)
+  let cover = null
   const zone = many(disc, flat('#d42410', 0.3), 14), fill = many(disc, flat('#ff3a14', 0.42), 14), edge = many(new THREE.RingGeometry(0.93, 1, 36).rotateX(-HALF), flat('#ff2a08'), 14)
   const lane = many(square, flat('#d42410', 0.32), 8), laneFill = many(square, flat('#ff3a14', 0.45), 8)
   const fx = placesview.createEffects({ THREE, parent: actors, drawn: !!STYLES[look][1].art })
@@ -218,8 +223,10 @@ export async function painter(host, sight, rim, look, quality) {
       if (kind.role === 'rush') { const at = windup ? 0.06 + k * 0.26 : after(0.34, 0.85, 0.5); if (at !== null) act = { act: 'dagger-stab', at, upper: c.pace > 0.3 } }
       if (kind.role === 'lob') { const at = windup ? 0.04 + k * 0.34 : after(0.42, 0.85, 0.5); if (at !== null) act = { act: 'overhead', at } }
       if (kind.role === 'brute') { const at = windup ? 0.04 + k * 0.32 : f.mode === 'charge' ? 0.36 : after(0.4, 0.9, 0.55); if (at !== null) act = { act: 'overhead', at, upper: f.mode === 'charge' } }
+      const down = mix(was.low ?? 0, f.low ?? 0, a)
+      if (f.low && fps.foeInCover(world, s, f)) put(shields, gx, gz + 1.22, gy, Math.atan2(x - gx, y - gy))
       const level = Math.atan2(p.z - f.z, Math.hypot(p.x - f.x, p.y - f.y)), kick = shoots ? Math.exp(-since * 9) * 0.42 : 0
-      pose(c, gx, gy, gz, turn, now, dt, { ...act, aim: shoots && (windup || f.mode === 'walk' && f.sees) ? 1 : 0, up: level + kick })
+      pose(c, gx, gy, gz, turn, now, dt, { ...act, kneel: down, duck: down, aim: shoots && (windup || f.mode === 'walk' && (f.sees || f.low)) ? 1 : 0, up: level + kick + down * 0.5 })
       // A lit fuse, a glint on the gun: every attack can be seen coming.
       if (windup) { const end = c.person.muzzle(); if (end) fx.glint(local(end), calm ? k * 0.7 : k) }
     })
@@ -328,6 +335,8 @@ export async function painter(host, sight, rim, look, quality) {
       for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { pen.moveTo(c + x * gap * k, c + y * gap * k); pen.lineTo(c + x * (gap + 8) * k, c + y * (gap + 8) * k) }
       pen.stroke()
     }
+    // A bow under the sight while something low hides the player.
+    if (cover === 'low' && p.duck) for (const [colour, thick] of [['rgba(0,0,0,.7)', 7], ['#8dffb0', 3.6]]) { pen.strokeStyle = colour; pen.lineWidth = thick * k; pen.beginPath(); pen.arc(c, c, 40 * k, 0.8, Math.PI - 0.8); pen.stroke() }
     if (p.reload) {
       pen.lineWidth = 5 * k; pen.strokeStyle = 'rgba(0,0,0,.6)'; pen.beginPath(); pen.arc(c, c, 24 * k, 0, 7); pen.stroke()
       pen.strokeStyle = '#ffb52e'; pen.beginPath(); pen.arc(c, c, 24 * k, -HALF, -HALF + (1 - (p.reload - run.fps.t) / gun.reload) * Math.PI * 2); pen.stroke()
@@ -412,6 +421,8 @@ export async function painter(host, sight, rim, look, quality) {
       } finally { busy = null }
     },
     talk(id) { talking = id },
+    /** What `coverNow` says, for the sight. */
+    covered(now) { cover = now },
     /** A slow look around for the title: from where the player stands, or down the main street. */
     stroll(now, calm, run) {
       const at = run?.fps.player ?? home.start, turn = run ? run.fps.player.yaw : STROLL

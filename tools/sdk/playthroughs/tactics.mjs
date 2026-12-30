@@ -64,7 +64,7 @@ export default async function ({ page, context, url, shot, layout, assert }) {
   done.push('preview', 'undo')
 
   // Plays one hero the way a careful beginner would: shoot if possible, else step closer and shoot.
-  let usedSkill = '', shoved = false, attacks = 0, pictured = false
+  let usedSkill = '', shoved = false, attacks = 0, pictured = false, shielded = false
   const hint = async text => {
     const at = (await labels()).map((x, c) => ({ c, chance: Number(/(\d+)% to hit/.exec(x)?.[1] ?? 0), aim: x.includes('can aim here') }))
     return text === 'aim' ? at.filter(x => x.aim) : at.filter(x => x.chance).sort((a, b) => b.chance - a.chance)
@@ -102,7 +102,10 @@ export default async function ({ page, context, url, shot, layout, assert }) {
         if (u.attacked && await watch.count()) { await watch.tap(); await press('confirm'); await idle(); usedSkill ||= 'watch'; continue }
         if (u.attacked) { await page.locator('[data-skill=brace]:visible').tap(); if (await page.locator('[data-do=confirm]:visible').count()) { await press('confirm'); await idle() } break }
         const field = foes(s).sort((a, b) => steps(s.b, a.cell, u.cell) - steps(s.b, b.cell, u.cell))[0]
-        const open = (await labels()).flatMap((x, c) => x.includes('can move here') ? [c] : [])
+        const words = await labels(), open = words.flatMap((x, c) => x.includes('can move here') ? [c] : [])
+        // A tile with a shield says from whom it protects.
+        const shield = words.findIndex(x => /can move here.*\d0% cover/.test(x))
+        if (shield >= 0 && !shielded) { await tile(shield); assert.match(await said(), /Cover from/); await shot('10-shield'); await press('cancel'); shielded = true }
         const to = open.sort((a, b) => steps(s.b, a, field.cell) - steps(s.b, b, field.cell))[0]
         if (to === undefined || (u.id !== 'guard' && steps(s.b, to, field.cell) >= steps(s.b, u.cell, field.cell))) break
         await tile(to); await press('confirm'); await idle()
@@ -134,7 +137,7 @@ export default async function ({ page, context, url, shot, layout, assert }) {
 
   for (let i = 0; i < 13 && !(await view()).b.result; i++) { await turn(); await idle() }
   assert.equal((await view()).b.result, 'won', 'the teaching battle is won')
-  assert.ok(usedSkill, 'a skill was used')
+  assert.ok(usedSkill, 'a skill was used'); assert.ok(shielded, 'a tile showed its cover')
   await page.waitForTimeout(100); await shot('13-won')
   await press('next')
   await layout(); await shot('14-report')

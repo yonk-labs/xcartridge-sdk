@@ -11,6 +11,12 @@ export async function watchUpdates(ready: (apply: () => void) => void, path = '.
     had = true
   })
   const registration = await workers.register(path)
+  // A tab that stays open for days never looks for a new build by itself.
+  let looked = Date.now()
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || Date.now() - looked < 600_000) return
+    looked = Date.now(); registration.update().catch(() => {})
+  })
   const offer = () => {
     const next = registration.waiting
     if (next && workers.controller) ready(() => { asked = true; next.postMessage('xcartridge:update') })
@@ -20,6 +26,28 @@ export async function watchUpdates(ready: (apply: () => void) => void, path = '.
     next?.addEventListener('statechange', () => { if (next.state === 'installed') offer() })
   })
   offer()
+}
+
+/** A button for the title screen that appears when a newer version is waiting. Without it a player keeps the old one until every tab of the game is
+ *  closed, which on a phone can take weeks. It shows while `when()` is true. A tap calls `save`, which returns true once the game is stored or there
+ *  is nothing to lose, and only then switches. Style it with `.update-ready`. */
+export async function updateButton({ when, save, text = 'Update ready', path }: { when: () => boolean; save: () => Promise<boolean> | boolean; text?: string; path?: string }) {
+  await watchUpdates(apply => {
+    document.querySelector('.update-ready')?.remove()
+    const button = document.createElement('button'), style = document.createElement('style')
+    style.textContent = ':where(.update-ready){position:fixed;z-index:60;top:max(8px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));min-height:44px;padding:8px 18px;border:2px solid #fff;border-radius:22px;background:#175c3c;color:#fff;font:600 16px/1.2 system-ui,sans-serif;cursor:pointer}.update-ready[hidden]{display:none}'
+    button.type = 'button'; button.className = 'update-ready'; button.textContent = text; button.hidden = !when()
+    button.append(style); document.body.append(button)
+    const watch = setInterval(() => { if (button.isConnected) button.hidden = !when(); else clearInterval(watch) }, 300)
+    button.onclick = async () => {
+      button.disabled = true
+      // A save may be on its way already, so it gets two seconds.
+      let stored = false
+      for (let i = 0; i < 20 && !stored; i++) { if (i) await new Promise(go => setTimeout(go, 100)); try { stored = await save() } catch { /* counts as not stored */ } }
+      if (stored) return apply()
+      button.disabled = false; button.firstChild!.textContent = 'Could not save. Tap to try again'
+    }
+  }, path)
 }
 
 /** Returns the build name, version and channel joined for display, or throws if one is blank. */

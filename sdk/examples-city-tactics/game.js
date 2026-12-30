@@ -1,8 +1,8 @@
 // The screen: menus, clock, saves, sound and what the player points at. Rules live in rules.js and fight.js, quests in
 // quests.js, the picture in draw.js.
-import { debug, input, rendercanvas, rpgui, runtime, storage } from './sdk.js'
+import { debug, input, release, rendercanvas, rpgui, runtime, storage } from './sdk.js'
 import { CLASSES, FOES, MODES, STEPS, STYLES, TALENTS } from './data.js'
-import { at, choices, coverAt, covers, dangers, forecast, levelOf, maxHp, odds, pathTo, reach, ready, skillOf, skillsOf, targets, unit, unitAt, up, victims } from './fight.js'
+import { at, choices, covers, dangers, forecast, levelOf, maxHp, odds, pathTo, reach, ready, shelter, skillOf, skillsOf, targets, unit, unitAt, up, victims } from './fight.js'
 import { SORTS, heartOf } from './quests.js'
 import { actions, canGoHome, clock, company, extras, goal, offer, posters, stars } from './rules.js'
 import { doorName, jobOf, mapOf, nameAt, regionOf } from './world.js'
@@ -493,9 +493,9 @@ function plan(cell) {
   if (!u.ap) return { text: `${name(u)} has no actions left. ` + about(u) }
   const r = reach(run, u)
   if (!r.stops.includes(cell)) return { text: about(u) }
-  const risk = dangers(run, u, cell), foes = up(run, 'foe').filter(f => f.reach > 2), map = mapOf(run), safe = foes.filter(f => coverAt(map, cell, f.cell)).length
+  const risk = dangers(run, u, cell), { all, safe, cover } = shelter(run, cell), who = all.length === 1 ? 'the ' + name(all[0]) : all.length + ' with bows'
   return { type: 'move', args: { id: u.id, to: cell }, path: pathTo(r, cell), to: cell, label: 'Move here',
-    text: `<b>Move here.</b> ` + (risk.length ? `<span class="bad">${risk.length === 1 ? name(unit(run, risk[0].id)) + ' can' : risk.length + ' foes can'} reach you here, for up to ${risk.reduce((n, d) => n + d.damage, 0)}.</span>` : 'Nobody can reach you here next turn.') + (foes.length ? ` Cover from ${safe} of ${foes.length} with bows.` : '') }
+    text: `<b>Move here.</b> ` + (risk.length ? `<span class="bad">${risk.length === 1 ? name(unit(run, risk[0].id)) + ' can' : risk.length + ' foes can'} reach you here, for up to ${risk.reduce((n, d) => n + d.damage, 0)}.</span>` : 'Nobody can reach you here next turn.') + (!all.length ? '' : !safe ? ` <span class="bad">No cover from ${who}: arrows do 1 more.</span>` : safe < all.length ? ` Cover from ${safe} of ${who}.` : ` <span class="good">Cover from ${who}: ${cover}% harder to hit.</span>`) }
 }
 const name = u => u.side === 'hero' ? state.run.heroes.find(h => h.id === u.id).name : FOES[u.kind].name
 const about = u => u.side === 'hero' ? `<b>${name(u)}</b>, ${CLASSES[u.kind].name.toLowerCase()}, ${u.hp} of ${u.max} health. ` + (u.ap ? `${u.ap === 2 ? 'Two actions' : 'One action'} left: move, attack once, or use a skill.` : 'Done for this turn.') : `<b>${name(u)}</b>, ${u.hp} of ${u.max} health, hits for ${u.damage}. ${FOES[u.kind].text}`
@@ -505,13 +505,13 @@ function preview() {
   if (!run?.fight || run.fight.result || !paint) return
   const u = hero(), acts = u && !paint.busy
   now = plan(sel.aim)
-  Object.assign(ui, { who: sel.who, covers: now.covers ?? null, odds: now.odds ?? null, path: now.path ?? null, to: now.to ?? null, good: !!now.good, stops: null, range: null, targets: null })
+  Object.assign(ui, { who: sel.who, covers: now.covers ?? null, odds: now.odds ?? null, path: now.path ?? null, to: now.to ?? null, good: !!now.good, stops: null, shelter: null, range: null, targets: null })
   if (acts && sel.skill) {
     const def = skillOf(u, sel.skill), list = ready(run, u, sel.skill) ? [] : targets(run, u, sel.skill)
     ui.good = !def.attack && !def.damage
     if (def.at === 'spot') ui.range = list; else ui.targets = list
   } else if (acts) {
-    if (u.ap) ui.stops = reach(run, u).stops
+    if (u.ap) { ui.stops = reach(run, u).stops; ui.shelter = ui.stops.map(c => [c, shelter(run, c).cover]).filter(c => c[1]) }
     ui.targets = ready(run, u, 'strike') ? [] : targets(run, u, 'strike')
   }
   if ($('info').innerHTML !== now.text) $('info').innerHTML = now.text
@@ -595,7 +595,7 @@ function refresh() {
   document.body.classList.toggle('fight', !!fight)
   $('deck').hidden = !fight || !!fight.result
   if (!fight || fight.result) {
-    Object.assign(ui, { who: null, stops: null, range: null, targets: null, covers: null, path: null, odds: null, to: null, plans: null, cursor: null })
+    Object.assign(ui, { who: null, stops: null, shelter: null, range: null, targets: null, covers: null, path: null, odds: null, to: null, plans: null, cursor: null })
     if (!fight) sel.who = sel.skill = sel.aim = null
     return drawSquad()
   }
@@ -874,6 +874,7 @@ try {
   if (paint) console.error(error)
   if ($('play').textContent.startsWith('Loading')) $('play').textContent = 'Could not load. Reload to try again.'
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available', true))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available', true))
 // For the browser tests and the console.
 window.lantern = { view: () => game.view(), map: () => mapOf(state.run), screen: () => screen, moving: () => moving, busy: () => !!paint?.busy, tick: () => game.tick, picture: () => paint?.info, project: (x, y, z) => paint.project(x, y, z), sizeOf: id => paint.figure(id)?.big ?? 1, ground: (x, y) => paint.ground(x, y), goal: () => goal(state.run), actions: () => actions(state.run), step: () => STEPS[state.run.step], sel: () => ({ ...sel, plan: now.type ?? null }) }

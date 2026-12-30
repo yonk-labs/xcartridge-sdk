@@ -48,3 +48,7 @@ h2 { font-size: 1.7rem; line-height: 1.1 }
 #save { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom)); color: var(--cream); background: rgb(42 29 61 / .85); border-radius: 8px; padding: 2px 9px }
 #save:empty, [data-screen=play] #save.calm { display: none }
 @media (max-height: 430px) { h1 { font-size: 2.2rem } .card { max-height: calc(100dvh - 66px); inset: 56px 0 0; margin-top: 4px; padding: 12px 18px; gap: 7px; width: min(92vw, 520px) } }
+/* Below the bar with the score. */
+.update-ready { top: calc(58px + env(safe-area-inset-top)) }
+/* On a low screen the engine buttons are in the right corner, so the button for a new version goes left. */
+@media (max-height: 480px) { .update-ready { right: auto; left: max(10px, env(safe-area-inset-left)) } }

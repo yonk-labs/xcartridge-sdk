@@ -1,5 +1,5 @@
 // The screen: menus, controls, clock, saves and sound. Rules live in rules.js, the picture in draw.js.
-import { debug, input, rendercanvas, rpgui, runtime, storage } from './sdk.js'
+import { debug, input, release, rendercanvas, rpgui, runtime, storage } from './sdk.js'
 import { STYLES } from './data.js'
 import { ALLEYS, FOES, FOOD, MENU, MODES, WEAPONS, alleyOf, brawl, cannotBuy, goal, inReach, kings, most, useful, weaponNear } from './rules.js'
 import { painter } from './draw.js'
@@ -99,7 +99,7 @@ const BLOWS = ['punch', 'kick', 'jump', 'grab', 'spin']
 const keys = input.bindInput($('hands'), { priority: [], opposites: [['left', 'right'], ['up', 'down']] }, buttons.keys, () => screen === 'play')
 const pressed = new Set(), gamepad = input.standardPad()
 let device = coarse ? 'touch' : 'keys', thumb = null, lean = { x: 0, y: 0 }, padMove = { x: 0, y: 0 }
-const release = () => { keys.clear(); pressed.clear(); thumb = null; lean = { x: 0, y: 0 }; $('stick').hidden = true; gamepad.clear() }
+const letGo = () => { keys.clear(); pressed.clear(); thumb = null; lean = { x: 0, y: 0 }; $('stick').hidden = true; gamepad.clear() }
 addEventListener('keydown', e => { if (screen === 'play' && buttons.actionOf(e)) device = 'keys' })
 input.noFling($('front'))
 $('front').addEventListener('pointerdown', e => {
@@ -142,7 +142,7 @@ const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * i
 function show(next, focus) {
   screen = document.body.dataset.screen = next
   recorder?.scene(next === 'play' ? alleyOf(state.run).name : next, next === 'play' ? { mode: state.run.mode, fight: state.run.stop + 1 } : undefined)
-  if (next !== 'play') { release(); game.pause('scene') }
+  if (next !== 'play') { letGo(); game.pause('scene') }
   noise.quiet(next === 'paused' || document.hidden)
   if (focus) $(focus).focus({ preventScroll: true })
 }
@@ -453,7 +453,7 @@ function frame(now) {
     take(now)
     if (!paint.ready(state.run)) return travel()
     if ((stride += (state.run.hero.pace || 0) / 40) > 0.62) { stride = 0; noise.play('step', 0.5) }
-    if (state.run.over) { ended = now; release(); save() } else if (now - lastSave > 5000) { lastSave = now; save() }
+    if (state.run.over) { ended = now; letGo(); save() } else if (now - lastSave > 5000) { lastSave = now; save() }
   } else if (now - ended > 500) return over()
   hud(now)
   paint.draw(state.run, before.run, state.run.over ? 1 : game.alpha, now, dt, calm.matches)
@@ -494,4 +494,5 @@ try {
   requestAnimationFrame(frame)
 } catch (error) { recorder?.error(error); console.error(error); if (!$('play').textContent.startsWith('No')) $('play').textContent = 'The game did not load. Reload to try again.' }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available', true))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available', true))

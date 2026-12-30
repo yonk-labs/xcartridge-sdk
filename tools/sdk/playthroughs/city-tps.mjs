@@ -6,7 +6,7 @@ import { changeLooks, titleLooks } from './looks.mjs'
 import { takeOver } from './two-tabs.mjs'
 export function player(fps, rules, run, memo, style = 'decent') {
   const s = run.fps, world = rules.worldOf(run), p = s.player, { map } = world, eye = fps.eyes(world, p), far = o => Math.hypot(o.x - p.x, o.y - p.y)
-  const out = { wx: 0, wy: 0, turn: 0, look: 0, fire: false, reload: false, use: false, heal: false, roll: false, gun: undefined, buy: null, take: null }
+  const out = { wx: 0, wy: 0, turn: 0, look: 0, fire: false, reload: false, use: false, heal: false, roll: false, gun: undefined, buy: null, take: null, kneel: false }
   const go = (x, y) => { const n = Math.hypot(x, y) || 1; out.wx = x / n; out.wy = y / n }
   const plan = { doors: map.doors.map(() => 1) }, here = Math.floor(p.y) * map.width + Math.floor(p.x)
   // The way to a square never changes within a place, so it is worked out once.
@@ -18,7 +18,7 @@ export function player(fps, rules, run, memo, style = 'decent') {
   for (const f of seen) memo.known[f.id] = s.t
   const pull = f => far(f) - (f.kind === 'mutant' ? 2 : 0) - (f.id === memo.target ? 1 : 0), target = seen.sort((a, b) => pull(a) - pull(b))[0]
   if (memo.target !== target?.id) { memo.target = target?.id; memo.since = s.t }
-  const raw = style === 'new', ready = s.t - memo.since >= (raw ? 38 : 22), full = world.player.hp, cash = p.ammo.cash ?? 0
+  const raw = style.startsWith('new'), ready = s.t - memo.since >= (raw ? 38 : 22), full = world.player.hp, cash = p.ammo.cash ?? 0
 
   // ---- Where to go ----
   const offer = rules.offer(run), name = rules.nameAt(run), job = rules.onJob(run), things = rules.thingsHere(run), left = rules.extras(run)
@@ -54,7 +54,7 @@ export function player(fps, rules, run, memo, style = 'decent') {
       if (offer?.kind === 'phone' && run.step === 5 && !run.job) out.take = memo.seed % 3
     }
   }
-  if (goal?.any && offer && offer.kind !== 'phone' && Math.hypot(offer.x - goal.x, offer.y - goal.y) < 0.6 || goal?.use && offer?.kind === goal.use && offer.id === goal.id && !out.buy) out.use = !(memo.used > s.t - 20)
+  if (goal?.any && offer && offer.kind !== 'phone' && Math.hypot(offer.x - goal.x, offer.y - goal.y) < 0.6 || goal?.use && offer?.kind === goal.use && (offer.id === goal.id || goal.use === 'search') && !out.buy) out.use = !(memo.used > s.t - 20)
   if (out.use) memo.used = s.t
   const step = goal && fps.walkStep(world, plan, way(goal), p.x, p.y)
   if (step) go(step.x, step.y); else if (goal && far(goal) > 0.3) go(goal.x - p.x, goal.y - p.y)
@@ -75,10 +75,32 @@ export function player(fps, rules, run, memo, style = 'decent') {
     const has = (g, store) => p.guns.includes(g) && ((p.ammo[store] ?? 0) > 0 || p.clip[g] > 0)
     out.gun = d < 6 && has('pump', 'shell') ? 'pump' : has('smg', 'round') ? 'smg' : 'nailer'
     out.fire = ready && Math.abs(fps.turnTo(p.yaw, face)) < 0.14 && Math.abs(rise - p.pitch) < 0.12
+    // Somebody who is down behind a crate is no target. A beginner fires at the crate, others wait until the head comes up, or walk round.
+    const down = fps.foeInCover(world, s, target)
+    if (down && !raw) { out.fire = false; if (!style.endsWith('cover') && step && d > 2.4) go(step.x, step.y) }
     // A raised claw: be somewhere else when it lands. Nobody sees it the moment it goes up.
     const claw = seen.find(f => f.mode === 'windup' && fps.foeKind(world, f).role === 'rush' && far(f) < 2.2 && fps.foeKind(world, f).windup - (f.until - s.t) >= (raw ? 20 : 14))
     if (claw) roll(-(claw.x - p.x) - (claw.y - p.y) * side, -(claw.y - p.y) + (claw.x - p.x) * side)
   } else if (p.clip[p.gun] < (world.guns[p.gun].clip ?? 0) && !alive.length) out.reload = true
+  // Styles 'cover' and 'new cover': with nobody close, kneel behind the nearest low thing and fire over it, but not while somebody warns of a shot.
+  if (style.endsWith('cover')) {
+    const awake = alive.filter(f => f.mode !== 'asleep' && memo.known[f.id] > s.t - 240), close = awake.some(f => far(f) < 4.5 && /rush|brute/.test(fps.foeKind(world, f).role)), guns = awake.filter(f => fps.foeKind(world, f).role === 'shoot').sort((a, b) => far(a) - far(b)), gun = guns[0]
+    if (!gun || close || s.marks.some(m => fps.inMark(world, s, { ...m, r: m.r + 0.35 }, p))) memo.hide = null
+    else {
+      if (memo.hide && (s.t > memo.hide.until || Math.hypot(memo.hide.x - p.x, memo.hide.y - p.y) < 0.2 && s.t % 30 === 0 && !(p.peek > s.t) && p.low === 1 && fps.coverFrom(world, s, gun) === 'open')) { memo.hide = null; memo.next = s.t + 60 }
+      if (!memo.hide && !(memo.next > s.t)) { const c = world.player.crouch, spot = fps.coverSpot(world, s, p, { x: gun.x, y: gun.y, z: gun.z + 0.75 }, { down: c.tall * 0.6, up: c.eye, radius: world.player.radius, steps: 6 }); memo.hide = spot && { ...spot, until: s.t + 900 }; memo.next = s.t + 20 }
+    }
+    if (memo.hide) {
+      const hx = memo.hide.x - p.x, hy = memo.hide.y - p.y, there = Math.hypot(hx, hy) < 0.2, by = there ? null : fps.walkStep(world, plan, way(memo.hide), p.x, p.y)
+      if (!target) { face = fps.bearing(gun.x - p.x, gun.y - p.y); rise = 0 }
+      if (!there) { if (by && Math.hypot(hx, hy) > 0.7) go(by.x, by.y); else go(hx, hy) }
+      else {
+        out.wx = out.wy = 0; out.kneel = true
+        if (guns.some(f => f.mode === 'windup')) out.fire = false
+        if (p.clip[p.gun] < (world.guns[p.gun].clip ?? 0) / 2 && !out.fire) out.reload = true
+      }
+    }
+  }
   for (const m of s.marks) {
     if (s.t - m.born < (raw ? 34 : 20) || !fps.inMark(world, s, { ...m, r: m.r + 0.35 }, p)) continue
     const lx = m.x2 - m.x, ly = m.y2 - m.y, at = lx || ly ? Math.max(0, Math.min(1, ((p.x - m.x) * lx + (p.y - m.y) * ly) / (lx * lx + ly * ly))) : 0
@@ -97,6 +119,7 @@ export function player(fps, rules, run, memo, style = 'decent') {
   if (memo.stuck > 25) { const a = memo.seed * 7 + s.t / 20; go(Math.cos(a), Math.sin(a)); if (memo.stuck > 50) memo.stuck = 0 }
   memo.x = p.x; memo.y = p.y
   if (out.buy) out.wx = out.wy = 0
+  out.crouch = out.kneel !== !!p.duck
   out.turn = Math.max(-0.075, Math.min(0.075, fps.turnTo(p.yaw, face) * 0.2))
   out.look = Math.max(-0.05, Math.min(0.05, (rise - p.pitch) * 0.2))
   return out
@@ -104,8 +127,17 @@ export function player(fps, rules, run, memo, style = 'decent') {
 /** The same as the whole numbers a `go` command carries. */
 export function keys(out, yaw, guns, aid) {
   const c = Math.cos(yaw), s = Math.sin(yaw), y = out.wx * c + out.wy * s, x = out.wy * c - out.wx * s
-  return [Math.round(x * 100), Math.round(y * 100), Math.round(out.turn * 1e4), Math.round(out.look * 1e4), (out.fire ? 1 : 0) | (out.reload ? 2 : 0) | (out.use ? 4 : 0) | (out.heal ? 8 : 0) | (out.roll ? 64 : 0), guns.indexOf(out.gun), aid]
+  return [Math.round(x * 100), Math.round(y * 100), Math.round(out.turn * 1e4), Math.round(out.look * 1e4), (out.fire ? 1 : 0) | (out.reload ? 2 : 0) | (out.use ? 4 : 0) | (out.heal ? 8 : 0) | (out.roll ? 64 : 0) | (out.crouch ? 32 : 0), guns.indexOf(out.gun), aid]
 }
+
+/** For `change`: the player and one foe who shoots, with something low between them and room for both. */
+const COVER = `const w = rules.worldOf(s.run), F = s.run.fps, p = F.player, f = F.foes.find(f => f.low === 1 && f.sees), from = { x: f.x, y: f.y, z: f.z + 0.75 }; let best = 99, q = null
+  for (let y = 1; y < w.map.height - 1; y++) for (let x = 1; x < w.map.width - 1; x++) {
+    const o = fps.coverSpot(w, F, { x: x + 0.5, y: y + 0.5 }, from, { down: 0.57, up: 0.82, steps: 0, near: 4, far: 10 }), d = o && Math.hypot(o.x - f.x, o.y - f.y)
+    if (o && d < best && fps.lieRoom(w, F, fps.bearing(f.x - o.x, f.y - o.y), { ...o, z: f.z }).far > 1.7) { best = d; q = o }
+  }
+  Object.assign(p, { x: q.x, y: q.y, z: f.z, hp: 100, yaw: fps.bearing(f.x - q.x, f.y - q.y), pitch: 0, duck: false, flat: false, low: 0 }); F.foes = [f]; F.shots = []; F.marks = []`
+const HIDDEN = 's.run.fps.foes.some(f => f.low === 1 && f.sees && f.mode === "walk" && s.run.at.door !== null && f.hp > 30)'
 
 // Puts the player above into the page. `cityHand()` says what it would do now, `cityAhead(...)` plays on quickly.
 const teach = code => {
@@ -117,7 +149,7 @@ const teach = code => {
       const game = window.sublevel, { run } = game.view(), screen = game.screen()
       if (screen !== 'play' || game.moving() || !run || run.over || run.wait) return { idle: true, screen, over: run?.over }
       if (hand?.t === run.fps.t && hand.moves === run.moves) return hand
-      const p = run.fps.player, out = player(fps, rules, run, memo)
+      const p = run.fps.player, out = player(fps, rules, run, memo, window.cityStyle)
       return hand = { ...out, t: run.fps.t, moves: run.moves, args: keys(out, p.yaw, guns, 0), gun: out.gun && out.gun !== p.gun && p.guns.includes(out.gun) ? out.gun : null }
     }
     // Plays on without the screen until `test` is true, puts the result into the save slot and returns the state.
@@ -247,6 +279,7 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
         const ticks = Math.min(4, Math.max(1, hand.t - last)), [x, y] = hand.args
         last = hand.t
         if (hand.heal) await press(5, '#heal')
+        if (hand.crouch) await press(6, '#crouch')
         if (x || y) { if (!fingers.has(1)) await put(1, stick.x, stick.y); await put(1, stick.x + x * 0.52, stick.y - y * 0.52) } else await lift(1)
         let at = fingers.get(2)
         if (at && (at.x < width * 0.35 || at.x > width - 8 || at.y < 70 || at.y > height * 0.6)) { await lift(2); at = null }
@@ -288,6 +321,18 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   }
   const at = name => `rules.nameAt(s.run) === '${name}'`
   await jump('09-street-fight', { until: `${at('street')} && s.run.ambush && s.run.fps.foes.some(f => f.mode === 'windup')` })
+  // Behind something low, with somebody who hides as well. Kneel, lie, up on the knees, fire over it, and beat them.
+  await jump('09-cover', { until: HIDDEN, change: COVER })
+  const sign = word => page.waitForFunction(w => document.querySelector('.stance').dataset.cover === w, word, { timeout: 9000, polling: 30 }), low = n => page.waitForFunction(n => window.sublevel.view().run.fps.player.low === n, n)
+  assert.ok(await page.locator('#prone').isHidden(), 'Lie is there once the player kneels')
+  await page.locator('#crouch').tap(); await low(1); await sign('Covered'); await check('09-kneeling')
+  await page.locator('#prone').tap(); await low(2); await sign('Covered'); await page.waitForFunction(() => document.querySelector('.stance').dataset.blocked === 'true'); await check('09-lying')
+  await page.locator('#crouch').tap(); await low(1)
+  await put(3, button.x, button.y); await page.waitForTimeout(120); await lift(3); await sign('Head up')
+  await page.evaluate(() => { window.cityStyle = 'cover' })
+  await play(s => s.run.fps.foes.every(f => f.mode === 'broken') || s.run.wait > 0, 60000)
+  assert.ok((await view()).run.fps.foes.every(f => f.mode === 'broken'), 'beaten from behind cover'); await shot('09-beaten')
+  await page.evaluate(() => { window.cityStyle = undefined })
   // The gun and the yellow button, with a thumb on the stick all the time.
   await jump('10-two-thumbs', { until: `${at('street')} && !s.run.ambush && s.run.fps.player.guns.length > 1 && rules.offer(s.run)?.kind === 'enter' && !rules.offer(s.run).shut` })
   const other = await page.evaluate(() => { const p = window.sublevel.view().run.fps.player; return p.guns.find(g => g !== p.gun) })
@@ -459,6 +504,12 @@ async function desk({ context, url, code, assert }) {
   }
   await press(rest, [])
   assert.deepEqual(seen, { walks: true, turns: true, fires: true }, 'the gamepad plays')
+  // Down on the knees, down on the ground, up to the knees and up again: with the gamepad, then with the keys.
+  const low = async () => { await page.waitForTimeout(80); const p = (await view()).run.fps.player; return p.flat ? 2 : p.duck ? 1 : 0 }, stances = []
+  if (await low()) { await press(rest, [13]); await press(rest, []) }
+  for (const b of [13, 14, 13, 13]) { await press(rest, [b]); await press(rest, []); stances.push(await low()) }
+  for (const k of ['KeyC', 'KeyZ', 'KeyC', 'KeyC']) { await page.keyboard.press(k); stances.push(await low()) }
+  assert.deepEqual(stances, [1, 2, 1, 0, 1, 2, 1, 0], 'kneeling and lying by gamepad and keys')
   await press([0, -1, 0, 0], [1], 0); await page.waitForFunction(() => window.sublevel.view().run.fps.player.dash?.left > 0, undefined, { timeout: 5000 }); await press(rest, [], 1500)
   await press(rest, [9]); await screen('paused'); await press(rest, []); await press(rest, [9]); await screen('play'); await press(rest, []); await press(rest, [9]); await screen('paused'); await press(rest, []); await saved()
   await page.evaluate(() => window.cityAhead({ until: "rules.nameAt(s.run) === 'street' && rules.offer(s.run)?.kind === 'enter'" }))

@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps, drags and keys. Rules live in rules.js and fight.js, HTML in screens.js and fightview.js.
-import { debug, input, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, runtime, storage, ui } from './sdk.js'
 import { CARDS, FOES, LEVELS, WORDS } from './data.js'
 import { blockedBy, cardById, foeByKey, forecast, living, needsFoe, preview, spec } from './fight.js'
 import { voyage } from './rules.js'
@@ -42,7 +42,11 @@ try {
   try { refused = !!saved && !usable(saved) } catch { refused = true }
   if (refused) saved = null
 } catch { slot = null }
-const label = text => { $('save').textContent = text ?? (refused ? 'Not saving' : slot ? 'Saved' : 'Not saved: this browser blocks storage') }
+const label = text => {
+  $('save').textContent = text ?? (refused ? 'Not saving' : slot ? 'Saved' : 'Not saved: this browser blocks storage')
+  // A save that fails has to be seen where the player is.
+  document.body.classList.toggle('unsaved', text === 'Could not save')
+}
 label()
 
 let game, scene, s
@@ -430,6 +434,7 @@ mount(runtime.createRuntime(manifest, voyage, 1, saved ?? undefined))
 show('title')
 if (recorder) debug.recorderPanel(recorder)
 buttons.onChange(menu)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.stormDeck = { view: () => game.view(), screen: () => screen, busy: () => ending || writing }

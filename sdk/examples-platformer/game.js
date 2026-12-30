@@ -1,5 +1,5 @@
 // The screen: menus, input, clock, saves and sound. Rules live in rules.js, painting in draw.js.
-import { debug, input, rendercanvas, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, rendercanvas, runtime, storage, ui } from './sdk.js'
 import { LEVELS, MAPS, TILE, clock, sky, stars } from './rules.js'
 import { loadArt, painter } from './draw.js'
 import { sounds } from './sound.js'
@@ -26,7 +26,7 @@ try {
   ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, sky, 103, old))) // An older copy only counts when these rules can open it.
   revision = saved?.revision ?? 0
 } catch { slot = null }
-const note = text => { if ($('save').textContent !== text) $('save').textContent = text }
+const note = text => { if ($('save').textContent !== text) $('save').textContent = text; document.body.classList.toggle('unsaved', text === 'Could not save') }
 note(!slot ? 'This browser cannot save here' : damaged ? (saved ? 'Save was damaged · went back to an older one' : 'Save was damaged · started again') : '')
 
 async function save() {
@@ -277,6 +277,7 @@ try {
   recorder?.error(error)
   $('play').textContent = 'Could not load. Reload to try again.'
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available'))
 // For the browser tests and the console.
 window.skyPost = { view: () => game.view(), screen: () => screen, column: () => game.view().run?.me.body.x / TILE, maps: MAPS }

@@ -1,5 +1,5 @@
 // The screen. rules.js decides what a swap does and levels.js holds the levels.
-import { debug, input, match3, runtime, storage, ui } from './sdk.js'
+import { debug, input, match3, release, runtime, storage, ui } from './sdk.js'
 import { MATERIALS, deal, apply, won, hint, legal } from './rules.js'
 import levels from './levels.js'
 
@@ -84,7 +84,7 @@ async function save() {
       revision++
       label()
     }
-  } catch (error) { recorder?.error(error); $('save').textContent = 'Could not save' }
+  } catch (error) { dirty = true; recorder?.error(error); $('save').textContent = 'Could not save' }
   finally { writing = false }
 }
 
@@ -242,6 +242,7 @@ scene = ui.mountScene(game, { pause: $('pause'), overlay: $('paused'), resume: $
 }, { autoResume: true })
 draw()
 addEventListener('gamepadconnected', draw)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { $('save').textContent = 'Offline cache unavailable' })
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => true, save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => { $('save').textContent = 'Offline cache unavailable' })
 // For the browser tests and the console.
 window.glassGarden = { view: () => game.view() }

@@ -33,21 +33,24 @@ The host must serve your code and art unchanged. If it minifies or rewrites scri
 turn that off, or the offline copy never installs. It may add tags to HTML pages.
 
 A new build waits until every tab of the game is closed. A reload does not switch to it, so
-"reload to update" does nothing. `watchUpdates` registers `sw.js` and tells you when one is
-waiting. It needs the current `sw.js` from a sample: an older one ignores the request and the button
-does nothing. Save first, then switch when the player agrees:
+"reload to update" does nothing, and on a phone a tab can stay open for weeks. `updateButton` registers
+`sw.js` and puts a button on your title screen when a newer build is waiting:
 
 ```js no-run
-import { watchUpdates } from '@xcartridge/release'
+import { updateButton } from '@xcartridge/release'
 
-watchUpdates(apply => {
-  updateButton.hidden = false
-  updateButton.onclick = async () => { if (await save()) apply() } // switches and reloads
+updateButton({
+  when: () => screen === 'title',
+  save: async () => { await save(); return !dirty },
 }).catch(() => note('Offline play unavailable'))
 ```
 
-Here `save` returns true only when the game is stored. If yours only shows a note on failure, the
-update would throw that progress away.
+`save` returns true only when the game is stored, or when there is nothing to lose. If it returns false the
+player keeps the old build and is told why. If yours only shows a note on failure, the update would throw that
+progress away. Move or restyle the button with `.update-ready` in your own CSS.
+
+For a button of your own, `watchUpdates(apply => ...)` tells you that a build is waiting. Save, then call
+`apply()`. Both need the current `sw.js` from a sample: an older one ignores the request.
 
 Offer it on the title or pause screen, never in the middle of a fight. Another open tab
 gets the same call, because it still runs the old code.

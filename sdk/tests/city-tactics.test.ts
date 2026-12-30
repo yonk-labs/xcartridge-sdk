@@ -289,3 +289,24 @@ test('of two foes who fell on one square only one is raised at a time, so the ga
   // In a game from seed 5 two foes fall on one square of the crypt, and the bone captain calls them back.
   play(begin(5), r => { if (r.fight) { const cells = F.up(r).map((u: any) => u.cell); expect(new Set(cells).size, 'one to a square').toBe(cells.length) } return r.over === 'won' })
 })
+
+test('a shield on a square means what the bows would really do there: harder to hit, and never for blades', () => {
+  let seen = 0, bare = 0
+  play(begin(3), r => r.over === 'won', 'sensible', s => {
+    if (!s.run.fight || s.run.fight.result || seen > 400) return
+    for (const u of heroes(s)) {
+      const home = u.cell
+      for (const c of F.reach(s.run, u).stops) {
+        const { all, safe, cover } = F.shelter(s.run, c)
+        expect(all.every((f: any) => f.reach > 2)).toBe(true)
+        u.cell = c
+        const hard = all.map((f: any) => F.odds(s.run, f, u, 'strike', f.cell).why).filter((why: string[]) => !why.some(w => w.includes('too close'))).map((why: string[]) => Number(/-(\d+)% behind/.exec(why.join())?.[1] ?? 0))
+        u.cell = home
+        if (hard.length < all.length || !all.length) continue
+        expect([safe, cover]).toEqual([hard.filter(Boolean).length, Math.min(...hard)])
+        cover ? seen++ : bare++
+      }
+    }
+  })
+  expect([seen > 50, bare > 50]).toEqual([true, true])
+})

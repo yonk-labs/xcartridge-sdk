@@ -14,6 +14,7 @@ export const artOf = kind => FOES[kind]?.art ?? kind
 const tall = { wolf: 0.8, brute: 1.14, golem: 1.22, warlord: 1.26, boulder: 0.72, crates: 0.8, wall: 0.78, pine: 1.2, gate: 1.2, brazier: 0.95, cart: 0.95, shrine: 1.2 }
 const BLUE = '#4f9be0', RUST = '#cf5a3c', GOLD = '#f0c04f'
 const FOOT = 0.84, HEAD = 0.42
+const SHIELD = new Path2D('M12 1.5 21 5v6.5c0 5.2-3.7 9-9 11-5.3-2-9-5.8-9-11V5z')
 
 export function createBoard(canvas, cells, onTap) {
   // One tab stop for the whole board. A pad's cross only reaches tab stops, so with one every tile is a stop.
@@ -231,6 +232,14 @@ export function createBoard(canvas, cells, onTap) {
     }
     for (const c of o.blue ?? []) tint(c, 'rgba(70,150,235,.34)', 'rgba(150,205,255,.75)')
     for (const c of o.aim ?? []) tint(c, 'rgba(240,192,79,.2)', GOLD)
+    // Tiles that cover whoever stands there: half a shield for 20%, a full one for 40%.
+    for (const [c, n] of o.cover ?? []) {
+      const [x, y] = box(c), s = Math.max(12, size * 0.3)
+      ctx.save(); ctx.translate(x + size - s - 5, y + 5); ctx.scale(s / 24, s / 24)
+      ctx.fillStyle = 'rgba(12,20,32,.8)'; ctx.fill(SHIELD)
+      ctx.save(); ctx.clip(SHIELD); ctx.fillStyle = '#9fe6a8'; ctx.fillRect(0, 0, n > 20 ? 24 : 12, 24); ctx.restore()
+      ctx.strokeStyle = '#eafff0'; ctx.lineWidth = 2.4; ctx.stroke(SHIELD); ctx.restore()
+    }
     for (const c of o.area ?? []) tint(c, 'rgba(255,90,50,.42)', '#ffd0a0')
     for (const c of b.traps) { const [x, y] = box(c); ctx.fillStyle = '#d7dde4'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(x + size * (0.22 + i * 0.2), y + size * 0.72); ctx.lineTo(x + size * (0.3 + i * 0.2), y + size * 0.36); ctx.lineTo(x + size * (0.38 + i * 0.2), y + size * 0.72); ctx.fill() } }
     if (o.path?.length > 1) {

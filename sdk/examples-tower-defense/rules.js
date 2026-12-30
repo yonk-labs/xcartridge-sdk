@@ -304,7 +304,7 @@ function check(s) {
   if (s.run === null) return
   const run = s.run, map = MAPS[run?.map]
   if (!map || !Object.hasOwn(MODES, run.mode) || ![null, 'won', 'lost'].includes(run.done)) fail('run')
-  if (!whole(run.t) || !whole(run.n) || !whole(run.seed) || !whole(run.wave, waveCount(run)) || !whole(run.paid, run.wave) || !whole(run.timer) || !whole(run.lives, LIVES) || !real(run.coins) || !whole(run.stars, 3)) fail('numbers')
+  if (!whole(run.t) || !whole(run.n) || !whole(run.seed, 2 ** 32) || !whole(run.wave, waveCount(run)) || !whole(run.paid, run.wave) || !whole(run.timer) || !whole(run.lives, LIVES) || !real(run.coins) || !whole(run.stars, 3)) fail('numbers')
   for (const list of [run.queue, run.foes, run.towers, run.shots]) if (!Array.isArray(list) || list.some(x => !x || typeof x !== 'object')) fail('lists')
   if (!run.leaks || Object.keys(run.leaks).some(kind => !FOES[kind])) fail('leaks')
   if (run.queue.some(q => !Object.hasOwn(FOES, q.kind) || !map.lanes[q.lane] || !whole(q.at))) fail('queue')

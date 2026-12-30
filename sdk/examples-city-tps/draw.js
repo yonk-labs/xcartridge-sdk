@@ -113,6 +113,11 @@ export async function painter(host, sight, rim, look, quality) {
   const loot = Object.fromEntries(Object.entries(LOOT).map(([kind, [name]]) => [kind, many(thing(name), matter, 24)]))
   const shade = many(disc, flat('#07040f', 0.42), 40), glow = many(new THREE.RingGeometry(0.2, 0.27, 20).rotateX(-HALF), flat('#19e6ff', 0.9), 60)
   // Every place on the floor that is about to hurt is this one colour, and nothing else is.
+  // A shield over whoever is down behind something.
+  const crest = document.createElement('canvas'); crest.width = crest.height = 72
+  { const c = crest.getContext('2d'); c.scale(3, 3); c.lineWidth = 2; c.strokeStyle = '#101822'; c.fillStyle = '#f4f7ff'; const p = new Path2D(fps.SHIELD); c.fill(p); c.stroke(p) }
+  const shields = many(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(crest), transparent: true, depthWrite: false, fog: false, toneMapped: false }), 14)
+  let cover = null
   const zone = many(disc, flat('#ff1238', 0.3), 14), fill = many(disc, flat('#ff1238', 0.45), 14), edge = many(new THREE.RingGeometry(0.93, 1, 36).rotateX(-HALF), flat('#ff4a2a'), 14)
   const lane = many(square, flat('#ff1238', 0.32), 8), laneFill = many(square, flat('#ff1238', 0.48), 8)
   const fx = placesview.createEffects({ THREE, parent: actors, drawn: !!STYLES[look][1].art })
@@ -194,7 +199,7 @@ export async function painter(host, sight, rim, look, quality) {
   function pose(c, x, y, z, yaw, now, dt, more) {
     const far = Math.hypot(x - c.x, y - c.y), { look, person } = c, off = far > dt * 0.3 && far < 1 ? fps.turnTo(yaw, Math.atan2(y - c.y, x - c.x)) : 0
     c.back = Math.abs(off) > (c.back ? 1.75 : 2)
-    c.legs = mix(c.legs, more.down || more.act && !more.upper ? 0 : clamp(c.back ? off - Math.sign(off) * Math.PI : off, -1, 1), Math.min(1, dt * 10))
+    c.legs = mix(c.legs, more.prone ? more.swing : more.down || more.act && !more.upper ? 0 : clamp(c.back ? off - Math.sign(off) * Math.PI : off, -1, 1), Math.min(1, dt * 10))
     c.walked += far < 1 ? c.back ? -far : far : 0
     c.pace = mix(c.pace, dt ? Math.min(1.9, far / dt / 2.1) : 0, Math.min(1, dt * 9))
     c.x = x; c.y = y; c.z = z; c.yaw = yaw
@@ -254,8 +259,8 @@ export async function painter(host, sight, rim, look, quality) {
   // ---- The camera ----
   // `view.follow` of the SDK picks the shoulder, minds walls and door frames, and never loses Ray. The shake is ours.
   let back = 3
-  function trail(who, yaw, pitch, seconds, distance) {
-    const eye = view.follow(who, yaw, { pitch, distance, seconds, lens })
+  function trail(who, yaw, pitch, seconds, distance, more) {
+    const eye = view.follow(who, yaw, { pitch, distance, seconds, lens, ...more })
     back = eye.back
     if (shake) view.look({ ...eye, yaw: yaw + Math.sin(performance.now() / 17) * shake * 0.012, pitch: eye.pitch + Math.cos(performance.now() / 13) * shake * 0.01 })
   }
@@ -273,6 +278,14 @@ export async function painter(host, sight, rim, look, quality) {
     if (foe) { const far = Math.hypot(foe.x - x, foe.y - y); if (far < reach) return { x: x + Math.cos(yaw) * far, y: y + Math.sin(yaw) * far, z: eye.z + Math.tan(pitch) * far, foe } }
     const hit = fps.trace(world, s, eye, { x: x + Math.cos(yaw) * reach, y: y + Math.sin(yaw) * reach, z: eye.z + Math.tan(pitch) * reach })
     return { x: hit.x, y: hit.y, z: hit.z, foe: null }
+  }
+
+  let swing = 0
+  /** Which way the legs of somebody who lies here go, how far the body keeps back from what is ahead, and how far the lower legs are up. */
+  function roomToLie(world, s, x, y, z, yaw) {
+    const { turn, far } = fps.lieRoom(world, s, yaw, { x, y, z }), front = fps.trace(world, s, { x, y, z: z + 0.2 }, { x: x + Math.cos(yaw) * 0.85, y: y + Math.sin(yaw) * 0.85, z: z + 0.2 })
+    const shy = clamp(0.85 - Math.hypot(front.x - x, front.y - y), 0, Math.max(0, far - 0.95))
+    return { swing: turn, shy, shins: clamp((1.55 + shy - far) * 3, 0, 1) }
   }
 
   // ---- One frame ----
@@ -299,13 +312,16 @@ export async function painter(host, sight, rim, look, quality) {
     const rolling = !!dash, turn = rolling ? 1 - (dash.left - 1 + (1 - a)) / ROLL.ticks : 0, since = (now - shot) / 1000, throws = fights && p.gun === 'canister'
     // A can that flies is no longer in the hand.
     take(throws && since < 0.4 ? null : p.gun)
+    // Lying down they keep back from what is right in front of the gun. The legs lie where there is room for them, and up if there is little.
+    const low = mix(o.low ?? 0, p.low ?? 0, a), flat = Math.max(0, low - 1), lies = flat ? roomToLie(world, s, x, y, z, turned) : null
+    swing = lies ? mix(swing, lies.swing, Math.min(1, dt * 7)) : 0
     lowered = mix(lowered, p.reload ? 0.7 : 0, Math.min(1, dt * 11))
-    pose(ray, x, y, z, turned, now, dt, {
+    pose(ray, x - Math.cos(turned + swing) * flat * (lies?.shy ?? 0), y - Math.sin(turned + swing) * flat * (lies?.shy ?? 0), z, turned, now, dt, {
       aim: fights ? 1 : 0, up: pitch - lowered + Math.exp(-since * 11) * (FIRE[p.gun]?.[0] ?? 0), down, talk: other ? 0.5 : 0,
       // From the hip, so that the gun can be seen past Ray's back. A run keeps both hands on a long gun. A gas can is held ready
       // over the shoulder, and is on its way the moment the rules say so.
-      kneel: p.low ?? 0,
-      ...rolling ? { act: 'zombie-crouch', at: 0.5, pace: 0, firm: true, kneel: 0 } : kicking ? { act: 'kick', at: boot < 0.23 ? 0.12 + boot / 0.23 * 0.26 : 0.38 + (boot - 0.23) / 0.77 * 0.5, aim: 0, firm: true } : throws ? { act: 'overhead', at: since < 0.45 ? 0.34 + since * 0.8 : 0.22, upper: true } : fights && FIRE[p.gun] ? { act: 'rifle-hip-fire', at: 0, upper: true }
+      kneel: Math.min(low, 2 - low), prone: flat, shins: lies?.shins, swing,
+      ...rolling ? { act: 'zombie-crouch', at: 0.5, pace: 0, firm: true, kneel: 0 } : kicking ? { act: 'kick', at: boot < 0.23 ? 0.12 + boot / 0.23 * 0.26 : 0.38 + (boot - 0.23) / 0.77 * 0.5, aim: 0, firm: true } : throws ? { act: 'overhead', at: since < 0.45 ? 0.34 + since * 0.8 : 0.22, upper: true } : flat ? { aim: 1 } : fights && FIRE[p.gun] ? { act: 'rifle-hip-fire', at: 0, upper: true }
         : ray.pace > 1.1 && /pump|smg/.test(p.gun) ? { act: 'rifle-run', at: (ray.walked / 2.2 % 1 + 1) % 1, upper: true } : {},
     })
     if (fired) {
@@ -321,8 +337,10 @@ export async function painter(host, sight, rim, look, quality) {
       tumble.position.set(x, z + high - Math.max(0, -Math.sin(over)) * 0.24, y); tumble.rotation.set(over, HALF - turned, 0, 'YXZ')
       ray.person.root.position.set(0, -high - 0.05, 0); ray.person.root.rotation.y = 0
     } else { tumble.position.set(0, 0, 0); tumble.rotation.set(0, 0, 0) }
+    // The view goes down with Ray's eyes.
+    const dip = world.player.eye - fps.stature(world, { ...p, low }).eye
     if (other) trail({ x, y, z }, Math.atan2(other.y - y, other.x - x), 0, dt, away * 0.8)
-    else trail({ x, y, z }, yaw, pitch, dt, away)
+    else trail({ x, y, z }, yaw, pitch, dt, away, { low: dip * 0.75, nearest: mix(1.45, 0.5, flat) })
     lean(other && !upright() ? -0.17 : 0, other && upright() ? -0.2 : 0)
 
     // Foes. Those who disappear while standing have had enough, and run.
@@ -337,9 +355,11 @@ export async function painter(host, sight, rim, look, quality) {
       if (charging) c.charged = true; else if (c.charged) { c.charged = false; c.struck = now }
       // An attack starts with the warning and lands when the rules say so. Who charges keeps the arms up until Ray is in reach, or the run ends.
       const move = c.look.does?.[kind.role], [first, before, lands, last] = BLOWS[move] ?? [], at = !move ? null : ready ? first + k * (before - first) : charging ? before : since < 0.5 ? lands + (last - lands) * since * 2 : null
+      const down = mix(was.low ?? 0, f.low ?? 0, a)
+      if (f.low && fps.foeInCover(world, s, f)) put(shields, gx, fz + 1.22, fy, Math.atan2(x - gx, y - fy))
       pose(c, gx, fy, fz, way, now, dt, {
-        ...at !== null && { act: move, at, upper: f.mode === 'charge' || c.pace > 0.3, firm: true }, aim: shoots && (ready || f.mode === 'walk' && f.sees) ? 1 : 0,
-        up: shoots ? Math.atan2(p.z - f.z, Math.hypot(p.x - f.x, p.y - f.y)) + Math.exp(-since * 9) * 0.15 : 0,
+        kneel: down, duck: down, ...at !== null && { act: move, at, upper: f.mode === 'charge' || c.pace > 0.3, firm: true }, aim: shoots && (ready || f.mode === 'walk' && (f.sees || f.low)) ? 1 : 0,
+        up: shoots ? Math.atan2(p.z - f.z, Math.hypot(p.x - f.x, p.y - f.y)) + Math.exp(-since * 9) * 0.15 + down * 0.5 : 0,
       })
       // Every attack can be seen coming: a light on the gun, or over the head of who has none, that grows and turns white just before.
       if (ready) { const gun = shoots && c.person.muzzle(); fx.glint(gun ? local(gun) : v3(gx, fy, fz + kind.tall + 0.24), calm ? k * 0.7 : k, '#ff3a5a') }
@@ -443,6 +463,8 @@ export async function painter(host, sight, rim, look, quality) {
       for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { pen.moveTo(c + x * gap * k, c + y * gap * k); pen.lineTo(c + x * (gap + 10) * k, c + y * (gap + 10) * k) }
       pen.moveTo(c - k, c); pen.lineTo(c + k, c); pen.stroke()
     }
+    // A bow under the sight while something low hides the player.
+    if (cover === 'low' && p.duck) for (const [colour, thick] of [['rgba(0,0,0,.7)', 7], ['#8dffb0', 3.6]]) { pen.strokeStyle = colour; pen.lineWidth = thick * k; pen.beginPath(); pen.arc(c, c, 40 * k, 0.8, Math.PI - 0.8); pen.stroke() }
     if (p.reload) {
       pen.lineWidth = 5 * k; pen.strokeStyle = 'rgba(0,0,0,.6)'; pen.beginPath(); pen.arc(c, c, 24 * k, 0, 7); pen.stroke()
       pen.strokeStyle = '#ffe23d'; pen.beginPath(); pen.arc(c, c, 24 * k, -HALF, -HALF + (1 - (p.reload - run.fps.t) / gun.reload) * Math.PI * 2); pen.stroke()
@@ -531,6 +553,8 @@ export async function painter(host, sight, rim, look, quality) {
       } finally { busy = null }
     },
     talk(id) { talking = id },
+    /** What `coverNow` says, for the sight. */
+    covered(now) { cover = now },
     /** The title: Ray in the street, or wherever the game stands, seen from the front. */
     stroll(now, calm, run) {
       const at = run?.at ?? STAGE, region = run ? regionOf(run) : home, who = run ? run.fps.player : STAGE, face = run ? run.fps.player.yaw : HALF

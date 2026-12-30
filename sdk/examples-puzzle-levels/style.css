@@ -44,3 +44,5 @@ footer{color:#b9dcc4}
   header,#order,#status,nav,#map,footer{grid-column:2}
   h1{font-size:22px}
 }
+/* This game has no title screen. The button for a new version goes under the page. */
+.update-ready{position:static;display:block;margin:12px auto}

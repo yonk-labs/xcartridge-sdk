@@ -22,3 +22,22 @@ test('the camera indoors never sees past the floor and the ceiling that are left
   }
   expect(tight).toBeGreaterThan(20)
 })
+
+test('over somebody low the camera is lower, over somebody who lies it is nearer, and neither shows what is cut away', () => {
+  const region = makeRegion({ era: 'nineties', size: 'small', seed: 7 }), door = region.doors.find(d => d.place)!, at = { door: door.id, level: 0 }, map = mapAt(region, at)
+  const see = (who: { x: number; y: number }, yaw: number, more: object) => {
+    const camera = { fov: 0 }, renderer = { clippingPlanes: [] as any[] }, f = makeFollow({ THREE, camera, renderer, look: () => {} })
+    let eye: any; for (let i = 0; i < 90; i++) eye = f.follow(region, at, who, yaw, { lens: 76, seconds: 1 / 60, ...more })
+    const cut = renderer.clippingPlanes[0].constant < 1e5, heels = (who.x - eye.x) * Math.cos(yaw) + (who.y - eye.y) * Math.sin(yaw) - 0.24
+    if (cut) expect(eye.z / Math.tan(-eye.pitch + camera.fov / 2 * Math.PI / 180), `${who.x},${who.y} yaw ${yaw}`).toBeGreaterThan(heels - 0.03)
+    return { z: eye.z, cut }
+  }
+  let kneeling = 0, lying = 0, lower = 0
+  for (let y = 1; y < map.height - 1; y++) for (let x = 1; x < map.width - 1; x++) if (map.tiles[y][x] === TILE.FLOOR) for (const yaw of [0, 0.8, 1.57, 2.4, 3.14, 4.71]) {
+    const who = { x: x + 0.5, y: y + 0.5 }, drop = see(who, yaw, {}).z - see(who, yaw, { low: 0.4 }).z
+    // By as much as was asked, but where a door frame or the ceiling already keeps it down.
+    expect(drop).toBeGreaterThan(-1e-9); lower += +(Math.abs(drop - 0.4) < 1e-6)
+    kneeling += +see(who, yaw, { low: 0.4 }).cut; lying += +see(who, yaw, { low: 0.8, nearest: 0.5 }).cut
+  }
+  expect(lower).toBeGreaterThan(100); expect(lying).toBeGreaterThan(0); expect(lying).toBeLessThan(kneeling / 3)
+})

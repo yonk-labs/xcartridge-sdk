@@ -2,6 +2,41 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.31
+
+Added:
+
+- **Foes that use cover.** Give a foe in `fps` a `cover`, and it runs to something low, kneels behind it, comes up to shoot with its usual warning, and goes
+  down again. It leaves when you get round the side, when a charge lands close by, and after a while. A near miss keeps it down. Dry Creek's gunmen and
+  Sublevel's guards and grenadiers do it. Those who run at you don't.
+- **Lying down.** `prone` in the player of `fps`: the lowest, slowest and steadiest way to shoot, and hard to hit from far away. Getting up takes half a
+  second, so it is no answer to somebody who runs at you. Z, D-pad left, or Lie on the touch screen, next to Duck. The player can change all three.
+- **You can see that you are covered.** `coverNow` answers it for the screen, the sounds and the foes with one line of sight. `stanceSign` shows the
+  stance and a shield, a green bow under the sight says that something low hides you, and a shield marks a foe behind cover.
+- **People can duck, lie, crawl and shoot from the ground:** `duck`, `prone` and `shins` in `person.move`, with every body and weapon.
+- **Shields on the squares** of Stone Pass and Lantern Company: half a shield for 20% cover, a full one for 40%. In Lantern Company, whoever has low cover
+  kneels behind it.
+- **`view.follow` takes `low` and `nearest`,** for a camera behind somebody who kneels or lies.
+- **`updateButton` in `release`:** a button on the title screen when a newer version is waiting. It stores the game first, and does not switch when that fails. All 16
+  full samples have it. A tab that comes back into view also looks for a new version.
+- **`shotBlocked` in `fps`:** the crate that hides you also stops your shot, and the sign says so.
+
+Changed:
+
+- **Firing over a crate on your knees shows your head for a moment** in Dry Creek and Sublevel. Before, you could shoot and nobody could hit back.
+- **Those who throw** in these two games also throw at a player who hides behind something low.
+- **Gunmen and guards warn for longer and wait longer between shots,** because in cover they live longer.
+
+Fixed:
+
+- **Stone Pass said "Cover 20% on one side" for foes with blades,** who ignore cover. Both tactics games now say from whom a square protects, how much, and
+  that a shot at somebody in the open does 1 more.
+- **A failed save was hidden while playing** in Reed Watch, Stone Pass, Storm Deck and Sky Post. It is on the screen now. In Glass Garden a failed save counted as done.
+- **Reed Watch did not save a map in progress for about half of all players.** Closing the page in the middle of a map lost that map, and nothing said so. Finished maps were
+  kept. Now it saves for everybody.
+
+A game that uses none of the new settings plays exactly as before, and older saves still open.
+
 ## 2.0.0-alpha.30
 
 Added:

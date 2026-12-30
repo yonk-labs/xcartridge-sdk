@@ -126,3 +126,5 @@ h2 { font-size: 1.6rem; line-height: 1.1 }
   #boss + #hint { max-width: 44vw }
   #boss:not([hidden]) + #hint { top: 52px }
 }
+/* On a narrow screen the name of the game goes across the top, so the button for a new version sits in the picture. */
+@media (max-width: 600px) { .update-ready { top: 30% } }

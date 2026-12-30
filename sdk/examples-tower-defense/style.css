@@ -30,6 +30,7 @@ button.danger{background:#94402f;border-color:#e58a70}
 #page{height:100%;overflow-y:auto}
 #save{position:absolute;right:10px;top:max(6px,env(safe-area-inset-top));font-size:13px;background:#141c26c0;padding:2px 8px;border-radius:4px;pointer-events:none}
 #app:not([data-screen=title]) #save{display:none}
+.unsaved #app #save{display:block;left:50%;right:auto;top:54px;transform:translateX(-50%);background:#94402f;font-size:15px;z-index:3}
 .blocked #app #save{display:block;left:10px;right:10px;top:54px;background:#94402f;font-size:15px;padding:8px;z-index:3}
 
 .cover{min-height:100%;display:flex;flex-direction:column;gap:12px;padding:calc(52px + env(safe-area-inset-top)) 20px 24px;background:linear-gradient(#0e1a2830 45%,#0e1a28e8),url(./art/title.webp) 26% 50%/cover}

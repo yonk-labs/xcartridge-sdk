@@ -1,6 +1,7 @@
 // People for a game, from an era, a role and a seed. They move by a few numbers, such as how fast they walk and how far they have come.
 // three.js is handed in, never imported.
 import { makeLibrary } from './library.js'
+import { proneOf } from './prone.js'
 
 /** `mainstreet` draws ready-made people like the cartoons of Main Street. Those are cartoons in every style. */
 export type PeopleStyle = 'regular' | 'comic' | 'toon' | 'mainstreet'
@@ -76,6 +77,12 @@ export type LiveMove = {
   sit?: number
   /** 0 to 1: how far the knees are bent, for kneeling behind a wall. The feet stay where the move puts them, so this walks too. */
   kneel?: number
+  /** 0 to 1: right down behind something low, on the heels with the back bent. */
+  duck?: number
+  /** 0 to 1: flat on the front with the gun ahead. With `pace` they crawl. The head stays where they are, the legs lie behind. */
+  prone?: number
+  /** 0 to 1, for somebody prone: the lower legs are up, for a wall close behind their feet. */
+  shins?: number
   /** Only the arms and the back do it. The legs go on walking or standing. */
   upper?: boolean
 }
@@ -305,7 +312,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       turn.copy(by).premultiply(own.copy(up).invert()).multiply(up); bone.quaternion.premultiply(turn)
     }
     /** The way the gun points, seen from the body, and the end of its barrel. */
-    const point = new THREE.Vector3(), way = new THREE.Vector3(), aimed = new THREE.Vector3(), none = new THREE.Quaternion()
+    const floor = proneOf({ THREE, inner, unit, swivel }), point = new THREE.Vector3(), way = new THREE.Vector3(), aimed = new THREE.Vector3(), none = new THREE.Quaternion()
     function barrel() {
       const gun = body?.p.held, w = gun && people.weapons[body!.p.config.weapon]
       if (!gun) return null
@@ -319,9 +326,9 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       last = m
       if (!body) return
       const { p, acts, stride } = body
-      for (const [bone, q] of bent.splice(0)) bone.quaternion.copy(q)
-      const walked = num(m.walked) * unit / Math.max(0.01, root.scale.x), aim = acts.has('aim') ? clamp(num(m.aim)) : 0
-      const mix = mixOf({ ...m, walked, aim }, stride, { idle: acts.get('idle')!.long, talk: acts.get('talk')!.long }), quick = gap > 0 && gap < 0.25 ? 1 - Math.exp(-gap * 26) : 1
+      for (const [bone, q] of bent.splice(0).reverse()) bone.quaternion.copy(q)
+      const walked = num(m.walked) * unit / Math.max(0.01, root.scale.x), aim = acts.has('aim') ? clamp(num(m.aim)) : 0, prone = clamp(num(m.prone))
+      const mix = mixOf({ ...m, ...prone && { pace: num(m.pace) * (1 - prone) }, walked, aim }, stride, { idle: acts.get('idle')!.long, talk: acts.get('talk')!.long }), quick = gap > 0 && gap < 0.25 ? 1 - Math.exp(-gap * 26) : 1
       // One move runs into the next over a few frames. A jump in time shows the moment as it is.
       for (const [name, { arms, legs, long }] of acts) {
         const x = mix.find(o => o.name === name), was = share.get(name) ?? [0, 0], now: [number, number] = [was[0] + ((x?.weight ?? 0) - was[0]) * quick, was[1] + ((x?.legs ?? 0) - was[1]) * quick]
@@ -330,30 +337,32 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       }
       p.mixer.update(0); p.strings()
       settle(m)
+      const gunner = !m.down && p.held && /pistol|long/.test(people.weapons[p.config.weapon].hold), lean = prone ? floor.lie(p.bones, prone, aim > 0.5 && gunner, walked, num(m.pace), clamp(num(m.shins))) : 0
       const glance = num(m.glance)
       // The back turns until the barrel is on the mark.
-      if (aim && !m.down && p.held && /pistol|long/.test(people.weapons[p.config.weapon].hold)) {
+      if (aim && gunner) {
         inner.updateWorldMatrix(true, true)
         const gun = barrel()
         if (gun) {
           inner.getWorldQuaternion(own).invert(); way.set(-1, 0, 0).transformDirection(gun.matrixWorld).applyQuaternion(own)
-          const a = num(m.up), full = new THREE.Quaternion().setFromUnitVectors(way, aimed.set(0, Math.sin(a), Math.cos(a))), much = 2 * Math.acos(Math.min(1, Math.abs(full.w)))
+          const a = Math.max(num(m.up), prone * 1.5 - 1.6) + lean, full = new THREE.Quaternion().setFromUnitVectors(way, aimed.set(0, Math.sin(a), Math.cos(a))), much = 2 * Math.acos(Math.min(1, Math.abs(full.w)))
           swivel(p.bones.spine_02, none.identity().slerp(full, aim * Math.min(1, 1.2 / Math.max(0.01, much))))
         }
       }
+      if (prone) floor.settle(p.bones, prone)
       if (glance) bend(p.bones.head, 0, 1, glance)
       if (p.worn.length) { p.move = num(m.pace) > 0.05 ? 'walk' : 'idle'; p.stir(clamp(gap, 0, 0.25)) } // wheels turn, propellers spin
     }
     const hip = new THREE.Vector3(), knee = new THREE.Vector3(), foot = new THREE.Vector3(), goal = new THREE.Vector3(), line = new THREE.Vector3(), pole = new THREE.Vector3(), flat = new THREE.Quaternion()
     /** Brings the hips down onto a seat or towards the ground, and bends each leg so that its foot stands where it should. */
     function settle(m: LiveMove) {
-      const { bones } = body!.p, seat = m.sit, low = seat === undefined ? clamp(num(m.kneel)) : 0
-      inner.position.y = 0
+      const { bones } = body!.p, seat = m.sit, deep = clamp(num(m.duck)), low = seat === undefined ? Math.max(clamp(num(m.kneel)), deep) : 0
+      inner.position.y = inner.position.z = inner.rotation.x = 0
       if (seat === undefined && !low || !bones.thigh_l || !bones.calf_l || !bones.foot_l || !bones.thigh_r || !bones.calf_r || !bones.foot_r) return
       inner.updateWorldMatrix(true, true)
       // Metres from the floor under the body, x to its left and z ahead.
       const at = (bone: any, to: any) => inner.worldToLocal(to.setFromMatrixPosition(bone.matrixWorld)), size = num(root.scale.y, 1)
-      const drop = seat === undefined ? low * 0.46 * at(bones.thigh_l, hip).y / 0.92 : Math.max(0, at(bones.thigh_l, hip).y - seat / size - 0.09)
+      const drop = seat === undefined ? (low * 0.46 + deep * 0.22) * at(bones.thigh_l, hip).y / 0.92 : Math.max(0, at(bones.thigh_l, hip).y - seat / size - 0.09)
       for (const side of ['l', 'r']) {
         const thigh = bones['thigh_' + side], calf = bones['calf_' + side], ankle = bones['foot_' + side]
         at(thigh, hip); at(calf, knee); at(ankle, foot)
@@ -365,7 +374,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
         line.subVectors(goal, hip)
         const far = Math.min(line.length(), (upper + lower) * 0.995), along = (upper * upper - lower * lower + far * far) / (2 * far), out = Math.sqrt(Math.max(0, upper * upper - along * along))
         line.normalize(); goal.copy(hip).addScaledVector(line, far)
-        pole.set(0, seat === undefined ? 0 : 0.6, 1); pole.addScaledVector(line, -pole.dot(line)).normalize()
+        pole.set(side === 'l' ? deep * 0.5 : deep * -0.5, seat === undefined ? deep * 0.6 : 0.6, 1); pole.addScaledVector(line, -pole.dot(line)).normalize()
         const bent2 = pole.multiplyScalar(out).addScaledVector(line, along).add(hip).clone()
         swivel(thigh, none.setFromUnitVectors(knee.sub(hip).normalize(), way.subVectors(bent2, hip).normalize()))
         thigh.updateWorldMatrix(false, true); at(calf, knee); at(ankle, foot)
@@ -376,6 +385,11 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
         const back = flat.clone().multiply(up.clone().invert()); swivel(ankle, back)
       }
       inner.position.y = -drop / unit
+      if (!deep) return
+      bend(bones.spine_01, 1, 0, deep * 0.55); bend(bones.head, 1, 0, deep * -0.3)
+      // Arms that hang down would go through the floor.
+      inner.updateWorldMatrix(true, true)
+      for (const s of ['l', 'r']) if (bones['hand_' + s] && at(bones['lowerarm_' + s], knee).y - at(bones['hand_' + s], hip).y > 0.12) { bend(bones['upperarm_' + s], 1, 0, deep * -0.35); bend(bones['lowerarm_' + s], 1, 0, deep * -1.5) }
     }
     function attach() {
       if (!body) return

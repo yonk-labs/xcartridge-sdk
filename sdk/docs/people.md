@@ -94,7 +94,7 @@ const hitWhileWalking = mixOf({ time: 0, walked: 0, pace: 1, hurt: 0.25 }, { wal
 console.log(hitWhileWalking.map(m => m.name).join())  // => walk,hit
 ```
 
-`move` takes `time`, `walked`, `pace`, `aim`, `up`, `swing`, `hurt`, `down`, `talk`, `glance`, `sit` and `kneel`. The same numbers give the same pose, so a
+`move` takes `time`, `walked`, `pace`, `aim`, `up`, `swing`, `hurt`, `down`, `talk`, `glance`, `sit`, `kneel`, `duck`, `prone` and `shins`. The same numbers give the same pose, so a
 replay looks the same. `walked` is the way they went, not the speed: with it, feet stay where they step.
 
 | Number | From 0 to 1 |
@@ -105,6 +105,9 @@ replay looks the same. `walked` is the way they went, not the speed: with it, fe
 | `down` | Falls, and stays down at 1 |
 | `talk`, `aim` | How much of it. `aim` needs a `weapon` |
 | `kneel` | How far the knees are bent. The feet stay where they are, so it walks too |
+| `duck` | Right down behind something low, with the back bent and the gun ready |
+| `prone` | Lies on the ground. `aim` rests the gun on the elbows, and `walked` crawls. The head stays over the position, so the legs need 1.5 m behind it |
+| `shins` | For somebody who lies: the lower legs are up, where a wall is close behind |
 
 - **`sit: 0.47`** puts them on a seat that high, in metres, with the feet on the floor. `thingsIn` from `places` says which of its people sit,
   how high and which way: `seat.high` and `TURN_YAW[seat.turn]`. Turn only the head of somebody who sits, with `glance`.

@@ -420,6 +420,9 @@ async function desk({ context, url, code, assert }) {
   const cell = await page.evaluate(async () => { const F = await import('./fight.js'), { run } = window.lantern.view(), u = F.unit(run, window.lantern.sel().who), map = window.lantern.map(), { stops } = F.reach(run, u); for (const c of stops) { const p = window.lantern.project(c % map.width + 0.5, Math.floor(c / map.width) + 0.5); if (document.elementFromPoint(p.x, p.y)?.id === 'front' && !F.up(run).some(o => { const q = F.at(map, o.cell), s = window.lantern.project(q.x + 0.5, q.y + 0.5, 0.75); return Math.hypot(s.x - p.x, s.y - p.y) < 44 })) return { c, ...p, id: u.id, was: u.cell } } })
   await page.mouse.move(cell.x, cell.y); await page.waitForTimeout(120)
   assert.match(await page.locator('#info').textContent(), /Move here/)
+  // The words over a square are what the rules say of its cover.
+  const words = await page.evaluate(async c => (await import('./fight.js')).shelter(window.lantern.view().run, c), cell.c), told = await page.locator('#info').textContent()
+  assert.match(told, !words.all.length ? /^(?!.*[Cc]over from)/ : !words.safe ? /No cover from/ : words.safe < words.all.length ? new RegExp(`Cover from ${words.safe} of`) : new RegExp(`Cover from .*${words.cover}%`), 'cover in words: ' + told)
   await page.mouse.click(cell.x, cell.y); await page.waitForFunction(({ id, c }) => window.lantern.view().run.fight.units.find(u => u.id === id).cell === c, cell); await idle()
   await page.keyboard.press('u'); await page.waitForTimeout(200); await idle()
   const unit = (await state()).fight.units.find(u => u.id === cell.id)

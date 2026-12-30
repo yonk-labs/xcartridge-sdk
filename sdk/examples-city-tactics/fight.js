@@ -85,6 +85,13 @@ export function coverAt(map, cell, from) {
   return Math.max(dx && Math.abs(dx) * 2 >= Math.abs(dy) ? side(Math.sign(dx), 0) : 0, dy && Math.abs(dy) * 2 >= Math.abs(dx) ? side(0, Math.sign(dy)) : 0)
 }
 
+/** How safe a square is from the archers of the other side who could come close enough next turn: how many there are, how many it covers from where
+ *  they stand, and the least cover it gives. The shields on the ground, the words and the kneeling all use this. */
+export function shelter(run, cell, side = 'hero') {
+  const map = mapOf(run), all = up(run, side === 'hero' ? 'foe' : 'hero').filter(f => f.reach > 2 && !f.light && gap(map, f.cell, cell) <= f.reach + f.move), covers = all.map(f => coverAt(map, cell, f.cell))
+  return { all, safe: covers.filter(Boolean).length, cover: all.length ? Math.min(...covers) : 0 }
+}
+
 /** What armour and walls of shields leave of a hit. */
 const soften = (t, n) => { const left = n - (t.wall ? 2 : 0) - (has(t, 'ironskin') ? TALENTS.ironskin.armour : 0); return Math.max(1, t.block ? Math.ceil(left / 2) : left) }
 /** The exact chance and damage of an attack, with the reasons. Previews and real attacks both use this. */

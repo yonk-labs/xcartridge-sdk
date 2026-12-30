@@ -4,7 +4,7 @@
 import * as THREE from './three.js'
 import { people as library, places, placesview } from './sdk.js'
 import { CLASSES, FOES, SKILLS, STYLES } from './data.js'
-import { at, cellOf } from './fight.js'
+import { at, cellOf, shelter } from './fight.js'
 import { BOARD, people, placeOf, thingsHere } from './rules.js'
 import { doorName, home, mapOf, nameAt, regionOf } from './world.js'
 
@@ -145,6 +145,12 @@ export async function painter(host, sight, look, quality, on) {
   { const o = 0.46, i = 0.39, q = []; for (const [a, b, c, d] of [[-o, -o, o, -i], [-o, i, o, o], [-o, -i, -i, i], [i, -i, o, i]]) q.push(a, 0, b, a, 0, d, c, 0, d, a, 0, b, c, 0, d, c, 0, b); frame.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)) }
   const shade = many(disc, flat('#05060c', 0.42), 40, 1), tiles = many(square, flat('#ffffff', 0.34), 400, 2), hot = many(square, flat('#ffffff', 0.42), 160, 3), edges = many(frame, flat('#ffffff', 0.95), 120, 4), rings = many(new THREE.RingGeometry(0.36, 0.45, 30).rotateX(-HALF), flat('#ffffff', 0.95), 40, 4)
   const dots = many(disc, flat('#ffffff', 0.95), 80, 5), arrows = many(thing('arrow'), matter, 20), knives = many(thing('dagger'), matter, 4), flasks = many(thing('bottle-oil'), matter, 4)
+  // Shields on the ground: half a one for 20% cover, a full one for 40%.
+  const plate = (left, k) => {
+    const p = [[0, 1], [-0.9, 0.65], [-0.9, 0], [-0.6, -0.65], [0, -1.1], ...left ? [] : [[0.6, -0.65], [0.9, 0], [0.9, 0.65]]], at = i => [p[i][0] * k, 0, -p[i][1] * k]
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p.slice(2).flatMap((_, i) => [...at(0), ...at(i + 1), ...at(i + 2)]), 3))
+  }
+  const shields = [many(plate(false, 0.2), flat(INK, 0.75), 400, 4), many(plate(true, 0.155), flat('#9fe6a8', 0.95), 400, 5), many(plate(false, 0.155), flat('#9fe6a8', 0.95), 400, 5)]
   const fx = placesview.createEffects({ THREE, parent: actors, drawn: !!STYLES[look][1].art })
   const fixed = Object.fromEntries(['board', 'relic', 'lamp'].map(name => [name, new THREE.Mesh(thing(name), matter)])), flame = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), flat('#ffd98a'))
   actors.add(...Object.values(fixed), flame)
@@ -434,7 +440,9 @@ export async function painter(host, sight, look, quality, on) {
       const to = c.to ?? m, gap = Math.hypot(to.x - c.x, to.y - c.y), step = queue.length || gap < 0.02 ? 1 : Math.min(1, dt * 6 / gap)
       const near = fight.units.filter(o => o.side !== u.side && o.hp > 0).map(o => middle(map, o.cell)).sort((p, q) => Math.hypot(p.x - to.x, p.y - to.y) - Math.hypot(q.x - to.x, q.y - to.y))[0]
       const yaw = clock < (c.faceUntil ?? 0) ? c.face : gap > 0.05 && step < 1 ? Math.atan2(to.y - c.y, to.x - c.x) : near ? Math.atan2(near.y - to.y, near.x - to.x) : c.yaw
-      pose(c, mix(c.x, to.x, step), mix(c.y, to.y, step), yaw, now, dt, { guard: u.guard === 2 || skilled === u.id })
+      // Whoever is covered by something low kneels behind it.
+      c.low = mix(c.low ?? 0, step === 1 && !c.deed && shelter(run, u.cell, u.side).cover === 20 ? 1 : 0, Math.min(1, dt * 9))
+      pose(c, mix(c.x, to.x, step), mix(c.y, to.y, step), yaw, now, dt, { guard: u.guard === 2 || skilled === u.id, kneel: c.low })
       if (c.hp > 0) put(rings, c.x, 0.06, c.y, 0, c.big * (u.side === 'hero' ? 1 : 0.94), undefined, undefined, u.side === 'hero' ? CLASSES[u.kind].colour : '#e2483a')
       if (u.side === 'hero') heroes.push(c)
     } else run.heroes.forEach((h, i) => {
@@ -530,6 +538,7 @@ export async function painter(host, sight, look, quality, on) {
       for (const c of crew.values()) if (c.lane && c.hp > 0) for (const cell of c.lane) tile(hot, cell, '#ff3b2a', 0.055)
       if (!queue.length) {
         for (const c of ui.stops ?? []) tile(tiles, c, '#4d8dff')
+        for (const [c, n] of ui.shelter ?? []) { const m = middle(map, c); for (const mesh of [shields[0], shields[n > 20 ? 2 : 1]]) put(mesh, m.x, 0.065, m.y, -HALF - cam.yaw) }
         for (const c of ui.range ?? []) tile(tiles, c, '#ffb45a')
         for (const c of ui.targets ?? []) tile(edges, c, ui.good ? '#8dff9a' : '#ff7a5a', 0.07, beat)
         for (const c of ui.covers ?? []) tile(hot, c, ui.good ? '#5fd87a' : '#ff8a2a', 0.06)

@@ -27,11 +27,11 @@ const body = { radius: 0.3, tall: 1.5, sight: 15 }
 export const FOES = {
   // These two run at you, or make the floor you stand on a bad place to be.
   mutant: { ...body, name: 'Mutant', role: 'rush', hp: 32, damage: 15, speed: 0.082, range: 1.5, windup: 23, rest: 27, spread: 14 },
-  spitter: { ...body, name: 'Spitter', role: 'lob', hp: 38, damage: 24, speed: 0.032, range: 11, keep: 6, windup: 34, rest: 69, spread: 30, area: 1.75, flight: 42 },
+  spitter: { ...body, name: 'Spitter', role: 'lob', hp: 38, damage: 24, speed: 0.032, range: 11, keep: 6, windup: 34, rest: 69, spread: 30, area: 1.75, flight: 42, over: true },
   hulk: { ...body, name: 'Hulk', role: 'brute', hp: 150, damage: 28, speed: 0.036, radius: 0.4, tall: 1.8, range: 8, windup: 52, rest: 66, shotSpeed: 0.21, area: 0.6 },
-  trooper: { ...body, name: 'Lab guard', role: 'shoot', hp: 44, damage: 12, speed: 0.036, range: 14, keep: 6.5, windup: 36, rest: 40, spread: 44, shotSpeed: 0.22, count: 3 },
-  grenadier: { ...body, name: 'Grenadier', role: 'lob', hp: 46, damage: 26, speed: 0.03, range: 12, keep: 7, windup: 40, rest: 77, spread: 30, area: 1.85, flight: 46 },
-  captain: { ...body, name: 'The guard captain', role: 'shoot', hp: 180, damage: 12, speed: 0.042, tall: 1.6, range: 15, keep: 6, windup: 34, rest: 43, spread: 26, shotSpeed: 0.22, count: 3,
+  trooper: { ...body, name: 'Lab guard', role: 'shoot', hp: 44, damage: 12, speed: 0.036, range: 14, keep: 6.5, windup: 46, rest: 50, spread: 44, shotSpeed: 0.22, count: 3, sway: 0.06, cover: { tall: 0.9, stay: 420 } },
+  grenadier: { ...body, name: 'Grenadier', role: 'lob', hp: 46, damage: 26, speed: 0.03, range: 12, keep: 7, windup: 40, rest: 77, spread: 30, area: 1.85, flight: 46, over: true, cover: { tall: 0.9, stay: 600 } },
+  captain: { ...body, name: 'The guard captain', role: 'shoot', hp: 180, damage: 12, speed: 0.042, tall: 1.6, range: 15, keep: 6, windup: 34, rest: 43, spread: 26, shotSpeed: 0.22, count: 3, sway: 0.05, cover: { tall: 0.9, stay: 240 },
     phases: [{ below: 0.5, count: 5, rest: 31 }] },
   // First it charges, then it rains crystal, then it does not stop.
   subject: { ...body, name: 'The Subject', role: 'brute', hp: 520, damage: 28, speed: 0.046, radius: 0.44, tall: 1.95, range: 9, windup: 46, rest: 46, shotSpeed: 0.24, area: 0.7, sight: 20,
@@ -43,7 +43,7 @@ export const HELPERS = ['mutant', 'mutant']
 export const ITEMS = { coins: { ammo: { cash: 3 } }, wallet: { ammo: { cash: 8 } }, roll: { ammo: { cash: 20 } }, medkit: { ammo: { medkit: 1 } }, shells: { ammo: { shell: 6 } }, rounds: { ammo: { round: 24 } } }
 export const DROPS = { mutant: 'coins', trooper: 'coins', spitter: 'wallet', grenadier: 'wallet', hulk: 'roll', captain: 'roll', subject: 'roll' }
 
-export const PLAYER = { hp: 100, speed: 0.07, radius: 0.27, tall: 1.5, eye: 1.36, step: 0.3, run: 1.5, crouch: { tall: 0.95, eye: 0.82, speed: 0.5 }, kick: { damage: 12, reach: 1.1, push: 1.6, wait: 38 }, guns: ['nailer'], ammo: { cash: 0, medkit: 0 }, most: { cash: 9999, medkit: 3, shell: 40, round: 180, canister: 6 } }
+export const PLAYER = { hp: 100, speed: 0.07, radius: 0.27, tall: 1.5, eye: 1.36, step: 0.3, run: 1.5, crouch: { tall: 0.95, eye: 0.82, speed: 0.5, peek: 40 }, prone: { tall: 0.36, eye: 0.3, speed: 0.2, rise: 30, long: 1.1 }, kick: { damage: 12, reach: 1.1, push: 1.6, wait: 38 }, guns: ['nailer'], ammo: { cash: 0, medkit: 0 }, most: { cash: 9999, medkit: 3, shell: 40, round: 180, canister: 6 } }
 export const VEST = 40, MEDKIT = 55, BILL = 5
 /** What fits in the locker at the video rental. It holds more than anybody can carry. */
 export const LOCKER = { medkit: 9, shell: 120, round: 540, canister: 18 }

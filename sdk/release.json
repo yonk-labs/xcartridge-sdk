@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0-alpha.30",
+  "version": "2.0.0-alpha.31",
   "modules": {
     "contracts": {},
     "opponents": {},
@@ -221,6 +221,7 @@
     "people": {
       "seeds": [
         "people/src/people",
+        "people/src/prone",
         "people/src/library"
       ]
     },
@@ -240,6 +241,7 @@
         "people/src/sprite-maker",
         "people/src/sheets",
         "people/src/people",
+        "people/src/prone",
         "people/src/library",
         "people/src/sprites",
         "people/src/player"

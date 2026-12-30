@@ -102,7 +102,7 @@ Each part says what players expect, some of what we learned, what to check, and 
 ## Shooters
 
 **Players expect** foes that warn before they hit, a way to see where a shot came from, aim help on touch and gamepad, and to run, duck, dodge
-and reload with the usual keys.
+and reload with the usual keys. Where there are crates, they expect foes to use them too.
 
 **Some of what we learned**
 
@@ -111,9 +111,12 @@ and reload with the usual keys.
 - **A foe that needs a clear line can stand still forever** behind a table. Give it a clock, and let it move when time is up.
 - **Clear the air at a checkpoint.** A save in the middle of a shot can kill the player again at once.
 - **Lock the last foe out of corners nobody can reach.** One town in twenty had a gunman asleep in one.
+- **Cover that works in one direction is a hole in the rules.** A kneeling player could fire over a crate and nobody could hit back. Now firing shows the head.
+- **Say who is covered.** A shield on the player's sign and over a foe behind a crate. Without them, a shot that hits the crate looks like a bug.
 - **Prepare the graphics before the fight.** A new monster's first appearance stopped the picture for a moment.
 
-**Check** with a player that needs a moment to react, misses a little, and never uses the dodge.
+**Check** with a player that needs a moment to react, misses a little, and never uses the dodge. And with one who kneels or lies all the time: that must
+lose to playing well.
 
 **Start from** `retro-fps`, `fps`, `city-fps` or `city-tps`. **Read** [First-person shooter](action-and-strategy.md#first-person-shooter).
 
@@ -159,6 +162,8 @@ that feels like one.
 
 - **Show what the whole turn costs, not only one attack.** Run the real rules on a copy, up to the foes' answer.
 - **"What if they stood there?" moves the whole party.** A copy of one hero left a ghost on the old square, and the rules counted it as a friend.
+- **Show cover before the move, and from whom.** A shield on each square that protects, half or full. "Cover 20%" alone did not say against which foe, and
+  it was wrong for foes with blades.
 - **Test each restriction by itself.** One dungeon was won 84% of the time with armor and guns, and 9% with blades only.
 - **Let the squad grow after the very first fight.** A squad that wins and does not grow feels unfinished.
 - **A tap must work on the picture, the name and the ring.** People tap what they see.

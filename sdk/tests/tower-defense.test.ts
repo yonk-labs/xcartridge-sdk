@@ -234,3 +234,16 @@ test('each final form is the better pick against something', () => {
   console.log('First form against second form, damage ratio per pest\n' + Object.entries(line).map(([kind, row]) => `${D.TOWERS[kind].levels[2].name} / ${D.TOWERS[kind].levels[3].name}: ${JSON.stringify(row)}`).join('\n'))
   for (const kind of ALL) { const ratios = Object.values(line[kind]); expect(Math.max(...ratios), kind).toBeGreaterThan(1.03); expect(Math.min(...ratios), kind).toBeLessThan(0.97) }
 }, 60000)
+
+// Nothing was saved once for a seed above a billion, which is half of all players: the runtime does not write what the rules cannot open.
+test('a game with any seed can be saved and opened again', () => {
+  for (const seed of [0, 1, 1e9, 2 ** 31 - 1]) {
+    const s = fresh(0, 'normal', seed)
+    give(s, 'build', { pad: 6, kind: 'bow' }); give(s, 'call')
+    for (let i = 0; i < 200; i++) watch.step(s, [])
+    expect(watch.decode(JSON.parse(JSON.stringify(watch.encode(s))), 2), 'seed ' + seed).toEqual(s)
+    const game = createRuntime(manifest, watch, seed)
+    game.enqueue({ tick: 1, seq: 0, type: 'start', args: { map: 0, mode: 'normal' } }); game.step()
+    expect(game.snapshot(1).state.run.map, 'seed ' + seed).toBe(0)
+  }
+})

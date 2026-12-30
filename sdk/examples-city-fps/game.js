@@ -1,5 +1,5 @@
 // The screen: menus, clock, saves and sound. Rules live in rules.js, jobs in contracts.js, the picture in draw.js.
-import { debug, fps, input, rendercanvas, rpgui, runtime, storage, ui } from './sdk.js'
+import { debug, fps, input, release, rendercanvas, rpgui, runtime, storage, ui } from './sdk.js'
 import { STYLES } from './data.js'
 import { AIM_HELP, BILL, FOES, GUNS, GUN_LIST, MODES, STEPS, clock, extras, goal, jobOf, nameAt, offer, onJob, people, posters, regionOf, stars, town, trouble, worldOf } from './rules.js'
 import { SORTS } from './contracts.js'
@@ -76,7 +76,7 @@ const noise = sounds()
 const drawing = () => [chosen.look, chosen.picture === 'auto' ? coarse ? 'low' : 'medium' : chosen.picture]
 // Which button does what. A player can change all of it, and every hint reads it from here.
 const buttons = input.createBindings({
-  id: manifest.id, actions: ['up', 'down', 'left', 'right', 'turnLeft', 'turnRight', 'lookUp', 'lookDown', 'use', 'fire', 'run', 'crouch', 'dodge', 'melee', 'reload', 'heal', 'next', 'previous', 'bag', 'map', 'pause'],
+  id: manifest.id, actions: ['up', 'down', 'left', 'right', 'turnLeft', 'turnRight', 'lookUp', 'lookDown', 'use', 'fire', 'run', 'crouch', 'prone', 'dodge', 'melee', 'reload', 'heal', 'next', 'previous', 'bag', 'map', 'pause'],
   labels: { up: 'Walk ahead', down: 'Walk back', left: 'Step left', right: 'Step right', heal: 'Drink a tonic', next: 'Next gun', previous: 'Last gun' },
 })
 input.touchStyle(buttons); void buttons.learnKeyboard()
@@ -120,7 +120,7 @@ function place() {
 }
 const controls = input.shooterControls({
   field: $('front'), knob: $('stick'), fire: $('fire'), bindings: buttons, guns: GUN_LIST, active: () => screen === 'play' && !blocked,
-  actions: ['use', 'heal', 'run', 'crouch', 'dodge', 'melee'], early: { dodge: 9 }, // A dodge pressed a moment too early still counts.
+  actions: ['use', 'heal', 'run', 'crouch', 'dodge', 'melee', 'prone'], early: { dodge: 9 }, // A dodge pressed a moment too early still counts.
   on: {
     lost: () => pause(),
     toggle(what) { if (what === 'pause') pause(); else if (what === 'bag') unpack('pack'); else map() },
@@ -140,7 +140,7 @@ function choose(type, args = null) {
   seenTick = game.tick
   save()
 }
-let lesson = null, said = '', until = 0, ended = 0, stopped = 0, spot = null, near = null, asked = 0, fought = false
+let lesson = null, said = '', until = 0, ended = 0, stopped = 0, spot = null, near = null, asked = 0, fought = false, hid = false, tucked = false, posture = 0
 function play(event) {
   drawTools()
   fought ||= state.run.stopped > 0
@@ -156,7 +156,7 @@ function begin(free, event) {
   paint.clear()
   // The first steps are taught by doing them, once, in the first game.
   lesson = state.games === 1 ? { step: 0, turned: 0, walked: 0 } : null
-  ended = 0; said = ''; until = 0; fought = state.games > 1
+  ended = 0; said = ''; until = 0; hid = tucked = fought = state.games > 1
   if (free) say('The contract board is on the wall. Pick a job.', 5)
   play(event)
 }
@@ -349,7 +349,7 @@ $('stay').onclick = e => { if (blocked || lost) return; choose('stay'); say('The
 $('again').onclick = setup
 input.onPress($('offer'), () => controls.press('use'))
 input.onPress($('tonic'), () => controls.press('heal'))
-for (const what of ['crouch', 'dodge', 'melee']) input.onPress($(what), () => controls.press(what))
+for (const what of ['crouch', 'prone', 'dodge', 'melee']) input.onPress($(what), () => controls.press(what))
 for (const [button, from] of [['settings-open', 'title'], ['paused-settings', 'paused']]) $(button).onclick = () => { behind = from; show('settings', 'settings-back'); still() }
 $('settings-back').onclick = async () => {
   if (moving) return
@@ -369,7 +369,7 @@ addEventListener('keydown', e => {
   else if (screen === 'settings') $('settings-back').click()
   else if (screen === 'setup') title()
 })
-const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fire} to fire. {up} {left} {down} {right} to walk, and hold {run} to run. {dodge} dodges, {crouch} ducks, {melee} kicks. {use} to open, talk, search and take. {heal} to drink a tonic. 1 to 4 or {next} for guns, {reload} to reload, {bag} for your pack, {map} for the map, {pause} to pause. Settings, Controls changes any of them.', 'mouse') }
+const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fire} to fire. {up} {left} {down} {right} to walk, and hold {run} to run. {dodge} dodges, {crouch} ducks, {prone} lies down, {melee} kicks. {use} to open, talk, search and take. {heal} to drink a tonic. 1 to 4 or {next} for guns, {reload} to reload, {bag} for your pack, {map} for the map, {pause} to pause. Settings, Controls changes any of them.', 'mouse') }
 keyLine(); buttons.onChange(keyLine)
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
@@ -386,6 +386,8 @@ const toolButtons = GUN_LIST.map((id, i) => {
   $('tools').append(button)
   return button
 })
+const stance = fps.stanceSign()
+$('hud').append(stance.element)
 const write = (el, text) => { if (el.textContent !== text) el.textContent = text }
 function drawTools() {
   const p = state.run.fps.player
@@ -406,6 +408,7 @@ const TEACH = {
   touch: ['Drag on the {lookSide} side to look around.', 'Drag on the {walkSide} side to walk, further to run.', 'Follow the arrow to the sheriff\'s office. Tap the yellow button at a door.'],
   pad: ['Look around with the right stick.', 'Walk with the left stick. {run} runs.', DOORS],
 }
+const HIDES = 'They hide behind things and come up to shoot. Get round the side, or throw dynamite.'
 const fight = () => controls.device === 'touch' ? 'Hold Fire and drag on it to aim. Duck behind a table, and dodge what you see coming.' : tell('{fire} fires. {crouch} ducks behind tables, {dodge} dodges, {melee} kicks them away.')
 /** Fills in the buttons that work now, on what the player is using. */
 const tell = words => buttons.text(words, controls.device)
@@ -437,11 +440,19 @@ function hud(now) {
   $('tonic').hidden = !tonics
   write($('tonic'), `Tonic ${tonics}`)
   drawTools()
-  $('crouch').setAttribute('aria-pressed', !!p.duck)
+  $('crouch').setAttribute('aria-pressed', !!p.duck && !p.flat)
+  // Lying down starts on the knees, so a thumb only finds the button there.
+  $('prone').hidden = !p.duck; $('prone').setAttribute('aria-pressed', !!p.flat)
+  const low = p.flat ? 2 : p.duck ? 1 : 0
+  if (low !== posture) { posture = low; noise.play('cloth') }
   $('dodge').classList.toggle('wait', !!(p.dash?.left || p.dash?.rest))
   // Looking for doors and the way there costs more than a frame should, so ten times a second is enough.
   if (now - asked > 100) {
     asked = now
+    const world = worldOf(run), cover = fps.coverNow(world, run.fps)
+    stance.show(run.fps, cover, fps.shotBlocked(world, run.fps)); paint.covered(cover)
+    if (!hid && now > until && run.fps.foes.some(f => fps.foeInCover(world, run.fps, f))) { hid = true; say(HIDES, 6) }
+    else if (!tucked && low && cover === 'low' && now > until) { tucked = true; say(tell('Covered. Firing shows your head for a moment. {prone} lies down.'), 6) }
     near = offer(run)
     const g = goal(run)
     spot = g.x === undefined ? null : { x: g.x, y: g.y }
@@ -488,7 +499,9 @@ function happened(now) {
     else if (e.type === 'phase') { noise.play('phase'); if (nameAt(run) === 'Abandoned Mine') say(run.fps.foes.find(f => f.id === e.foe)?.phase === 1 ? 'Harrow throws dynamite now. Watch the ground.' : 'He has his gun out again, and he is angry.', 3.5) }
     else if (e.type === 'die') { noise.play('die'); recorder?.event('fell', { place: place(), by: FOES[e.kind]?.name ?? 'own dynamite', x: Math.floor(p.x), y: Math.floor(p.y) }) }
     else if (e.type === 'windup') { if (now - warned > 90) { warned = now; noise.play('windup', loud(e)) } }
-    else if (e.type !== 'spark') noise.play(e.type, loud(e))
+    // What was meant for the player hits what they hide behind.
+    else if (e.type === 'spark') { if (FOES[e.kind] && p.duck && Math.hypot(e.x - p.x, e.y - p.y) < 1.7) noise.play('thud') }
+    else noise.play(e.type, loud(e))
   }
   for (const e of run.events) {
     if (e.type === 'enter') { noise.play('door'); save() }
@@ -593,6 +606,7 @@ try {
   if (paint) console.error(error)
   if ($('play').textContent.startsWith('Loading')) $('play').textContent = 'Could not load. Reload to try again.'
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available', true))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available', true))
 // For the browser tests and the console.
 window.dryCreek = { view: () => game.view(), screen: () => screen, moving: () => moving, world: () => worldOf(state.run), region: () => regionOf(state.run), tick: () => game.tick, picture: () => paint?.info, onJob: () => onJob(state.run), step: () => STEPS[state.run.step] }

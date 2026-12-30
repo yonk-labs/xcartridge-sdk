@@ -85,3 +85,7 @@ footer small { color: var(--cream); background: rgb(20 33 58 / .8); border-radiu
   #earned li { padding: 4px 8px }
 }
 @media (max-width: 480px) { #hint { font-size: .85rem } }
+/* A save that fails has to be seen while playing too. */
+.unsaved:not([data-screen=title], [data-screen=paused], [data-screen=routes]) footer { display: contents }
+.unsaved:not([data-screen=title], [data-screen=paused], [data-screen=routes]) footer button { display: none }
+.unsaved:not([data-screen=title], [data-screen=paused], [data-screen=routes]) footer small { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); z-index: 5; background: #94402f; pointer-events: none }

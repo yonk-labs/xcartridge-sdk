@@ -1,5 +1,5 @@
 // The screen: menus, clock, saves and sound. Rules live in rules.js and the picture in draw.js.
-import { debug, input, rendercanvas, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, rendercanvas, runtime, storage, ui } from './sdk.js'
 import { AIM_HELP, LEVELS, ITEMS, MODES, DRONES, TOOLS, TOOL_LIST, station, clock, hintAt, dronesOn, worldOf } from './rules.js'
 import { bossOf, loadArt, painter } from './draw.js'
 import { sounds } from './sound.js'
@@ -433,6 +433,7 @@ try {
   if (paint) console.error(error)
   if ($('play').textContent === 'Loading…') $('play').textContent = 'Could not load. Reload to try again.'
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available', true))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available', true))
 // For the browser tests and the console.
 window.signalStation = { view: () => game.view(), screen: () => screen, world: () => worldOf(state.run), tick: () => game.tick, picture: () => paint?.info }

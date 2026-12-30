@@ -45,6 +45,10 @@ h1 { margin-bottom: auto; margin-top: 3vh; font-size: clamp(3.4rem, 15vw, 7.4rem
 #goal.near i, #goal.none i { visibility: hidden; width: 0; margin-left: -10px }
 #boss { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 54px); transform: translateX(-50%); width: min(44vw, 420px); color: #fff; font-weight: 700; font-size: .88rem; text-align: center; text-shadow: 0 1px 3px #000, 0 0 6px #000 }
 #boss i { display: block; height: 14px; border: 2px solid var(--ink); border-radius: 4px; background: #5a4030 linear-gradient(var(--red), var(--red)) left / calc(var(--part, 1) * 100%) 100% no-repeat }
+/* How the player stands and whether they are covered: bottom left, and higher where a thumb rests. */
+.stance { position: absolute; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); padding: 4px 11px 4px 6px; border-radius: 12px; font-weight: 700; background: rgb(43 24 14 / .72); --covered: #8dffb0; --open: #ffab8a; --stance: #f6e8c8 }
+.stance b:empty { display: none }
+@media (hover: none), (pointer: coarse) { .stance { bottom: auto; top: 44% } .lefty .stance { left: auto; right: max(12px, env(safe-area-inset-right)) } }
 #hint { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 30em); text-align: center; background: var(--paper); border: 3px solid var(--ink); border-radius: 6px; padding: 6px 14px; font-weight: 700 }
 #hint:empty { display: none }
 #chart { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none }
@@ -144,3 +148,5 @@ h2 { font-size: 1.6rem; line-height: 1.1 }
   #goal { max-width: 40vw; font-size: .84rem }
   #offer { bottom: 14px; max-width: 40vw }
 }
+/* On a narrow screen the name of the game goes across the top, so the button for a new version sits in the picture. */
+@media (max-width: 600px) { .update-ready { top: 30% } }

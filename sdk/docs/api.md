@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.30 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.31 by `npm run docs:api`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
 [contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
@@ -93,6 +93,7 @@ Types: `Award`
 | `betaStatus(build, e, limit?)` | Total build size is reported, never judged. |
 | `buildLabel(name, version, channel)` | Returns the build name, version and channel joined for display, or throws if one is blank. |
 | `readinessChecks` | Names of the checks a release must pass. |
+| `updateButton(__0)` | A button for the title screen that appears when a newer version is waiting. |
 | `watchUpdates(ready, path?)` | Registers `sw.js` and calls `ready(apply)` when a newer build is waiting, also one left waiting by the last visit. |
 
 Types: `Evidence`
@@ -526,25 +527,33 @@ Types: `Body`, `PlatformerConfig`, `PlatformerState`, `PlatformerWorld`, `Status
 
 | Export | What it does |
 | --- | --- |
+| `SHIELD` | A shield, for `new Path2D(SHIELD)` on a canvas or a `<path>` in a view box of 24 by 24. |
 | `addFoe(world, s, kind, x, y, awake?)` | Puts a foe on the map and returns it. |
 | `aimHelp(world, s, aid?)` | The direction a shot takes after aim help. |
 | `bearing(dx, dy)` | The angle of a step, from -PI to PI. |
 | `calm(s, rest?)` | Clears what is already on its way: bolts, floor marks and started attacks, and holds every foe's next attack for `rest` ticks. |
 | `checkState(world, value)` | Checks a saved state against the world it belongs to and returns it. |
 | `clearLine(world, s, from, to)` | True when nothing solid is between two points. |
+| `coverFrom(world, s, from)` | Is the player covered from this foe, or from any point? |
+| `coverNow(world, s)` | The worst answer of all who are awake and shoot, for the screen: `open` as soon as one of them has a clear line. |
+| `coverSpot(world, s, at, from, __4)` | The nearest good place to hide from `from`: something low stands between, so that the height `down` is hidden there and the height `up` is not. |
 | `createState(world, seed, carry?)` | A new game on a map. |
 | `explore(world)` | Walks a whole map the way a player can: through open floor, up steps, and through locked doors once their key is reached. |
 | `eyes(world, p)` | Where the player's eyes are. |
 | `facing(angle)` | The step of length 1 in the direction of an angle. |
+| `foeInCover(world, s, f)` | Whether a foe is down behind something low: the player sees where it would stand, but shots do not reach the middle of it. |
 | `foeKind(world, foe)` | What a foe can do right now, with its phase applied. |
 | `hiddenSpot(world, s, min?, max?)` | A free spot from `min` to `max` steps of walking away that the player cannot see, or null. |
 | `inMark(world, s, mark, body)` | True when the middle of a body is inside a floor mark, at about its height, with no wall between. |
+| `lieRoom(world, s, yaw, at?)` | Where the legs of somebody who lies here with their eyes to `yaw` have the most room: how far to turn them from straight behind, and how far it is free that way, up to 2. |
 | `makeMap(source)` | Reads a map from rows of text. |
 | `makeWorld(world)` | Checks a game's data and puts it together. |
 | `mapMoved(world, s)` | Whether the map has changed under a saved state: it has another size or other doors, or somebody stands in a wall now. |
+| `shotBlocked(world, s)` | Whether something low right in front stops the player's own shot, which would pass if they stood up. |
 | `slide(world, s, b, dx, dy, radius)` | Moves a body and slides it along whatever it meets. |
 | `solid(world, s, cell)` | True when a wall or a door that is not fully open fills the cell. |
-| `stature(world, p)` | How tall the player is now and how high the eyes are: less while kneeling. |
+| `stanceSign(document?)` | A small sign that shows how the player stands and whether they are covered. |
+| `stature(world, p)` | How tall the player is now and how high the eyes are: less while kneeling, least while lying down. |
 | `step(world, s, input?)` | Moves the game on by one tick. |
 | `trace(world, s, from, to)` | Follows a straight line through walls, shut doors and floors, and says where it stops. |
 | `turnTo(from, to)` | The shortest turn from one angle to another, from -PI to PI. |

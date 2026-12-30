@@ -12,7 +12,7 @@ export const STANDARD = {
   rotateLeft: a('Turn the view left', 'KeyZ BracketLeft', [], 'Right'), rotateRight: a('Turn the view right', 'KeyC BracketRight', [], 'Right'),
   nearer: a('Closer', 'Equal NumpadAdd'), further: a('Further away', 'Minus NumpadSubtract'), centre: a('Find me', 'KeyV Home'),
   use: a('Open, talk, pick up', 'KeyE Enter NumpadEnter', [0, 2]),
-  jump: a('Jump', 'Space KeyW ArrowUp', [0]), dodge: a('Dodge', 'Space', [1]), run: a('Run', 'ShiftLeft ShiftRight', [10]), crouch: a('Crouch', 'KeyC', [13]), melee: a('Kick', 'KeyX KeyV', [11]),
+  jump: a('Jump', 'Space KeyW ArrowUp', [0]), dodge: a('Dodge', 'Space', [1]), run: a('Run', 'ShiftLeft ShiftRight', [10]), crouch: a('Crouch', 'KeyC', [13]), prone: a('Lie down', 'KeyZ', [14]), melee: a('Kick', 'KeyX KeyV', [11]),
   fire: a('Fire', 'Mouse0 KeyF', [7]), reload: a('Reload', 'KeyR', [2]), heal: a('Heal', 'KeyH', [12]),
   next: a('Next weapon', 'KeyQ WheelDown', [5]), previous: a('Last weapon', 'WheelUp', [4]),
   punch: a('Punch', 'KeyJ KeyZ', [2]), kick: a('Kick', 'KeyK KeyX', [3]), grab: a('Grab', 'KeyL KeyC', [1]), special: a('Special', 'KeyI KeyV', [5, 7]),

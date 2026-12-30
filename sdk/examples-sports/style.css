@@ -267,3 +267,5 @@ dialog::backdrop{background:#04101bb8}
   #paused h2,#paused p{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* The name of the game goes across the top, so the button for a new version sits in the picture. */
+.update-ready{top:36%}

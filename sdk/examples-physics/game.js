@@ -1,5 +1,5 @@
 // The page: clock, aiming, buttons, saves and sound. The rules are in rules.js, the picture in draw.js.
-import { debug, input, rendercanvas, runtime, storage } from './sdk.js'
+import { debug, input, release, rendercanvas, runtime, storage } from './sdk.js'
 import { bird, farm } from './rules.js'
 import { LEVELS } from './levels.js'
 import { aimOf, loadArt, painter } from './draw.js'
@@ -172,6 +172,7 @@ try {
   $('play').focus({ preventScroll: true })
   requestAnimationFrame(frame)
 } catch (error) { recorder?.error(error); console.error(error); $('play').textContent = 'Could not load. Reload to try again.' }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available'))
 // For the browser tests and the console.
 window.lastStraw = { view: () => game.view(), screen: () => screen, aim: () => aim, meters: paint.meters }

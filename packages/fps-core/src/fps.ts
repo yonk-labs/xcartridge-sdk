@@ -123,6 +123,15 @@ export type FoeKind = {
   flight?: number
   /** Notices the player this far away. */
   sight?: number
+  /** shoot: how far up or down its shots stray, in radians. Somebody standing is hit all the same. Low and far away, most of them
+   *  miss. A shot at somebody covered goes straight into what covers them. */
+  sway?: number
+  /** lob: throws at a player who is down behind something low, so nobody can wait there for long. */
+  over?: boolean
+  /** shoot and lob: fights from behind low things. It runs there, stays down, comes up to attack with the usual warning, and goes down again.
+   *  It leaves when the player gets round the side, when a burst lands close by, and after `stay` ticks. A near miss keeps it down a while.
+   *  `tall` is its height when it is down. */
+  cover?: { tall: number; stay: number }
   /** Changes as it breaks down, from the highest `below` (share of hp left) to the lowest. */
   phases?: ({ below: number } & Partial<Omit<FoeKind, 'hp' | 'phases' | 'radius' | 'tall'>>)[]
 }
@@ -137,8 +146,12 @@ export type Stats = {
   /** How many times faster running is than walking. Only ahead, and never while firing. */
   run?: number
   /** Kneeling: the size then, and the share of the walking speed. Furniture and fences give cover, shots spread less, and foes who have
-   *  not noticed anybody notice later. */
-  crouch?: { tall: number; eye: number; speed: number }
+   *  not noticed anybody notice later. With `peek`, firing shows the head for that many ticks, and foes aim at it. */
+  crouch?: { tall: number; eye: number; speed: number; peek?: number }
+  /** Lying down, for a player who can kneel. Low things hide all of it, shots spread least, and foes notice latest. It takes `rise` ticks to get
+   *  up on the knees again, and nobody can dodge, run or kick before that. With `long`, the length of the body that has to fit behind the eyes, a
+   *  press where there is no room only kneels, with the event `cramped`. For games that show the player from outside. */
+  prone?: { tall: number; eye: number; speed: number; rise: number; long?: number }
   /** A quick dash for `ticks`. Nothing hurts during the first `safe` of them, and `rest` ticks later it can be done again. `speed` is cells per tick. */
   dodge?: { ticks: number; safe: number; speed: number; rest: number }
   /** A kick at whoever stands in front, no further than `reach` from the edge of their body. It costs no ammunition, throws them back `push`
@@ -159,13 +172,14 @@ export function makeWorld(world: Omit<World, 'player'> & { player?: Partial<Stat
   for (const [name, g] of Object.entries(world.guns)) need(g.damage > 0 && g.wait > 0 && !g.clip === !g.reload && !(g.splash && !g.speed), 'gun ' + name)
   for (const [name, f] of Object.entries(world.foes)) {
     need(f.hp > 0 && f.speed >= 0 && f.radius > 0 && f.radius < 0.5 && f.tall > 0 && f.windup > 0 && (f.spread ?? 0) >= 0, 'foe ' + name)
-    for (const p of [f, ...(f.phases ?? []).map(p => ({ ...f, ...p }))]) need(p.role === 'rush' || (p.role === 'lob' ? p.area! > 0 && p.flight! > 0 : p.shotSpeed! > 0) && (p.role !== 'brute' || p.area! > 0), 'foe ' + name)
+    for (const p of [f, ...(f.phases ?? []).map(p => ({ ...f, ...p }))]) need(p.role === 'rush' || (p.role === 'lob' ? p.area! > 0 && p.flight! > 0 : p.shotSpeed! > 0) && (p.role !== 'brute' || p.area! > 0) && (p.sway ?? 0) >= 0 && (!p.cover || p.cover.tall > 0 && p.cover.tall < p.tall && p.cover.stay > 0), 'foe ' + name)
   }
   for (const [name, i] of Object.entries(world.items)) need(!i.gun || Object.hasOwn(world.guns, i.gun), 'item ' + name)
   need((world.turns ?? 0) >= 0, 'turns')
-  const { run, crouch, dodge, kick } = player
+  const { run, crouch, prone, dodge, kick } = player
   need(run === undefined || run >= 1, 'player run')
-  need(!crouch || crouch.tall > 0 && crouch.eye > 0 && crouch.eye <= player.eye && crouch.speed > 0, 'player crouch')
+  need(!crouch || crouch.tall > 0 && crouch.eye > 0 && crouch.eye <= player.eye && crouch.speed > 0 && (crouch.peek ?? 0) >= 0, 'player crouch')
+  need(!prone || crouch && prone.tall > 0 && prone.tall < crouch.tall && prone.eye > 0 && prone.eye < crouch.eye && prone.speed > 0 && prone.rise > 0 && (prone.long ?? 0) >= 0, 'player prone')
   need(!dodge || dodge.ticks > 0 && dodge.safe >= 0 && dodge.safe <= dodge.ticks && dodge.speed > 0 && dodge.rest >= 0, 'player dodge')
   need(!kick || kick.damage >= 0 && kick.reach > 0 && kick.push >= 0 && kick.wait > LAND, 'player kick')
   return { ...world, player }
@@ -188,8 +202,12 @@ export type Player = {
   aid: number
   /** Running now. */
   fast?: boolean
-  /** Kneeling, or on the way down, and how far down: 0 is standing and 1 is kneeling. */
+  /** Kneeling, or on the way down, and how far down: 0 is standing, 1 is kneeling and 2 is lying down. */
   duck?: boolean; low?: number
+  /** Lying down, or on the way there. */
+  flat?: boolean
+  /** The first tick the head is hidden again after firing over cover. */
+  peek?: number
   /** The dodge: ticks left, ticks that nothing hurts, ticks until the next one, and the way it goes. */
   dash?: { left: number; safe: number; rest: number; x: number; y: number }
   /** The tick the last kick began. It lands a tenth of a second later. */
@@ -208,13 +226,22 @@ export type Foe = {
   push?: { x: number; y: number }
   /** The first tick a kick can throw it back again. */
   firm?: number
+  // Only for those who use cover.
+  /** How far down it is, from 0 to 1. */
+  low?: number
+  /** Where its cover is, the tick it goes somewhere else, and since when the cover is no good, if it is not. */
+  spot?: { x: number; y: number; until: number; bad?: number }
+  /** The first tick it looks for cover again, and the first tick a near miss can keep it down again. */
+  wary?: number; shy?: number
+  /** The place it left last, so that it goes somewhere else. */
+  left?: { x: number; y: number }
 }
 export type Shot = { x: number; y: number; z: number; vx: number; vy: number; vz: number; by: string; mine: boolean; damage: number; splash: number; life: number }
 /** A place on the floor that is about to hurt. A `lane` runs from x, y to x2, y2. Draw it with radius `r`: nobody
  *  whose middle is outside is ever hit. `from` is where it was thrown, so an arc can be drawn. */
 export type FloorMark = { kind: 'burst' | 'lane'; x: number; y: number; z: number; x2: number; y2: number; r: number; born: number; due: number; damage: number; foe: number; hit: boolean; from: { x: number; y: number; z: number } }
 export type FpsEvent = {
-  type: 'shot' | 'hit' | 'break' | 'hurt' | 'pick' | 'door' | 'locked' | 'empty' | 'reload' | 'wake' | 'windup' | 'attack' | 'burst' | 'phase' | 'spark' | 'die' | 'dodge' | 'dodged' | 'kick'
+  type: 'shot' | 'hit' | 'break' | 'hurt' | 'pick' | 'door' | 'locked' | 'empty' | 'reload' | 'wake' | 'windup' | 'attack' | 'burst' | 'phase' | 'spark' | 'die' | 'dodge' | 'dodged' | 'kick' | 'pin' | 'cramped'
   kind?: string; x: number; y: number; z: number; amount?: number; foe?: number
 }
 export type FpsState = {
@@ -234,8 +261,8 @@ export type FpsState = {
 export type FpsInput = { x?: number; y?: number; turn?: number; look?: number; fire?: boolean; reload?: boolean; gun?: string
   /** Held. */
   run?: boolean
-  /** For one tick each: kneel or stand up, dodge the way the player walks (backwards when standing), and kick. */
-  crouch?: boolean; dodge?: boolean; kick?: boolean }
+  /** For one tick each: kneel or stand up, lie down or stand up, dodge the way the player walks (backwards when standing), and kick. */
+  crouch?: boolean; prone?: boolean; dodge?: boolean; kick?: boolean }
 
 const cellAt = (map: FpsMap, x: number, y: number) => Math.floor(y) * map.width + Math.floor(x)
 const floorAt = (map: FpsMap, x: number, y: number) => map.floors[cellAt(map, x, y)]
@@ -328,14 +355,58 @@ export function trace(world: World, s: { doors: number[] }, from: Point, to: Poi
 }
 /** True when nothing solid is between two points. This is the test for sight, for shots and for bursts. */
 export const clearLine = (world: World, s: { doors: number[] }, from: Point, to: Point) => trace(world, s, from, to).what === null
-/** How tall the player is now and how high the eyes are: less while kneeling. */
+/** How tall the player is now and how high the eyes are: less while kneeling, least while lying down. */
 export function stature(world: World, p: Player) {
-  const { tall, eye, crouch } = world.player, low = crouch ? p.low ?? 0 : 0
+  const { tall, eye, crouch, prone } = world.player, low = crouch ? p.low ?? 0 : 0
+  if (low > 1 && prone) return { tall: crouch!.tall + (prone.tall - crouch!.tall) * (low - 1), eye: crouch!.eye + (prone.eye - crouch!.eye) * (low - 1) }
   return low ? { tall: tall + (crouch!.tall - tall) * low, eye: eye + (crouch!.eye - eye) * low } : { tall, eye }
 }
 /** Where the player's eyes are. */
 export const eyes = (world: World, p: Player): Point => ({ x: p.x, y: p.y, z: p.z + stature(world, p).eye })
-const middle = (world: World, f: Foe): Point => ({ x: f.x, y: f.y, z: f.z + world.foes[f.kind].tall / 2 })
+const tallOf = (world: World, f: Foe) => { const { tall, cover } = world.foes[f.kind]; return f.low && cover ? tall + (cover.tall - tall) * f.low : tall }
+const middle = (world: World, f: Foe): Point => ({ x: f.x, y: f.y, z: f.z + tallOf(world, f) / 2 })
+/** Where a foe looks and shoots from. One who is down comes up for that. */
+const gunOf = (world: World, f: Foe): Point => ({ x: f.x, y: f.y, z: f.z + world.foes[f.kind].tall / 2 })
+/** The part of the player that foes look for and aim at: the chest, or the head of somebody who fires over cover. */
+const markOf = (world: World, s: FpsState): Point => { const p = s.player, { tall, eye } = stature(world, p); return { x: p.x, y: p.y, z: p.z + (p.low && s.t < (p.peek ?? 0) ? eye : tall * 0.6) } }
+
+/** Is the player covered from this foe, or from any point? `open` means nothing is in the way. `low` means that something low hides them as long as
+ *  they stay down. `wall` hides them standing too. Foes see by the same line, and it stops their shots, so what a screen says here is what happens. */
+export function coverFrom(world: World, s: FpsState, from: Foe | Point): 'open' | 'low' | 'wall' {
+  const p = s.player, eye = 'kind' in from ? gunOf(world, from) : from
+  return clearLine(world, s, eye, markOf(world, s)) ? 'open' : clearLine(world, s, eye, { x: p.x, y: p.y, z: p.z + world.player.tall * 0.6 }) ? 'low' : 'wall'
+}
+/** Where the legs of somebody who lies here with their eyes to `yaw` have the most room: how far to turn them from straight behind, and how far it
+ *  is free that way, up to 2. */
+export function lieRoom(world: World, s: { doors: number[]; player: Player }, yaw: number, at: Point = s.player): { turn: number; far: number } {
+  let best = { turn: 0, far: 0 }, most = -9
+  for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
+    const way = facing(yaw + turn), low = { x: at.x, y: at.y, z: at.z + 0.2 }, end = trace(world, s, low, { x: at.x - way.x * 2, y: at.y - way.y * 2, z: low.z })
+    const far = length(end.x - at.x, end.y - at.y), worth = Math.min(far, 1.6) - Math.abs(turn) * 0.3
+    if (worth > most) { most = worth; best = { turn, far } }
+  }
+  return best
+}
+/** The worst answer of all who are awake and shoot, for the screen: `open` as soon as one of them has a clear line. `null` when nobody shoots. */
+export function coverNow(world: World, s: FpsState): 'open' | 'low' | 'wall' | null {
+  let worst: 'low' | 'wall' | null = null
+  for (const f of s.foes) {
+    const kind = foeKind(world, f)
+    if (kind.role !== 'shoot' || f.mode === 'asleep' || f.mode === 'broken' || length(f.x - s.player.x, f.y - s.player.y) > kind.range) continue
+    const now = coverFrom(world, s, f)
+    if (now === 'open') return now
+    if (now === 'low' || !worst) worst = now
+  }
+  return worst
+}
+/** Whether something low right in front stops the player's own shot, which would pass if they stood up. The screen should say so. */
+export function shotBlocked(world: World, s: FpsState): boolean {
+  const p = s.player, { yaw, pitch } = aimHelp(world, s), way = facing(yaw), tilt = facing(pitch), rise = tilt.y / tilt.x * 1.6
+  const stops = (z: number) => { const hit = trace(world, s, { x: p.x, y: p.y, z }, { x: p.x + way.x * 1.6, y: p.y + way.y * 1.6, z: z + rise }); return hit.what !== null && (hit.what !== 'floor' || world.map.floors[hit.cell]! > p.z + world.player.step) }
+  return !!p.low && stops(eyes(world, p).z) && !stops(p.z + world.player.eye)
+}
+/** Whether a foe is down behind something low: the player sees where it would stand, but shots do not reach the middle of it. */
+export const foeInCover = (world: World, s: FpsState, f: Foe) => { const eye = eyes(world, s.player); return !!f.low && f.mode !== 'broken' && !clearLine(world, s, eye, middle(world, f)) && clearLine(world, s, eye, { x: f.x, y: f.y, z: f.z + world.foes[f.kind].tall * 0.9 }) }
 
 /** The direction a shot takes after aim help. With `aid` 0, or when already on a foe, it is the player's own aim. */
 export function aimHelp(world: World, s: FpsState, aid = s.player.aid): { yaw: number; pitch: number; foe: number } {
@@ -343,12 +414,12 @@ export function aimHelp(world: World, s: FpsState, aid = s.player.aid): { yaw: n
   let best = { yaw: p.yaw, pitch: p.pitch, foe: 0 }, least = Math.max(aid, 0) + EPS
   for (const f of s.foes) {
     if (f.mode === 'broken') continue
-    const kind = world.foes[f.kind], to = middle(world, f), away = length(to.x - eye.x, to.y - eye.y)
+    const kind = world.foes[f.kind], tall = tallOf(world, f), to = middle(world, f), away = length(to.x - eye.x, to.y - eye.y)
     if (away < EPS) continue
     // How far the aim is outside the foe's outline, sideways and up or down.
     const yaw = bearing(to.x - eye.x, to.y - eye.y), side = Math.max(0, Math.abs(turnTo(p.yaw, yaw)) - bearing(away, kind.radius))
     if (side > least) continue
-    const high = bearing(away, f.z + kind.tall - eye.z), low = bearing(away, f.z - eye.z)
+    const high = bearing(away, f.z + tall - eye.z), low = bearing(away, f.z - eye.z)
     const off = length(side, Math.max(0, p.pitch - high, low - p.pitch))
     if (off < least && clearLine(world, s, eye, to)) {
       least = off
@@ -413,7 +484,7 @@ export function walkField(world: World, s: { doors: number[] }, x: number, y: nu
     for (const next of [cell - 1, cell + 1, cell - map.width, cell + map.width])
       if (field[next] === -1 && !solid(world, s, next) && map.floors[cell] - map.floors[next] <= player.step + EPS) { field[next] = field[cell] + 1; queue.push(next) }
   }
-  fields.set(world, [{ key, field }, ...known.slice(0, 7)])
+  fields.set(world, [{ key, field }, ...known.slice(0, 15)])
   return field
 }
 /** The direction to walk from x, y down a `walkField`, or null when it is reached or there is no way. */
@@ -443,6 +514,32 @@ export function hiddenSpot(world: World, s: FpsState, min = 4, max = 9): { x: nu
     if (![0.1, 1].some(h => clearLine(world, s, eyes(world, p), { x, y, z: z + h }))) spots.push({ x, y })
   })
   return spots.length ? spots[Math.floor(draw(s) * spots.length)] : null
+}
+
+/** The nearest good place to hide from `from`: something low stands between, so that the height `down` is hidden there and the height `up` is not.
+ *  It is within `steps` of walking from `at`, no closer to `from` than `near` and no further than `far`. Null when there is none. */
+export function coverSpot(world: World, s: FpsState, at: { x: number; y: number }, from: Point, { down, up, steps = 9, near = 3, far = 14, keep = 6, radius = 0.3, taken = [] }: { down: number; up: number; steps?: number; near?: number; far?: number
+  /** The distance to `from` it likes best, the radius of the body, and places that are somebody else's. */
+  keep?: number; radius?: number; taken?: { x: number; y: number }[] }): { x: number; y: number } | null {
+  const { map } = world, field = walkField(world, s, at.x, at.y), cx = Math.floor(at.x), cy = Math.floor(at.y)
+  let best: { x: number; y: number } | null = null, least = Infinity
+  for (let y = Math.max(1, cy - steps); y <= Math.min(map.height - 2, cy + steps); y++) for (let x = Math.max(1, cx - steps); x <= Math.min(map.width - 2, cx + steps); x++) {
+    const cell = y * map.width + x, walk = field[cell], floor = map.floors[cell]
+    if (walk < 0 || walk > steps) continue
+    const away = length(x + 0.5 - from.x, y + 0.5 - from.y), cost = walk + Math.abs(away - keep) * 0.8
+    if (away < near || away > far || cost >= least || taken.some(t => length(t.x - x - 0.5, t.y - y - 0.5) < 1.2)) continue
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const rise = map.floors[cell + dx + dy * map.width] - floor
+      // Low enough to fire over, too high to step on, and on the side that counts.
+      if (rise <= world.player.step || rise >= up || solid(world, s, cell + dx + dy * map.width) || dx * (from.x - x - 0.5) + dy * (from.y - y - 0.5) < 0.5 * away) continue
+      // Close up against it.
+      const spot = { x: x + 0.5 + dx * (0.48 - radius), y: y + 0.5 + dy * (0.48 - radius) }
+      if (clearLine(world, s, from, { ...spot, z: floor + down }) || !clearLine(world, s, from, { ...spot, z: floor + up })) continue
+      best = spot; least = cost
+      break
+    }
+  }
+  return best
 }
 
 /** Walks a whole map the way a player can: through open floor, up steps, and through locked doors once their key is
@@ -508,7 +605,11 @@ function wake(s: FpsState, f: Foe) {
 function burst(world: World, s: FpsState, at: Point, r: number, damage: number, mine: boolean, by: string) {
   const area = { ...at, x2: at.x, y2: at.y, r }
   note(s, 'burst', at, { kind: by, amount: r })
-  if (mine) for (const f of s.foes) if (f.mode !== 'broken' && inMark(world, s, area, f)) hurtFoe(world, s, f, damage)
+  if (mine) for (const f of s.foes) {
+    if (f.mode !== 'broken' && inMark(world, s, area, f)) hurtFoe(world, s, f, damage)
+    // Nobody stays where one just went off.
+    if (f.spot && length(f.x - at.x, f.y - at.y) < r + 1) { delete f.spot; f.wary = s.t + 60 }
+  }
   if (inMark(world, s, area, s.player)) hurtPlayer(s, mine ? Math.ceil(damage / 3) : damage, at, by)
 }
 
@@ -516,7 +617,8 @@ function burst(world: World, s: FpsState, at: Point, r: number, damage: number, 
 function dodge(world: World, s: FpsState, input: FpsInput, x: number, y: number) {
   const p = s.player, { ticks, safe, speed, rest } = world.player.dodge!, d = p.dash ??= { left: 0, safe: 0, rest: 0, x: 0, y: 0 }
   if (d.rest) d.rest--
-  if (input.dodge && !d.left && !d.rest) {
+  if (input.dodge && (p.low ?? 0) > 1) p.flat = p.duck = false
+  else if (input.dodge && !d.left && !d.rest) {
     const ahead = facing(p.yaw)
     if (!x && !y) y = -1
     const long = length(x, y)
@@ -533,7 +635,7 @@ function dodge(world: World, s: FpsState, input: FpsInput, x: number, y: number)
 const LAND = 6
 function kick(world: World, s: FpsState, input: FpsInput) {
   const p = s.player, { damage, reach, push, wait } = world.player.kick!
-  if (input.kick && !p.dash?.left && (p.boot === undefined || s.t >= p.boot + wait)) { p.boot = s.t; note(s, 'kick', p) }
+  if (input.kick && !p.dash?.left && !((p.low ?? 0) > 1) && (p.boot === undefined || s.t >= p.boot + wait)) { p.boot = s.t; note(s, 'kick', p) }
   if (p.boot === undefined || s.t !== p.boot + LAND) return
   const eye = eyes(world, p), away = (f: Foe) => length(f.x - p.x, f.y - p.y) - world.foes[f.kind].radius
   const f = s.foes.filter(f => f.mode !== 'broken' && away(f) <= reach && Math.abs(f.z - p.z) < 1 && Math.abs(turnTo(p.yaw, bearing(f.x - p.x, f.y - p.y))) < 1 && clearLine(world, s, eye, middle(world, f))).sort((a, b) => away(a) - away(b))[0]
@@ -560,11 +662,27 @@ function control(world: World, s: FpsState, input: FpsInput) {
   // The legs are busy.
   if (p.dash?.left) x = y = 0
   if (stats.run) { p.fast = !!input.run && y > 0.3 && !input.fire && !p.dash?.left; if (p.fast) p.duck = false }
+  let slow = 1
   if (stats.crouch) {
+    if (stats.prone) {
+      // Whoever runs gets up. A press on the way down goes back up.
+      if (p.fast) p.flat = false
+      if (input.prone) {
+        const fits = p.flat || lieRoom(world, s, p.yaw).far >= (stats.prone.long ?? 0)
+        p.flat = !p.flat && fits; p.duck = p.flat || !fits
+        if (!fits) note(s, 'cramped', p)
+      }
+      else if (input.crouch && p.flat) { p.flat = false; p.duck = false }
+    }
     if (input.crouch) p.duck = !p.duck
-    p.low = clamp((p.low ?? 0) + (p.duck ? 0.125 : -0.125), 0, 1)
+    const low = p.low ?? 0, goal = p.flat ? 2 : p.duck ? 1 : 0
+    // Down to the ground and up again is slower than down on the knees.
+    p.low = low > 1 || low === 1 && goal === 2 ? clamp(low + (goal === 2 ? 1 / 18 : -1 / stats.prone!.rise), 1, 2) : clamp(low + (goal ? 0.125 : -0.125), 0, 1)
+    slow = p.low > 1 ? stats.crouch.speed + (stats.prone!.speed - stats.crouch.speed) * (p.low - 1) : 1 + (stats.crouch.speed - 1) * p.low
+    // On the way up from the ground nobody runs yet.
+    if (p.low > 1) p.fast = false
   }
-  const pace = stats.speed * (p.fast ? stats.run! : 1) * (stats.crouch ? 1 + (stats.crouch.speed - 1) * p.low! : 1)
+  const pace = stats.speed * (p.fast ? stats.run! : 1) * slow
   // `+ 0` turns -0 into 0, which JSON cannot hold.
   p.vx += ((ahead.x * y - ahead.y * x) * pace - p.vx) * 0.25
   p.vy += ((ahead.y * y + ahead.x * x) * pace - p.vy) * 0.25
@@ -646,7 +764,8 @@ function shoot(world: World, s: FpsState, input: FpsInput) {
   if (gun.clip) p.clip[name]--
   else if (gun.ammo) p.ammo[gun.ammo]--
   note(s, 'shot', p, { kind: name })
-  const aim = aimHelp(world, s), eye = eyes(world, p), spread = ((gun.spread ?? 0) + p.kick) * (1 - 0.4 * (p.low ?? 0))
+  const low = p.low ?? 0, aim = aimHelp(world, s), eye = eyes(world, p), spread = ((gun.spread ?? 0) + p.kick) * (low > 1 ? 0.6 - 0.35 * (low - 1) : 1 - 0.4 * low)
+  if (low && world.player.crouch?.peek) p.peek = s.t + world.player.crouch.peek
   if (gun.kick) p.kick = Math.min(gun.kick * 6, p.kick + gun.kick)
   if (!gun.speed) {
     // Pellets that land on one foe are added up, so it takes one hit.
@@ -658,6 +777,7 @@ function shoot(world: World, s: FpsState, input: FpsInput) {
       const foe = foeOnLine(world, s, eye, hit)
       if (foe) total.set(foe, (total.get(foe) ?? 0) + gun.damage)
       else if (hit.what) note(s, 'spark', hit, { kind: name })
+      for (const f of s.foes) if (f.spot && f !== foe) nearMiss(world, s, f, eye, hit)
     }
     for (const [foe, damage] of total) hurtFoe(world, s, foe, damage)
   } else {
@@ -669,6 +789,18 @@ function shoot(world: World, s: FpsState, input: FpsInput) {
   const steps = walkField(world, s, p.x, p.y)
   for (const f of s.foes) if (f.mode === 'asleep') { const n = steps[cellAt(world.map, f.x, f.y)]; if (n >= 0 && n <= 9) wake(s, f) }
 }
+/** A shot this close to the head of somebody in cover keeps them down for a while, but not again and again. */
+function nearMiss(world: World, s: FpsState, f: Foe, from: Point, to: Point) {
+  if (f.mode === 'broken' || s.t < (f.shy ?? 0) || length(f.x - f.spot!.x, f.y - f.spot!.y) > 0.3) return
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, head = f.z + tallOf(world, f) - 0.15
+  // How far along the line it is next to them. A shot that ends in what they hide behind counts as well.
+  const at = clamp(((f.x - from.x) * dx + (f.y - from.y) * dy) / (dx * dx + dy * dy || 1), 0, 1)
+  if (length(from.x + dx * at - f.x, from.y + dy * at - f.y) > (at < 1 ? 0.55 : 1.1) || Math.abs(from.z + dz * at - head) > 0.6) return
+  f.shy = s.t + 170
+  f.ready = Math.max(f.ready, s.t + 50)
+  if (f.mode === 'windup') f.mode = 'walk'
+  note(s, 'pin', middle(world, f), { kind: f.kind, foe: f.id })
+}
 /** The nearest foe a line passes through before it ends, checking height too. */
 function foeOnLine(world: World, s: FpsState, from: Point, to: Point): Foe | null {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, span = dx * dx + dy * dy
@@ -676,7 +808,7 @@ function foeOnLine(world: World, s: FpsState, from: Point, to: Point): Foe | nul
   if (span < EPS * EPS) return null
   for (const f of s.foes) {
     if (f.mode === 'broken') continue
-    const { radius, tall } = world.foes[f.kind], fx = from.x - f.x, fy = from.y - f.y
+    const { radius } = world.foes[f.kind], tall = tallOf(world, f), fx = from.x - f.x, fy = from.y - f.y
     const b = fx * dx + fy * dy, inside = b * b - span * (fx * fx + fy * fy - radius * radius)
     if (inside < 0) continue
     const at = Math.max(0, (-b - Math.sqrt(inside)) / span), out = Math.min(1, (-b + Math.sqrt(inside)) / span)
@@ -697,13 +829,53 @@ function pause(s: FpsState, f: Foe, kind: FoeKind): number {
   return kind.rest + ((h ^ h >>> 13) >>> 0) % (Math.floor(kind.spread) + 1)
 }
 
+/** Foes make room for each other, by `much` a tick. */
+function apart(world: World, s: FpsState, f: Foe, much = 0.03) {
+  const { radius } = foeKind(world, f)
+  for (const other of s.foes) {
+    if (other === f || other.mode === 'broken') continue
+    const ox = f.x - other.x, oy = f.y - other.y, near = length(ox, oy)
+    if (near < radius + world.foes[other.kind].radius) slide(world, s, f, (near ? ox / near : 1) * much, (near ? oy / near : 0) * much, radius)
+  }
+}
+
+/** Finds cover, stays down in it, and says when it is no good any more. True while the foe is on its way there. */
+function hide(world: World, s: FpsState, f: Foe, kind: FoeKind, far: number): boolean {
+  const { tall, stay } = kind.cover!, p = s.player, { radius } = kind, up = world.foes[f.kind].tall / 2, standing = { x: p.x, y: p.y, z: p.z + world.player.eye }
+  if (f.mode === 'walk' && (s.t + f.id) % 8 === 0) {
+    if (f.spot) {
+      const { x, y } = f.spot, z = floorAt(world.map, x, y), shown = clearLine(world, s, standing, { x, y, z: z + tall / 2 }), blind = !clearLine(world, s, { x, y, z: z + up }, { ...standing, z: p.z + world.player.tall * 0.6 })
+      if (!shown && !blind) delete f.spot.bad
+      else f.spot.bad ??= s.t
+      // Seen from the side it takes a moment to notice. When the player is out of sight it waits for a while.
+      if (far < 2.4 || s.t >= f.spot.until || s.t - (f.spot.bad ?? s.t) > (shown ? 24 : 120)) { f.wary = s.t + (far < 2.4 || blind ? 150 : 0); f.left = { x, y }; delete f.spot }
+    }
+    if (!f.spot && f.sees && far > 3 && s.t >= (f.wary ?? 0)) {
+      const taken = s.foes.filter(o => o !== f && o.spot && o.mode !== 'broken').map(o => o.spot!)
+      const spot = coverSpot(world, s, f, standing, { down: tall / 2, up, far: kind.range - 0.5, keep: kind.keep, radius, taken: f.left ? [...taken, f.left] : taken })
+      if (spot) f.spot = { ...spot, until: s.t + stay }
+      else f.wary = s.t + 90
+    }
+  }
+  const away = f.spot ? length(f.spot.x - f.x, f.spot.y - f.y) : Infinity, ducks = away < 0.15 && f.mode === 'walk'
+  f.low = clamp((f.low ?? 0) + (ducks ? 0.125 : -0.125), 0, 1)
+  if (!f.spot || ducks || f.mode !== 'walk') return false
+  const step = away > 0.8 ? walkStep(world, s, walkField(world, s, f.spot.x, f.spot.y), f.x, f.y) : null, pace = Math.min(away, kind.speed * 1.35), way = step ?? { x: (f.spot.x - f.x) / away, y: (f.spot.y - f.y) / away }
+  // Nearly as much as it runs, so it slips round a friend who is down.
+  apart(world, s, f, pace * 0.8)
+  slide(world, s, f, way.x * pace, way.y * pace, radius)
+  f.z = fall(f.z, ground(world, f, radius))
+  f.yaw = bearing(way.x, way.y)
+  return true
+}
+
 function act(world: World, s: FpsState, f: Foe) {
   const p = s.player
   if (f.mode === 'broken') return
-  const kind = foeKind(world, f), at = middle(world, f), chest = { x: p.x, y: p.y, z: p.z + stature(world, p).tall * 0.6 }
+  const kind = foeKind(world, f), at = gunOf(world, f), chest = markOf(world, s)
   const dx = p.x - f.x, dy = p.y - f.y, far = length(dx, dy)
   // Looking is the costly part, so foes take turns.
-  if ((s.t + f.id) % 4 === 0) f.sees = far <= (kind.sight ?? 12) * (f.mode === 'asleep' && p.duck ? 0.6 : 1) && clearLine(world, s, at, chest)
+  if ((s.t + f.id) % 4 === 0) f.sees = far <= (kind.sight ?? 12) * (f.mode === 'asleep' && p.duck ? p.flat ? 0.4 : 0.6 : 1) && (clearLine(world, s, at, chest) || !!kind.over && coverFrom(world, s, f) === 'low')
   if (f.push) {
     slide(world, s, f, f.push.x, f.push.y, kind.radius)
     f.z = fall(f.z, ground(world, f, kind.radius))
@@ -712,6 +884,7 @@ function act(world: World, s: FpsState, f: Foe) {
     return
   }
   if (f.mode === 'asleep') { if (f.sees) wake(s, f); return }
+  if (kind.cover && hide(world, s, f, kind, far)) return
   if (f.mode === 'windup') {
     if (kind.role !== 'brute') f.yaw = bearing(dx, dy)
     if (s.t >= f.until) strike(world, s, f, kind, far)
@@ -752,12 +925,9 @@ function act(world: World, s: FpsState, f: Foe) {
     }
     return
   }
-  // Make room for each other first.
-  for (const other of s.foes) {
-    if (other === f || other.mode === 'broken') continue
-    const ox = f.x - other.x, oy = f.y - other.y, near = length(ox, oy), room = kind.radius + world.foes[other.kind].radius
-    if (near < room) slide(world, s, f, (near ? ox / near : 1) * 0.03, (near ? oy / near : 0) * 0.03, kind.radius)
-  }
+  // Down behind something it stays where it is.
+  if (f.spot) { f.yaw = bearing(dx, dy); return }
+  apart(world, s, f)
   // Walk: straight at a player it can see, else round the walls. Shooters keep their distance and sidestep.
   const room = kind.radius + world.player.radius
   const keep = !reach ? 0 : kind.role === 'shoot' || kind.role === 'lob' ? kind.keep ?? kind.range * 0.6 : kind.role === 'rush' ? kind.range * 0.7 : 0.9
@@ -788,15 +958,17 @@ function act(world: World, s: FpsState, f: Foe) {
 const fall = (z: number, floor: number) => (z > floor ? Math.max(floor, z - 0.12) : floor)
 
 function strike(world: World, s: FpsState, f: Foe, kind: FoeKind, far: number) {
-  const p = s.player, at = middle(world, f), count = kind.count ?? 1
+  const p = s.player, at = gunOf(world, f), count = kind.count ?? 1
   f.mode = 'walk'
   f.ready = s.t + pause(s, f, kind)
   note(s, 'attack', at, { kind: f.kind, foe: f.id })
   if (kind.role === 'rush') { if (far <= kind.range + 0.15 && clearLine(world, s, at, eyes(world, p)) && Math.abs(f.z - p.z) < 1) hurtPlayer(s, kind.damage, f, f.kind) }
   if (kind.role === 'brute') { f.mode = 'charge'; f.until = s.t + Math.ceil(kind.range / kind.shotSpeed!) + 5 }
+  // At somebody covered it goes straight into what covers them. Straying over it would make "covered" a lie.
+  const sway = kind.sway && coverFrom(world, s, f) === 'open' ? kind.sway : 0
   if (kind.role === 'shoot') for (let i = 0; i < count; i++) {
-    const way = facing(bearing(p.x - f.x, p.y - f.y) + (i - (count - 1) / 2) * 0.22), chest = p.z + stature(world, p).tall * 0.6, speed = kind.shotSpeed!
-    s.shots.push({ x: f.x, y: f.y, z: at.z, vx: way.x * speed, vy: way.y * speed, vz: (chest - at.z) / Math.max(0.5, far) * speed, by: f.kind, mine: false, damage: kind.damage, splash: 0, life: Math.ceil(16 / speed) })
+    const way = facing(bearing(p.x - f.x, p.y - f.y) + (i - (count - 1) / 2) * 0.22), chest = markOf(world, s).z, speed = kind.shotSpeed!, stray = sway && (draw(s) * 2 - 1) * sway
+    s.shots.push({ x: f.x, y: f.y, z: at.z, vx: way.x * speed, vy: way.y * speed, vz: ((chest - at.z) / Math.max(0.5, far) + stray) * speed, by: f.kind, mine: false, damage: kind.damage, splash: 0, life: Math.ceil(16 / speed) })
   }
   if (kind.role === 'lob') for (let i = 0; i < count; i++) {
     // The first goes where the player stands. Others land around it.
@@ -888,7 +1060,7 @@ export function checkState(world: World, value: unknown): FpsState {
   need(s && count(s.t) && count(s.rng) && count(s.nextId) && s.player, 'state')
   const p = s.player
   need(inside(p) && real(p.z, p.vx, p.vy, p.vz, p.yaw, p.pitch, p.hp, p.ready, p.reload, p.kick, p.aid) && p.hp >= 0 && p.hp <= world.player.hp, 'player')
-  need([p.fast, p.duck].every(b => b === undefined || typeof b === 'boolean') && (p.low === undefined || real(p.low) && p.low >= 0 && p.low <= 1) && (p.boot === undefined || count(p.boot) && p.boot <= s.t), 'moves')
+  need([p.fast, p.duck, p.flat].every(b => b === undefined || typeof b === 'boolean') && (p.low === undefined || real(p.low) && p.low >= 0 && p.low <= (world.player.prone ? 2 : 1)) && (p.peek === undefined || real(p.peek)) && (p.boot === undefined || count(p.boot) && p.boot <= s.t), 'moves')
   need(p.dash === undefined || p.dash && count(p.dash.left) && count(p.dash.safe) && count(p.dash.rest) && Math.max(p.dash.left, p.dash.safe) <= (world.player.dodge?.ticks ?? 0) && p.dash.rest <= 1000 && real(p.dash.x, p.dash.y) && length(p.dash.x, p.dash.y) < 1.01, 'dodge')
   need(Array.isArray(p.guns) && p.guns.length && p.guns.every(g => has(world.guns, g)) && p.guns.includes(p.gun), 'guns')
   need(Array.isArray(p.keys) && p.keys.every(k => typeof k === 'string') && p.ammo && p.clip && [...Object.values(p.ammo), ...Object.values(p.clip)].every(count), 'stores')
@@ -901,7 +1073,8 @@ export function checkState(world: World, value: unknown): FpsState {
   need(typeof s.seen === 'string' && s.seen.length === map.walls.length && !/[^01]/.test(s.seen), 'automap')
   need([s.foes, s.shots, s.marks, s.items, s.events].every(Array.isArray), 'lists')
   for (const f of s.foes) need(f && has(world.foes, f.kind) && inside(f) && count(f.id) && real(f.z, f.yaw, f.hp, f.until, f.ready) && f.hp <= world.foes[f.kind].hp && (f.hp > 0) === (f.mode !== 'broken')
-    && ['asleep', 'walk', 'windup', 'charge', 'broken'].includes(f.mode) && count(f.phase) && f.phase <= (world.foes[f.kind].phases?.length ?? 0) && (f.push === undefined || f.push && real(f.push.x, f.push.y) && length(f.push.x, f.push.y) < 1) && (f.firm === undefined || real(f.firm)), 'foes')
+    && ['asleep', 'walk', 'windup', 'charge', 'broken'].includes(f.mode) && count(f.phase) && f.phase <= (world.foes[f.kind].phases?.length ?? 0) && (f.push === undefined || f.push && real(f.push.x, f.push.y) && length(f.push.x, f.push.y) < 1) && (f.firm === undefined || real(f.firm))
+    && [f.wary, f.shy, f.spot?.bad].every(n => n === undefined || real(n)) && (f.low === undefined || real(f.low) && f.low >= 0 && f.low <= 1) && (f.spot === undefined || f.spot && inside(f.spot) && real(f.spot.until)) && (f.left === undefined || f.left && real(f.left.x, f.left.y)), 'foes')
   for (const b of s.shots) need(b && inside(b) && real(b.z, b.vx, b.vy, b.vz, b.damage, b.splash, b.life) && has(b.mine ? world.guns : world.foes, b.by), 'shots')
   for (const m of s.marks) need(m && inside(m) && real(m.z, m.x2, m.y2, m.r, m.born, m.due, m.damage, m.foe) && ['burst', 'lane'].includes(m.kind) && m.from && real(m.from.x, m.from.y, m.from.z), 'marks')
   for (const i of s.items) need(i && inside(i) && has(world.items, i.kind), 'items')

@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps and keys. The rules live in rules.js, and every change goes through `command`.
-import { debug, input, rpgui, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, rpgui, runtime, storage, ui } from './sdk.js'
 import { FOES, ITEMS, KINDS } from './data.js'
 import { BARKS, PEOPLE, questOf } from './quests.js'
 import { placeOf, thingOf } from './places.js'
@@ -430,6 +430,7 @@ show('title')
 if (recorder) debug.recorderPanel(recorder)
 artReady.then(() => { if (screen === 'map') map.layout() })
 named(); buttons.onChange(named)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.emberRoad = { view: () => game.view(), busy: () => map.busy || fight.busy, screen: () => screen, where: id => map.where(id) }

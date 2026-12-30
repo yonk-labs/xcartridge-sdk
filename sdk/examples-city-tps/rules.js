@@ -421,7 +421,7 @@ export function newRun(mode, seed, free = false) {
   return run
 }
 /** Turns the whole numbers of a `go` command into an input. Whole numbers keep recordings small. */
-export const readInput = ([x, y, turn, look, bits, gun, aid]) => ({ x: x / 100, y: y / 100, turn: turn / 1e4, look: look / 1e4, fire: !!(bits & 1), reload: !!(bits & 2), use: !!(bits & 4), heal: !!(bits & 8), run: !!(bits & 16), crouch: !!(bits & 32), dodge: !!(bits & 64), kick: !!(bits & 128), gun: GUN_LIST[gun], aid: AIM_HELP[aid]?.[1] ?? 0 })
+export const readInput = ([x, y, turn, look, bits, gun, aid]) => ({ x: x / 100, y: y / 100, turn: turn / 1e4, look: look / 1e4, fire: !!(bits & 1), reload: !!(bits & 2), use: !!(bits & 4), heal: !!(bits & 8), run: !!(bits & 16), crouch: !!(bits & 32), dodge: !!(bits & 64), kick: !!(bits & 128), prone: !!(bits & 256), gun: GUN_LIST[gun], aid: AIM_HELP[aid]?.[1] ?? 0 })
 
 function checkRun(r) {
   check(r && Object.hasOwn(MODES, r.mode) && whole(r.seed, 2 ** 32) && [r.t, r.falls, r.stopped, r.moves, r.jobs, r.tries].every(n => whole(n)) && whole(r.step, STEPS.length - 1) && whole(r.wait, KNOCKED) && whole(r.work, SHOPS.Arcade.stock.work.most), 'run')

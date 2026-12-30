@@ -62,12 +62,13 @@ console.log(state.foes[0].mode, heard.has('door'), heard.has('reload')) // => br
   to 1. `turn` and `look` are radians for this tick.
 - **`step` changes the state in place.** Read `state.events` after every step,
   also when two run in one frame.
-- **Four moves are ready.** Give the `player` of `makeWorld` the ones your game has, and send them in the input:
+- **Five moves are ready.** Give the `player` of `makeWorld` the ones your game has, and send them in the input:
 
   | In `player` | In the input | What it does |
   | --- | --- | --- |
   | `run: 1.5` | `run`, held | That much faster, straight ahead. Not while firing |
   | `crouch: { tall, eye, speed }` | `crouch`, one tick | Lower and slower until pressed again. Low furniture hides you, shots spread less, and sleeping foes notice you later |
+  | `prone: { tall, eye, speed, rise }` | `prone`, one tick | Lies down. Slowest, steadiest and hardest to hit from far away. `rise` ticks to get up on the knees, and no dodge, run or kick before that |
   | `dodge: { ticks, safe, speed, rest }` | `dodge`, one tick | A quick dash the way you walk. Nothing hurts during the first `safe` ticks |
   | `kick: { damage, reach, push, wait }` | `kick`, one tick | Lands after 6 ticks, pushes a foe away and breaks off its attack. A `brute` does not move |
 
@@ -88,6 +89,47 @@ console.log(state.foes[0].mode, heard.has('door'), heard.has('reload')) // => br
 - **Saves:** the state is plain JSON. Call `checkState(world, saved)` in `decode`. If an update may change your maps, ask `mapMoved(world, saved)` first and put the player at the way in, so a moved wall never costs anybody their game.
 - **Retries:** call `calm(state)` on the copy you go back to. Otherwise the attack that
   was in the air at the checkpoint lands again.
+
+### Cover
+
+Low things hide a player who kneels, and somebody who kneels can fire over them. Without a price that is a wall in one direction: nobody can hit back.
+Three settings make it a fight. Leave them out and nothing changes.
+
+```js
+import { addFoe, coverNow, createState, foeInCover, makeMap, makeWorld, step } from '@xcartridge/fps'
+
+const rows = ['##############', '#s...........#', '#............#', '#............#', '##############']
+const heights = ['00000000000000', '00006000060000', '00006000060000', '00006000060000', '00000000000000']
+const world = makeWorld({
+  map: makeMap({ rows, heights, unit: 0.1, legend: { '#': { wall: 'brick' }, s: { thing: 'start' } } }), items: {},
+  guns: { nailer: { damage: 10, wait: 12 } },
+  player: { tall: 1.5, eye: 1.4, crouch: { tall: 0.95, eye: 0.82, speed: 0.5, peek: 40 }, prone: { tall: 0.36, eye: 0.3, speed: 0.2, rise: 30 } },
+  foes: { guard: { role: 'shoot', hp: 60, damage: 10, speed: 0.04, radius: 0.3, tall: 1.5, range: 14, keep: 7, windup: 40, rest: 60, shotSpeed: 0.2, cover: { tall: 0.9, stay: 480 } } },
+})
+const state = createState(world, 7), guard = addFoe(world, state, 'guard', 11.5, 2.5, true)
+state.player.x = 3.5
+state.player.y = 2.5
+let hidden = false
+for (let tick = 0; tick < 300; tick++) { step(world, state, { crouch: tick === 200 }); hidden ||= foeInCover(world, state, guard) }
+console.log(hidden, coverNow(world, state)) // => true low
+```
+
+| Setting | What it does |
+| --- | --- |
+| `cover: { tall, stay }` on a foe that shoots or lobs | It runs to something low, stays down behind it, comes up with its usual warning, fires and goes down. It leaves when the player gets round the side, when a burst lands close by, and after `stay` ticks. A near miss keeps it down for a moment, with the event `pin` |
+| `peek` in `crouch` | Firing shows the player's head for that many ticks, and foes aim at it |
+| `over: true` on a foe that lobs | Throws at a player it cannot see behind something low, so no place is good forever |
+| `sway` on a foe that shoots | Its shots stray up and down a little. Somebody standing is hit all the same, somebody lying far away is often missed. A shot at somebody covered always goes into what covers them |
+| `long` in `prone` | The room the legs need, for games that show the player from outside. Without it the player only kneels, with the event `cramped`. `lieRoom` says which way the legs fit |
+
+- **One answer for everything:** `coverNow(world, state)` is `'open'`, `'low'`, `'wall'` or `null`. Foes see and shoot along the same line, so what the
+  screen says is what happens. `coverFrom` asks about one foe or one point, and `foeInCover` says that a foe is down behind something.
+- **Show it.** `stanceSign()` from `fps` is a small sign with the stance and a shield. Call `sign.show(state, coverNow(world, state), shotBlocked(world, state))`
+  ten times a second. The last one says that the crate that hides you also stops your shot. Put
+  a mark over a foe for whom `foeInCover` is true, or players shoot the crate and think the game is broken.
+- **Give a foe in cover a longer `windup`,** and make it longer than `peek`. It is the time the foe is up and can be hit, and the time the player has to get
+  their head down again. Fire in between, duck when they aim: that is the rhythm.
+- **Not everybody should hide.** Shooters do, runners and brutes don't. Two who hide and one who runs in is a fight. Five who hide is a siege.
 
 ### Controls
 

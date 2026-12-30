@@ -1,5 +1,5 @@
 // The shell: saves, screens, taps, keys and the clock. Rules live in rules.js, painting in draw.js.
-import { debug, input, rendercanvas, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, rendercanvas, runtime, storage, ui } from './sdk.js'
 import { FOES, TOWERS } from './data.js'
 import { MAPS } from './maps.js'
 import { canCall, levelOf, mapOf, nextLevels, waveCount, watch } from './rules.js'
@@ -39,7 +39,11 @@ try {
   try { refused = !!saved && !usable(saved) } catch { refused = true }
   if (refused) saved = null
 } catch { slot = null }
-const label = text => { $('save').textContent = text ?? (refused ? 'Not saving' : slot ? 'Saved' : 'Not saved: this browser blocks storage') }
+const label = text => {
+  $('save').textContent = text ?? (refused ? 'Not saving' : slot ? 'Saved' : 'Not saved: this browser blocks storage')
+  // A save that fails has to be seen where the player is.
+  document.body.classList.toggle('unsaved', text === 'Could not save')
+}
 label()
 async function save() {
   dirty = true
@@ -374,6 +378,7 @@ try {
   show('title')
 }
 buttons.onChange(drawMenu)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('Offline play is not available'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('Offline play is not available'))
 // For the browser tests and the console.
 window.reedWatch = { view: () => game.view(), screen: () => screen, held: () => held || !!game.paused, spot: i => field.spot(mapOf(s.run).pads[i]) }

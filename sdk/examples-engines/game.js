@@ -1,6 +1,6 @@
 // The page: clock, buttons, saves, sound and which engine draws. The rules are in rules.js.
 // Each engine is one file with one job: draw what `look` returns. To use your own, copy one of them.
-import { debug, input, rendercanvas, runtime, storage } from './sdk.js'
+import { debug, input, release, rendercanvas, runtime, storage } from './sdk.js'
 import { FULL, ROUND, STARS, TICKS, garden, look, starsFor, worth } from './rules.js'
 import { sounds } from './sound.js'
 
@@ -158,6 +158,7 @@ void choose(settings.view).then(() => {
   $('play').focus({ preventScroll: true })
 })
 requestAnimationFrame(frame)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => note('Offline play is not available'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available'))
 // For the browser tests and the console.
 window.beeLine = { view: () => game.view(), screen: () => screen, engines: () => shown().filter(id => views[id]) }

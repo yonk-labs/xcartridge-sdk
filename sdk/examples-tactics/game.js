@@ -1,9 +1,9 @@
 // The shell: saves, screens, taps and keys. Rules live in rules.js and battle.js, drawing in board.js.
-import { debug, input, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, runtime, storage, ui } from './sdk.js'
 import { CLASSES, FOES, PROPS, SKILLS } from './data.js'
 import { MAPS, goalText } from './maps.js'
 import { campaign } from './rules.js'
-import { coverAt, dangers, fed, fighters, inReach, isThing, lineFrom, living, near, pathTo, reach, ready, skillsOf, targets, unit, unitAt, victims, watchers } from './battle.js'
+import { dangers, fed, fighters, inReach, isThing, lineFrom, living, near, pathTo, reach, ready, shelter, skillsOf, targets, unit, unitAt, victims, watchers } from './battle.js'
 import { plan } from './foes.js'
 import { artOf, artReady, createBoard } from './board.js'
 import { createSound } from './sound.js'
@@ -41,7 +41,11 @@ try {
   try { refused = !!saved && !usable(saved) } catch { refused = true }
   if (refused) saved = null
 } catch { slot = null }
-const label = text => { $('save').textContent = text ?? (refused ? 'Not saving' : slot ? 'Saved' : 'Not saved: this browser blocks storage') }
+const label = text => {
+  $('save').textContent = text ?? (refused ? 'Not saving' : slot ? 'Saved' : 'Not saved: this browser blocks storage')
+  // A save that fails has to be seen where the player is.
+  document.body.classList.toggle('unsaved', text === 'Could not save')
+}
 label()
 
 let game, scene, s
@@ -293,7 +297,7 @@ function overlay({ quiet = false } = {}) {
       } else if (SKILLS[at.skill].at === 'foe') view.chances = view.aim.map(c => [c, victims(b, u, at.skill, c)[0].chance + '%'])
     } else if (u) {
       const r = reach(b, u), from = at.to ?? u.cell
-      if (u.actions) view.blue = r.stops.filter(c => c !== u.cell)
+      if (u.actions) { view.blue = r.stops.filter(c => c !== u.cell); view.cover = view.blue.map(c => [c, shelter(b, c).cover]).filter(c => c[1]) }
       if (at.to !== null) { view.path = pathTo(r, at.to); view.ghost = { cell: at.to, kind: u.kind }; view.lines = dangers(b, u, at.to).map(d => [unit(b, d.id).cell, at.to]) }
       if (!u.attacked && u.actions > (at.to === null ? 0 : 1)) view.chances = targets(b, u, 'strike', from).map(c => [c, victims(b, u, 'strike', c, from)[0].chance + '%'])
     } else if (idle().length) view.pulse = lesson() && !b.did.move ? 'archer' : idle()[0].id
@@ -307,6 +311,8 @@ function describe(c, view) {
   if (t) bits.push(`${nameOf(t)}, ${t.side === 'hero' ? 'yours' : 'foe'}, health ${t.hp} of ${t.max}` + (t.actions !== undefined ? `, ${t.actions} actions left` : ''))
   else bits.push(ground(c).split('.')[0])
   if (view.blue?.includes(c)) bits.push('can move here')
+  const cover = view.cover?.find(x => x[0] === c)
+  if (cover) bits.push(cover[1] + '% cover')
   if (view.aim?.includes(c)) bits.push('can aim here')
   const chance = view.chances?.find(x => x[0] === c)
   if (chance) bits.push(chance[1] + ' to hit')
@@ -338,6 +344,12 @@ function progress() {
 const state = u => [u.hold && 'Keeps its post until you come close.', u.numb && 'Frozen: cannot attack next turn.', u.pinned && 'Pinned: cannot move next turn.', u.watch && 'On watch: shoots the first one that moves in its sight.', u.boost && u.side === 'foe' && `War chant: +${u.boost} damage.`,
   u.ward && 'Warded: the next hit does nothing.', u.brace && 'Braced: 20% harder to hit.', u.bulwark && 'Behind a bulwark: 2 less damage per hit.', u.whet && 'Sharp blade: +2 damage on the next hit.'].filter(Boolean).join(' ')
 
+// What a tile does against the foes who shoot. Nothing when none is near enough.
+function sheltered(b, cell) {
+  const { all, safe, cover } = shelter(b, cell), who = all.length === 1 ? `the ${nameOf(all[0])}` : `${all.length} who shoot`
+  return !all.length ? '' : !safe ? `<b class="bad">No cover from ${who}: hits do 1 more.</b>` : safe < all.length ? `Cover from ${safe} of ${who}.` : `<b class="good">Cover from ${who}: ${cover}% harder to hit.</b>`
+}
+
 function preview(u) {
   const { b } = s
   if (at.skill) {
@@ -349,10 +361,9 @@ function preview(u) {
     }).join('<br>') + (at.skill === 'strike' || list.length > 1 ? '' : `<br>${plain.replace(/^\d damage\.? ?(and )?/, '').replace(/^./, x => x.toUpperCase())}`)
   }
   const path = pathTo(reach(b, u), at.to), shots = watchers(b, u, path), foes = dangers(b, u, at.to), mark = b.marks.find(m => m.cells.includes(at.to))
-  const cover = Math.max(0, ...foes.map(d => coverAt(b, at.to, unit(b, d.id).cell)))
   return [shots.length ? `<b class="bad">${nameOf(shots[0])} is on watch and will shoot.</b>` : '', mark ? `<b class="bad">This tile will be hit for ${mark.damage}.</b>` : '',
     foes.length ? `<b class="bad">${foes.length === 1 ? '1 foe' : foes.length + ' foes'} could hit ${nameOf(u)} here, for up to ${foes.reduce((n, d) => n + d.damage, 0)}.</b>` : '<b class="good">No foe can hit this tile next turn.</b>',
-    cover ? `Cover ${cover}% on one side.` : '', b.land[at.to] === '^' ? 'High ground: +15% to hit.' : '', b.land[at.to] === 'E' && MAPS[b.map].goal === 'reach' ? 'Stay here to get out.' : ''].filter(Boolean).join(' ')
+    sheltered(b, at.to), b.land[at.to] === '^' ? 'High ground: +15% to hit.' : '', b.land[at.to] === 'E' && MAPS[b.map].goal === 'reach' ? 'Stay here to get out.' : ''].filter(Boolean).join(' ')
 }
 
 function panel(playing = false) {
@@ -392,7 +403,7 @@ function menu() {
   ui.patch($('menu'), `${fighting ? `<p>${MAPS[s.b.map].name}. ${goalText(MAPS[s.b.map])}</p>` : ''}
     <div class="pair"><button type="button" data-do="sound">Sound: ${settings.sound ? 'on' : 'off'}</button><button type="button" data-do="fast">Speed: ${settings.fast ? 'fast' : 'normal'}</button><button type="button" data-do="controls">Controls</button></div>
     ${last.length && screen === 'battle' ? `<h3>What just happened</h3><p>${last.join(' ')}</p>` : ''}
-    <h3>How to play</h3><ul><li>Each hero has 2 actions a turn, and one attack.</li><li>Tap once to look. Tap again, or press the button, to do it.</li><li>Boulders, crates and walls give 20% cover. Pines and arches give 40%. Only the side facing the shot counts, so go around.</li><li>A shot at somebody in the open does 1 more damage.</li><li>Blades and magic ignore cover.</li><li>! marks where a new foe arrives next round.</li></ul>
+    <h3>How to play</h3><ul><li>Each hero has 2 actions a turn, and one attack.</li><li>Tap once to look. Tap again, or press the button, to do it.</li><li>Boulders, crates and walls give 20% cover. Pines and arches give 40%. Only the side facing the shot counts, so go around.</li><li>A shield on a tile means cover from every foe who could shoot at it, from where they stand now. A half shield is 20%, a full one 40%.</li><li>A shot at somebody in the open does 1 more damage.</li><li>Blades and magic ignore cover.</li><li>! marks where a new foe arrives next round.</li></ul>
     <p class="keys">${keyLine()}</p>
     <div class="pair">${fighting ? `<button type="button" data-do="retreat" class="${at.leaving ? 'danger' : ''}">${at.leaving ? 'Yes, give up this battle' : 'Retreat'}</button>` : ''}<button type="button" data-do="title">Title</button></div>
     ${at.leaving ? `<p class="warn">A retreat counts as a defeat. Second chances left: ${s.banners}.</p>` : ''}`)
@@ -455,6 +466,7 @@ show('title')
 if (recorder) debug.recorderPanel(recorder)
 artReady.then(() => { board.refresh() })
 buttons.onChange(menu)
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => label('No offline copy in this browser'))
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.stonePass = { view: () => game.view(), busy: () => board.busy, screen: () => screen }

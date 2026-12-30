@@ -55,6 +55,31 @@ try {
       }
       return out
     }).then(out => { for (const [who, r] of Object.entries(out)) { check(`${who}: the same numbers give the same pose`, r.same); /* The builder's own bodies are what the moves were made for. */ check(`${who}: feet keep to the ground`, Math.max(r.slide.walk, r.slide.jog) <= (who.includes('zombie') ? 15 : 10), `${r.slide.walk}% walking, ${r.slide.jog}% running`); check(`${who}: stands tall and falls down`, r.tall > 1.2 && r.tall < 1.7 && r.lying < 0.45, `${r.tall}, then ${r.lying}`) } }),
+    // Down behind something, flat on the ground and crawling: on the floor and not in it, the gun ahead with both hands on it, and nothing left of it afterwards.
+    part(async () => {
+      const lib = await t.load(), out = {}, V = t.THREE.Vector3, D = 180 / Math.PI
+      for (const want of [{ look: 'west-outlaw', weapon: 'revolver' }, { look: 'west-sheriff', weapon: 'winchester' }, { ready: 'road-warrior', weapon: 'smg' }]) {
+        const p = lib.make(want), at = m => { p.move(m); return t.bones(p) }, spot = new V()
+        await p.ready
+        // The hem of a long coat may hang into the floor, where nobody sees it.
+        const lowest = () => { let y = 9; p.root.traverse(o => { if (!o.isSkinnedMesh) return; const { position, skinIndex } = o.geometry.attributes; for (let i = 0; i < position.count; i++) if (![0, 1, 2, 3].some(k => /skirt/.test(o.skeleton.bones[skinIndex.getComponent(i, k)].name))) y = Math.min(y, o.localToWorld(o.getVertexPosition(i, spot)).y) }); return y }
+        const tilt = b => { const end = p.muzzle(); return Math.atan2(end.y - b.hand_r.y, end.z - b.hand_r.z) * D }
+        const stood = at({ time: 0, aim: 1 }), soles = lowest(), level = tilt(stood), first = JSON.stringify(stood), r = out[want.look ?? want.ready] = {}
+        const lying = up => { const b = at({ time: 0, aim: 1, prone: 1, up }), end = p.muzzle(); return { head: b.head.y, floor: lowest(), feet: b.head.z - b.foot_l.z, up: tilt(b) - level, end: end.y, hands: b.hand_l.distanceTo(b.hand_r) } }
+        r.lying = [0, 0.15].map(lying); r.apart = stood.hand_l.distanceTo(stood.hand_r)
+        const crawl = [0, 0.3, 0.6, 0.9].map(walked => { const b = at({ time: 0, prone: 1, aim: 1, walked, pace: 0.4 }); return [b.calf_l.x - b.head.x, lowest()] }); r.crawl = [Math.max(...crawl.map(c => c[0])) - Math.min(...crawl.map(c => c[0])), Math.min(...crawl.map(c => c[1]))]
+        const down = at({ time: 0, duck: 1 }); r.duck = [stood.head.y - down.head.y, lowest(), down.foot_l.distanceTo(at({ time: 0 }).foot_l)]
+        r.soles = soles; r.same = JSON.stringify(at({ time: 0, aim: 1 })) === first; p.dispose()
+      }
+      return out
+    }).then(out => { for (const [who, r] of Object.entries(out)) {
+      const n = (...a) => a.map(v => v.toFixed(2)).join('/')
+      check(`${who}: lies flat, on the floor and not in it`, r.lying.every(l => l.head < 0.55 && l.floor > r.soles - 0.05 && l.floor < r.soles + 0.06 && l.feet > 1), n(...r.lying.flatMap(l => [l.head, l.floor, l.feet])))
+      check(`${who}: the gun is ahead, over the floor, and held as before`, Math.abs(r.lying[0].up) < 4 && r.lying[1].up > r.lying[0].up + 4 && r.lying.every(l => l.end > 0.05 && Math.abs(l.hands - r.apart) < 0.04), n(...r.lying.flatMap(l => [l.up, l.end, l.hands]), r.apart))
+      check(`${who}: the knees come up in a crawl, over the floor`, r.crawl[0] > 0.1 && r.crawl[1] > r.soles - 0.05, n(...r.crawl))
+      check(`${who}: ducks lower than on one knee, on both feet`, r.duck[0] > 0.6 && r.duck[1] > r.soles - 0.05 && r.duck[2] < 0.03, n(...r.duck))
+      check(`${who}: stands as before afterwards`, r.same)
+    } }),
     part(async () => {
       const lib = await t.load({ weapons: { stick: { hold: 'one', grip: [0, 0.05], v: [-10, 0, 0, 10, 0, 0, 0, 500, 0], f: [['#aa7744', 0, 1, 2]] } } }), out = {}, V = t.THREE.Vector3, D = 180 / Math.PI
       const p = lib.make({ look: 'west-outlaw', weapon: 'revolver' }, { moves: ['punch', 'other-punch', 'knockback'] }), at = m => { p.move(m); return t.bones(p) }

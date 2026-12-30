@@ -133,7 +133,8 @@ See [Samples](sdk/docs/samples.md). The pictures in most full games were made wi
 ## When not to use it
 
 - You want a renderer, physics, scenes or a level editor. Use a game engine for those, and [add this SDK to it](sdk/docs/engines.md).
-- You need multiplayer, accounts, cloud saves or a server.
+- You need multiplayer today. It is in development and experimental, and not in this release.
+- You need accounts, cloud saves or a server.
 - You need a stable API today.
 - Your game must keep working where IndexedDB is blocked and still save.
 

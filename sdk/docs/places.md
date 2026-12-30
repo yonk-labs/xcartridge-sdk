@@ -337,7 +337,8 @@ view.draw()                                   // once per frame
   (`pointer-events: none`), or a thumb that comes down behind it does nothing until it is lifted.
 - **`follow`** is a whole third-person camera. It takes the shoulder with more room, comes closer in a tight one, stays under door frames,
   and cuts away what would hide the player. Call it every frame with the seconds since the last one. `distance` and `lens` set how far and
-  how wide; an upright phone needs a wider lens, about 76. It returns where the camera is, so you can shake it with `look`.
+  how wide; an upright phone needs a wider lens, about 76.
+  For somebody who kneels give `low`, how much lower the camera is, and for somebody who lies also `nearest: 0.5`. It returns where the camera is, so you can shake it with `look`.
 - **Walking and looking:** `shooterControls` from `input` reads mouse, keys, touch and gamepad, for first and third person.
   See [Controls](action-and-strategy.md#controls).
 - **`quality`** is `low`, `medium` or `high`. `await view.setQuality('low')` changes it while the game runs, for a settings menu.

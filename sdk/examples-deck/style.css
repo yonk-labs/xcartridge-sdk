@@ -18,6 +18,7 @@ button.off{background:#5d7079;color:#0a1520;box-shadow:0 0 0 2px #43565f;cursor:
 #page{flex:1;min-height:0;overflow-y:auto}
 #save{position:absolute;right:10px;top:max(6px,env(safe-area-inset-top));font-size:13px;background:#0b1c2ed0;padding:2px 8px;pointer-events:none}
 #app:not([data-screen=title],[data-screen=levels],[data-screen=over]) #save{display:none}
+.unsaved #app #save{display:block!important;left:50%;right:auto;top:56px;transform:translateX(-50%);background:var(--rust);font-size:15px;z-index:9}
 .blocked #app #save{display:block!important;left:10px;top:56px;background:var(--rust);font-size:15px;padding:8px;z-index:9}
 #top{display:flex;gap:8px;align-items:center;padding:calc(5px + env(safe-area-inset-top)) 10px 5px;border-bottom:3px solid var(--foam);background:var(--ink)}
 #top button{box-shadow:none;border-color:var(--foam);background:var(--deep);color:var(--paper);padding:2px 9px;font-size:15px;white-space:nowrap}

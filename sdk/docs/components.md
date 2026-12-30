@@ -95,5 +95,6 @@ See [Command line](command-line.md).
 ## What is not in it
 
 - **A drawing engine.** Use Phaser, three.js, PixiJS or plain canvas. [They fit together](engines.md).
-- **Online multiplayer, accounts or a server.** The rules run the same everywhere, which helps if you build one.
+- **Online multiplayer.** It is in development and experimental, and not in this release.
+- **Accounts or a server.** The rules run the same everywhere, which helps if you build one.
 - **A visual editor.** Levels and stories are data in your own files.

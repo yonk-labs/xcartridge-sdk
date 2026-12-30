@@ -187,7 +187,8 @@ console.log(controls.actionOf(new KeyboardEvent('keydown', { code: 'KeyF' }))) /
 | `jump` | Space | A |
 | `dodge` | Space | B |
 | `run`, held | Shift | Press the left stick |
-| `crouch` | C | D-pad down |
+| `crouch`: kneel | C | D-pad down |
+| `prone`: lie down | Z | D-pad left |
 | `melee`: a kick or a blow up close | X, V | Press the right stick |
 | `fire` | Left mouse, F | RT |
 | `reload` | R | X |

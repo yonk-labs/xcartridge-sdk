@@ -21,10 +21,10 @@ export const GUN_LIST = Object.keys(GUNS)
 const man = { radius: 0.3, tall: 1.5, sight: 15 }
 export const FOES = {
   knife: { ...man, name: 'Knife hand', role: 'rush', hp: 34, damage: 16, speed: 0.053, range: 1.2, windup: 24, rest: 38, spread: 14 },
-  gunman: { ...man, name: 'Gunman', role: 'shoot', hp: 42, damage: 13, speed: 0.034, range: 14, keep: 6.5, windup: 38, rest: 56, spread: 44, shotSpeed: 0.21 },
-  bomber: { ...man, name: 'Powder man', role: 'lob', hp: 44, damage: 28, speed: 0.03, range: 12, keep: 7, windup: 44, rest: 88, spread: 30, area: 1.5, flight: 60 },
+  gunman: { ...man, name: 'Gunman', role: 'shoot', hp: 42, damage: 13, speed: 0.034, range: 14, keep: 6.5, windup: 48, rest: 78, spread: 44, shotSpeed: 0.21, sway: 0.06, cover: { tall: 0.9, stay: 480 } },
+  bomber: { ...man, name: 'Powder man', role: 'lob', hp: 44, damage: 28, speed: 0.03, range: 12, keep: 7, windup: 44, rest: 88, spread: 30, area: 1.5, flight: 60, over: true },
   bruiser: { ...man, name: 'Big Amos', role: 'brute', hp: 150, damage: 30, speed: 0.034, radius: 0.38, tall: 1.62, range: 7, windup: 58, rest: 70, shotSpeed: 0.19, area: 0.55 },
-  leader: { ...man, name: 'The wanted man', role: 'shoot', hp: 170, damage: 13, speed: 0.04, range: 15, keep: 6.5, windup: 36, rest: 52, spread: 26, shotSpeed: 0.21, count: 2,
+  leader: { ...man, name: 'The wanted man', role: 'shoot', hp: 170, damage: 13, speed: 0.04, range: 15, keep: 6.5, windup: 36, rest: 52, spread: 26, shotSpeed: 0.21, count: 2, sway: 0.05, cover: { tall: 0.9, stay: 260 },
     phases: [{ below: 0.5, count: 3, rest: 46 }] },
   harrow: { ...man, name: 'Cole Harrow', role: 'shoot', hp: 420, damage: 13, speed: 0.04, range: 16, keep: 7, windup: 40, rest: 60, shotSpeed: 0.19, count: 3, sight: 18,
     phases: [{ below: 0.66, role: 'lob', damage: 22, windup: 40, rest: 80, area: 1.5, flight: 62, count: 3 }, { below: 0.33, role: 'shoot', damage: 12, windup: 32, rest: 46, count: 5, shotSpeed: 0.2 }] },
@@ -35,7 +35,7 @@ export const ITEMS = { coins: { ammo: { cash: 3 } }, wallet: { ammo: { cash: 8 }
 export const DROPS = { knife: 'coins', gunman: 'coins', bomber: 'wallet', bruiser: 'purse', leader: 'purse', harrow: 'purse' }
 
 export const PLAYER = { hp: 100, speed: 0.062, radius: 0.27, tall: 1.5, eye: 1.42, step: 0.3, guns: ['revolver'], ammo: { cash: 0, tonic: 0 }, most: { cash: 9999, tonic: 3, shell: 40, round: 40, dynamite: 6 },
-  run: 1.55, crouch: { tall: 0.95, eye: 0.82, speed: 0.5 }, dodge: { ticks: 16, safe: 10, speed: 0.15, rest: 42 }, kick: { damage: 12, reach: 1.1, push: 1.5, wait: 38 } }
+  run: 1.55, crouch: { tall: 0.95, eye: 0.82, speed: 0.5, peek: 40 }, prone: { tall: 0.36, eye: 0.3, speed: 0.2, rise: 30 }, dodge: { ticks: 16, safe: 10, speed: 0.15, rest: 42 }, kick: { damage: 12, reach: 1.1, push: 1.5, wait: 38 } }
 export const VEST = 40, TONIC = 55, BILL = 5
 /** What fits in the locker at the office. It holds more than anybody can carry. */
 export const LOCKER = { tonic: 12, shell: 120, round: 120, dynamite: 18 }

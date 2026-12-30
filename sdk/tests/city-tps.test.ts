@@ -281,3 +281,29 @@ test('every item screen names real icons and keeps the shop prices and reasons',
   const shop = G.goodsView(s.run, 'Mall', null).panes[0]
   expect(shop.things.map((t: any) => [t.id, t.price, t.why])).toEqual(Object.entries<any>(D.SHOPS.Mall.stock).map(([id, i]) => [id, '$' + i.price, R.cannotBuy(s.run, 'Mall', id) || undefined]))
 })
+
+test('Z lies down, the button beside it kneels, and a save in the middle of a fight behind cover plays on the same', () => {
+  let s = begin(4); const LIE = [0, 0, 0, 0, 256, -1, 0], KNEEL = [0, 0, 0, 0, 32, -1, 0], low = () => [!!s.run.fps.player.duck, !!s.run.fps.player.flat]
+  const open = fps.lieRoom(R.worldOf(s.run), s.run.fps, s.run.fps.player.yaw).far; expect(open).toBeGreaterThan(1.1)
+  s = send(s, 'go', LIE); expect(low()).toEqual([true, true])
+  s = send(s, 'go', KNEEL); expect(low()).toEqual([true, false]); s = send(s, 'go', KNEEL); expect(low()).toEqual([false, false])
+  const memo = { seed: 4 }, covered = (s: any) => s.run.fps.foes.some((f: any) => f.low === 1 && f.spot && f.sees)
+  s = play(begin(4), memo, covered); expect(covered(s)).toBe(true)
+  const saved = R.night.decode(JSON.parse(JSON.stringify(s))); expect(saved).toEqual(s)
+  const on = (from: any, mind: any) => { let n = structuredClone(from); for (let i = 0; i < 400; i++) n = R.night.step(n, [hand(n, mind)]); return n }
+  expect(on(saved, structuredClone(memo))).toEqual(on(s, structuredClone(memo)))
+})
+
+test('those who shoot fight from behind things, and kneeling or lying all the time is no way to win', () => {
+  let ticks = 0, shots = 0, hidden = 0, s = begin(2), memo: any = { seed: 2 }
+  for (; ticks < 70000 && !s.run.over; ticks++) {
+    s = R.night.step(s, [hand(s, memo)])
+    for (const e of s.run.fps.events) if (e.type === 'attack' && ['trooper', 'grenadier', 'captain'].includes(e.kind)) { shots++; if (s.run.fps.foes.find((f: any) => f.id === e.foe)?.spot) hidden++ }
+  }
+  expect(s.run.over).toBe('won'); expect(hidden / shots).toBeGreaterThan(0.25); expect(hidden / shots).toBeLessThan(0.75)
+  for (const [bit, down] of [[32, 'duck'], [256, 'flat']] as const) {
+    let low = begin(2); memo = { seed: 2 }
+    for (let i = 0; i < ticks && !low.run.over; i++) { const c = hand(low, memo); if (c.type === 'go') c.args[4] = c.args[4] & ~(32 | 64 | 16) | (low.run.fps.player[down] ? 0 : bit); low = R.night.step(low, [c]) }
+    expect([down, low.run.over ?? 'still at it']).not.toEqual([down, 'won'])
+  }
+})

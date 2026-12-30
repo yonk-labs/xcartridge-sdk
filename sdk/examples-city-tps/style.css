@@ -51,6 +51,10 @@ h1 { font: italic 900 clamp(3.6rem, 11vw, 8.6rem)/.86 Impact, "Arial Black", "Ar
 #goal.near i, #goal.none i { visibility: hidden; width: 0; margin-left: -10px }
 #boss { position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 62px); transform: translateX(-50%); width: min(44vw, 420px); font-weight: 700; font-size: .88rem; text-align: center; text-shadow: 0 1px 3px #000, 0 0 6px #000 }
 #boss i { display: block; height: 14px; border: 2px solid #fff; border-radius: 7px; background: #3b2a55 linear-gradient(var(--pink), var(--pink)) left / calc(var(--part, 1) * 100%) 100% no-repeat }
+/* How the player stands and whether they are covered: bottom left, and higher where a thumb rests. */
+.stance { position: absolute; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); padding: 4px 11px 4px 6px; border-radius: 12px; font-weight: 700; background: var(--glass); border: 2px solid var(--line) }
+.stance b:empty { display: none }
+@media (hover: none), (pointer: coarse) { .stance { bottom: auto; top: 44% } .lefty .stance { left: auto; right: max(12px, env(safe-area-inset-right)) } }
 #hint { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 31em); text-align: center; background: var(--glass); border: 2px solid var(--pink); border-radius: 12px; padding: 7px 14px; font-weight: 700 }
 #hint:empty { display: none }
 #chart { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none }
@@ -172,3 +176,5 @@ h2 { font: italic 900 1.75rem/1.08 Impact, "Arial Black", "Archivo Black", sans-
   #boss { top: calc(max(10px, env(safe-area-inset-top)) + 56px); width: 36vw }
   #offer { bottom: 14px; max-width: 38vw }
 }
+/* On a narrow screen the name of the game goes across the top, so the button for a new version sits in the picture. */
+@media (max-width: 600px) { .update-ready { top: 30% } }

@@ -53,6 +53,15 @@ export function coverAt(b, cell, from) {
   return best
 }
 
+// Arrows and bolts, which cover stops. Blades, spears and magic go past it.
+export const shoots = u => u.range > 1 && !u.magic && !u.reach
+// How safe a tile is from the shooters of the other side who could come close enough next turn: how many there are, how many it covers from
+// where they stand, and the least cover it gives. The marks on the board and the words under it both use this.
+export function shelter(b, cell, side = 'hero') {
+  const all = fighters(b, side === 'hero' ? 'foe' : 'hero').filter(f => shoots(f) && f.kind !== 'golem' && steps(b, f.cell, cell) <= f.move + f.range), covers = all.map(f => coverAt(b, cell, f.cell))
+  return { all, safe: covers.filter(Boolean).length, cover: all.length ? Math.min(...covers) : 0 }
+}
+
 export const rangeOf = (u, skill) => SKILLS[skill].range ?? u.range
 export const inReach = (b, u, skill, from, to) => {
   const d = steps(b, from, to)
@@ -76,7 +85,7 @@ export function odds(b, u, t, skill = 'strike', from = u.cell) {
   const add = (n, text) => { if (n) { chance += n; why.push((n > 0 ? '+' : '') + n + '% ' + text) } }
   const hurt = (n, text) => { if (n) { damage += n; why.push((n > 0 ? '+' : '') + n + ' damage ' + text) } }
   // A shot, not a blade, a spear or magic: cover and distance matter.
-  const shot = u.range > 1 && !u.magic && !u.reach && !(has(u, 'knives') && d === 1)
+  const shot = shoots(u) && !(has(u, 'knives') && d === 1)
   if (shot) {
     const cover = coverAt(b, t.cell, from)
     add(-cover, cover > 20 ? 'high cover' : 'cover')

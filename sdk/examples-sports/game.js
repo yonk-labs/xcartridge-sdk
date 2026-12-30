@@ -1,5 +1,5 @@
 // The shell: saves, input, sound and the live game's clock. Rules live in rules.js, screens in screens.js.
-import { debug, input, runtime, storage, ui } from './sdk.js'
+import { debug, input, release, runtime, storage, ui } from './sdk.js'
 import { league, why, myGame, sweetener, clubOf, find, table, clubName } from './rules.js'
 import * as Screens from './screens.js'
 import { drawCourt, reveal } from './court.js'
@@ -345,6 +345,7 @@ function stop() {
 
 if (recorder) debug.recorderPanel(recorder)
 draw()
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {})
+// A newer version waits until every tab is closed, unless the player takes it here.
+release.updateButton({ when: () => !game, save: async () => { await save(); return !!(!game || !dirty || !slot || blocked || refused) } }).catch(() => {})
 // For the browser tests and the console.
 window.harborLeague = { view: () => s, screen: () => where, live: () => v.live, today: () => myGame(s), saved: () => !dirty && !writing && !unsaved }
