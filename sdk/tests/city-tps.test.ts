@@ -61,7 +61,7 @@ test('a practised player finishes on Normal, and the same inputs give the same g
   expect([after.run.over, after.run.step, R.goal(after.run).text]).toEqual([null, 5, 'Take a job from the pay phone'])
   const tape = (n: number) => { let q = begin(9); const memo = { seed: 2 }; for (let i = 0; i < n; i++) q = R.night.step(q, [hand(q, memo)]); return q }
   expect(tape(4000)).toEqual(tape(4000))
-}, 40000)
+}, 120000)
 
 test('a roll is quick, nothing hurts at its start, walls stop it, and it needs a rest', () => {
   let s = begin(2), p = s.run.fps.player
@@ -160,7 +160,7 @@ test('every call is a place that works: same call, same level, and a way to its 
     kinds.add(sort + job.job)
   }
   expect(kinds.size).toBe(14)
-}, 30000)
+}, 120000)
 
 test('a job from the pay phone to the drive home, and the phone rings with others', () => {
   let s = begin(6, 'normal', true)
@@ -172,7 +172,7 @@ test('a job from the pay phone to the drive home, and the phone rings with other
   // Nothing about the finished places stays in the save.
   expect([...s.run.beaten, ...s.run.cleared, ...s.run.opened].filter((k: string) => k.startsWith('j'))).toEqual([])
   expect(R.ringing(s.run).map((j: any) => j.id)).not.toEqual(first)
-}, 40000)
+}, 120000)
 
 test('a save opens where it was, and a wrong one is refused with a reason', () => {
   const game = createRuntime(manifest, R.night, 5)

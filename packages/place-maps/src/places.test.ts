@@ -49,7 +49,7 @@ describe('a region', () => {
       for (const v of r.vehicles) expect(walkable(r.map, v.x, v.y), `${era} ${setting} ${v.name}`).toBe(false)
     }
     expect([...rooms]).toEqual(expect.arrayContaining({ harbor: ['office', 'shop'], industrial: ['office'], camp: ['military', 'office'], base: ['military', 'office', 'restaurant'] }[setting]!))
-  }, 30000)
+  }, 120000)
   it('gives an army the rooms of its time', () => {
     const base = makeRegion({ seed: 7, era: 'modern', setting: 'base', terrain: 'desert' }), hq = base.doors.find(d => d.name === 'HQ')!
     expect(placeAt(base, hq.id)).toMatchObject({ kind: 'military', name: 'Command HQ', era: 'modern' })

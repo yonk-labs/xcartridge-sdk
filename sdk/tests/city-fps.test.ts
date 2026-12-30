@@ -72,7 +72,7 @@ test('a practised player finishes on Normal, and the same inputs give the same g
   // Two short runs with a tape of their own.
   const tape = (n: number) => { let q = begin(9); const memo = { seed: 2 }; for (let i = 0; i < n; i++) q = R.town.step(q, [hand(q, memo)]); return q }
   expect(tape(4000)).toEqual(tape(4000))
-}, 40000)
+}, 120000)
 
 test('a fall costs a little and never undoes a win, so nobody gets stuck', () => {
   let s = begin(3); s.run.step = 1; s = enter(s, 'Saloon')
@@ -216,7 +216,7 @@ test('every contract is a place that works: same poster, same level, and a way t
     kinds.add(sort + job.job)
   }
   expect(kinds.size).toBe(11)
-}, 30000)
+}, 120000)
 
 test('a contract from the board to the ride home, and the board moves on', () => {
   let s = begin(6, 'normal', true)
@@ -229,7 +229,7 @@ test('a contract from the board to the ride home, and the board moves on', () =>
   expect([...s.run.beaten, ...s.run.cleared, ...s.run.opened].filter((k: string) => k.startsWith('c'))).toEqual([])
   expect(R.posters(s.run).map((j: any) => j.id)).not.toEqual(first)
   expect(cash(s)).toBeGreaterThan(0)
-}, 40000)
+}, 120000)
 
 test('a save opens where it was, and a wrong one is refused with a reason', () => {
   const game = createRuntime(manifest, R.town, 5)

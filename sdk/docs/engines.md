@@ -106,7 +106,7 @@ renderer.setAnimationLoop(time => {
     push = 0
   })
   if (ran) now = game.view()
-  dot.position.x = THREE.MathUtils.lerp(before.x, now.x, game.alpha)
+  dot.position.x = before.x + (now.x - before.x) * game.alpha
   renderer.render(scene, camera)
 })
 ```

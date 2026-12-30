@@ -29,7 +29,7 @@ async function guide(context, url, assert) {
   const [rules, phaser, three] = [...readFileSync('sdk/docs/engines.md', 'utf8').matchAll(/^```js[^\n]*\n([\s\S]*?)^```$/gm)].map(m => m[1])
   for (const [name, code] of Object.entries({ phaser, three })) {
     const { outputFiles } = await build({ stdin: { contents: code, resolveDir: process.cwd() }, bundle: true, format: 'iife', write: false, logLevel: 'silent',
-      alias: { phaser: resolve('sdk/examples-engines/phaser.js'), '@xcartridge/runtime': resolve('sdk/runtime/index.ts') },
+      alias: { phaser: resolve('sdk/examples-engines/phaser.js'), three: resolve('sdk/examples-engines/three.js'), '@xcartridge/runtime': resolve('sdk/runtime/index.ts') },
       plugins: [{ name: 'rules', setup(b) {
         b.onResolve({ filter: /^\.\/rules\.js$/ }, () => ({ path: 'rules', namespace: 'doc' }))
         b.onLoad({ filter: /.*/, namespace: 'doc' }, () => ({ contents: rules + '; window.dot = () => game.view().x', resolveDir: process.cwd() }))

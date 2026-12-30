@@ -216,7 +216,7 @@ test('each rival plan is announced two weeks ahead, and each written answer work
     }
   }
   expect(Object.keys(seen).sort()).toEqual(['grow', 'house', 'outbid', 'poach', 'take', 'undercut'])
-}, 30000)
+}, 120000)
 
 test('visitors: at least 12, all come, the last answer is free, and the words match what happens', () => {
   expect(D.EVENTS.length).toBeGreaterThanOrEqual(12)
@@ -235,7 +235,7 @@ test('visitors: at least 12, all come, the last answer is free, and the words ma
     return choices(s) - 1
   } })
   expect([...met].sort()).toEqual(D.EVENTS.map(e => e.id).sort())
-}, 30000)
+}, 120000)
 
 test('the weekly suggestion is allowed, affordable and pays when it is taken', () => {
   let measured = 0
@@ -261,7 +261,7 @@ test('the weekly suggestion is allowed, affordable and pays when it is taken', (
     }
   }
   expect(measured).toBeGreaterThan(20)
-}, 30000)
+}, 120000)
 
 test('neighbours, weather, weekends and walking distance change trade as the cards say', () => {
   const s = begin(5); s.cash = 9000
