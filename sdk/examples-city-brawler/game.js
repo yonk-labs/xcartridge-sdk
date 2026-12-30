@@ -137,7 +137,8 @@ function command() {
 // ---- Screens. The game clock only runs on 'play'. ----
 let screen = 'title', lost = false, behind = 'title', state = game.view(), before = state, seenTick = game.tick, paint = null, moving = false, drawn = drawing(), kept = { ...chosen }
 const quality = rendercanvas.resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })
-const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight)); still() }
+// High quality may draw twice the pixels.
+const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight / (chosen.picture === 'high' ? 2 : 1))); still() }
 function show(next, focus) {
   screen = document.body.dataset.screen = next
   recorder?.scene(next === 'play' ? alleyOf(state.run).name : next, next === 'play' ? { mode: state.run.mode, fight: state.run.stop + 1 } : undefined)

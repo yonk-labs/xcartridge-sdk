@@ -254,9 +254,11 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
       else if (type === 'end') { await page.locator('#end').tap(); await page.waitForTimeout(120) }
       else if (type === 'walk') { if (point) await press(point); else await page.locator('#centre').tap(); await page.waitForTimeout(140) }
       else {
+        // A blow may land between the look and the tap, and the button is gone. Then look again.
+        const skill = id => page.locator(`[data-skill=${id}]`).tap({ timeout: 2000 }).catch(() => {})
         if (hand.sel.who !== args.id) await page.locator(`[data-hero=${args.id}]`).tap()
-        else if (type === 'act' && args.skill !== 'strike' && hand.sel.skill !== args.skill) await page.locator(`[data-skill=${args.skill}]`).tap()
-        else if (type === 'move' && hand.sel.skill) await page.locator(`[data-skill=${hand.sel.skill}]`).tap()
+        else if (type === 'act' && args.skill !== 'strike' && hand.sel.skill !== args.skill) await skill(args.skill)
+        else if (type === 'move' && hand.sel.skill) await skill(hand.sel.skill)
         else if (hand.sel.plan && hand.sel.aim === args.to) await page.locator('#commit').tap()
         else if (point) await press(point)
         // Out of sight: move the view. In a crowd: look closer.

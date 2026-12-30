@@ -1,0 +1,52 @@
+:root { --ink: #33203a; --cream: #fff3d6; --pumpkin: #e2701a; font: 17px/1.4 ui-rounded, "Avenir Next", "Trebuchet MS", system-ui, sans-serif; color: var(--ink) }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: #39437f; overscroll-behavior: none; -webkit-tap-highlight-color: transparent }
+body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+h1, h2, p, ol { margin: 0; padding: 0; list-style: none }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair }
+#status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+button { font: inherit; font-weight: 700; color: var(--ink); background: #ffe0a3; border: 3px solid var(--ink); border-radius: 12px; min-height: 48px; min-width: 48px; padding: 8px 18px; cursor: pointer; touch-action: manipulation }
+button:hover { background: #fff }
+button:focus-visible { outline: 4px solid #7fd4ff; outline-offset: 2px }
+button:disabled { opacity: .6; cursor: default }
+button.big { background: #c4511b; color: #fff; font-size: 1.2rem; min-height: 56px; padding: 10px 32px }
+button.big:hover { background: #a8420f }
+[hidden] { display: none !important }
+
+main > section, #hud { display: none }
+[data-screen=title] #title, [data-screen=farms] #farms, [data-screen=paused] #paused, [data-screen=result] #result { display: flex }
+[data-screen=play] #hud, [data-screen=paused] #hud, [data-screen=result] #hud { display: flex }
+
+#hud { position: fixed; inset: 0 0 auto; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px; pointer-events: none; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); color: #fff }
+#hud > div:first-child { background: rgb(51 32 58 / .78); border-radius: 12px; padding: 5px 14px 7px }
+#hud h2 { font-size: 1.05rem }
+#shots { display: flex; gap: 4px; min-height: 26px; align-items: center }
+#shots img { width: 26px; height: 26px }
+#hint { order: 3; flex: 1 0 100%; text-align: center }
+#hint span { display: inline-block; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 12px; padding: 5px 14px; font-weight: 700; font-size: .95rem }
+#hud .keys { display: flex; gap: 8px }
+body:not([data-screen=play]) #hud .keys { visibility: hidden }
+#hud button { pointer-events: auto; min-height: 44px; padding: 4px 14px }
+#burst { position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(26px, env(safe-area-inset-bottom)); width: 112px; height: 112px; border-radius: 50%; background: #5fae4b; font-size: 1.2rem }
+@media (min-width: 760px) { #hint { order: 0; flex: 0 1 28em } }
+
+#title { position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px; padding: 13vh 24px 0; text-align: center }
+h1 { font-size: clamp(3.2rem, 13vw, 6.6rem); line-height: .95; color: var(--cream); letter-spacing: -.03em; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 var(--ink) }
+#title p { font-weight: 700; background: var(--cream); border: 3px solid var(--ink); border-radius: 12px; padding: 6px 14px }
+#title .how { font-size: .88rem; font-weight: 500 }
+#title .turn { font-size: .85rem; font-weight: 500; background: none; border: 0; color: #fff }
+@media (min-aspect-ratio: 1) { .turn { display: none } }
+h2 { font-size: 1.6rem; line-height: 1.15 }
+
+#farms { position: fixed; inset: 0; overflow: auto; flex-direction: column; align-items: center; gap: 10px; padding: max(20px, env(safe-area-inset-top)) 16px 40px; background: rgb(51 32 58 / .8); color: var(--cream) }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; width: min(100%, 780px) }
+#cards button { width: 100%; min-height: 104px; padding: 10px 14px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; line-height: 1.2 }
+#cards button:disabled { background: #b8a7ae; opacity: 1 }
+#cards .stars { color: #b25a00; font-size: 1.3rem; letter-spacing: 3px }
+
+.card { position: fixed; inset: 0; margin: auto; width: min(92vw, 380px); height: fit-content; max-height: calc(100dvh - 20px); overflow: auto; flex-direction: column; gap: 10px; padding: 20px; background: var(--cream); border: 4px solid var(--ink); border-radius: 20px; text-align: center }
+#stars { font-size: 2.6rem; line-height: 1; letter-spacing: 6px; color: #d98a00 }
+#save { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); color: var(--cream); background: rgb(51 32 58 / .8); border-radius: 8px; padding: 2px 9px }
+#save:empty, #save.calm { display: none }
+@media (max-height: 430px) { #title { padding-top: 5vh; gap: 8px } h1 { font-size: 3.4rem } #hint span { font-size: .85rem } .card { padding: 12px 18px; gap: 7px } }

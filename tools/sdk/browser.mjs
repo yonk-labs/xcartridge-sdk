@@ -17,7 +17,7 @@ const metadata = JSON.parse(execFileSync(process.execPath,['sdk/cli/bin.mjs','ne
 const server = createServer((req,res) => {
   const file = req.url.split('?')[0].slice(1) || 'index.html'
   if (!metadata.files.includes(file)) return res.writeHead(file === 'favicon.ico' ? 204 : 404).end()
-  res.writeHead(200,{'Content-Type':{'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.webp':'image/webp','.jpg':'image/jpeg','.glb':'model/gltf-binary','.txt':'text/plain'}[extname(file)]})
+  res.writeHead(200,{'Content-Type':{'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.webp':'image/webp','.jpg':'image/jpeg','.glb':'model/gltf-binary','.txt':'text/plain','.svg':'image/svg+xml'}[extname(file)]})
   res.end(readFileSync(join(dir,file)))
 })
 const cache = join(homedir(),'.cache/ms-playwright')

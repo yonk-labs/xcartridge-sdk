@@ -99,7 +99,7 @@ export function sdkCommand(args: string[], root:string, command?:string, formerN
     tidepool:['examples',['index.html','game.js','style.css','hint.js']],
     'puzzle-levels':['examples-puzzle-levels',['index.html','game.js','rules.js','levels.js','style.css']],
     // Full games with art. Everything in the folder ships.
-    platformer:['examples-platformer'],'retro-fps':['examples-retro-fps'],fps:['examples-fps'],'sports-sim':['examples-sports'],tactics:['examples-tactics'],rpg:['examples-rpg'],'city-fps':['examples-city-fps'],'city-tps':['examples-city-tps'],'city-brawler':['examples-city-brawler'],'city-tactics':['examples-city-tactics'],
+    platformer:['examples-platformer'],engines:['examples-engines'],physics:['examples-physics'],'retro-fps':['examples-retro-fps'],fps:['examples-fps'],'sports-sim':['examples-sports'],tactics:['examples-tactics'],rpg:['examples-rpg'],'city-fps':['examples-city-fps'],'city-tps':['examples-city-tps'],'city-brawler':['examples-city-brawler'],'city-tactics':['examples-city-tactics'],
     'tower-defense':['examples-tower-defense'],'deck-builder':['examples-deck'],management:['examples-management'],
   }
   const [folder,assets] = own[starter] ?? ['starters',['index.html','game.js','style.css','shell.js']]

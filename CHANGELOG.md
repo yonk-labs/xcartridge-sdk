@@ -2,6 +2,29 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.28
+
+Added:
+
+- **Bee Line, the `engines` sample:** one game drawn by Phaser 4, by three.js, or by both at once. Switch in the middle of a round.
+- **Last Straw, the `physics` sample:** fire pumpkins at the crows in eight sheds. Real physics that can be saved in the middle of a crash,
+  and ends the same on every device. A solver proves that every level can be won.
+- **[What is in the kit](sdk/docs/components.md):** a walk through all 44 modules, what each one saves you, and a game that shows it.
+- **[Best practices for each kind of game](sdk/docs/best-practices.md):** what players expect, what went wrong in our own games, and what to check.
+- **Which check do I need?** and a test suite for your game, at the top of [Testing and balance](sdk/docs/testing-and-balance.md).
+- **A guide for [Phaser, three.js and other engines](sdk/docs/engines.md).** Its code runs on both engines in the browser tests.
+
+Fixed:
+
+- **3D games stuttered on sharp screens.** `resolutionController` made the picture sharper for as long as frames were on time, until the
+  graphics chip could not keep up, and each step stopped the game for a moment. `pixels` is now the most it draws, not only where it starts.
+  A few late frames after a door no longer cost sharpness, and a step up that does not last is tried again later and later.
+  High quality in the four walkable-town samples draws up to twice the pixels.
+  A device that had to come down also stays down when its window grows and shrinks again.
+- Dry Creek: a body beside the barkeep could not be searched, because the button only offered the shop.
+- The first time somebody of each skin was tinted, by a street light or a blow, the game stopped for about 0.1 seconds while a shader was built.
+  Everybody shares one now.
+
 ## 2.0.0-alpha.27
 
 New:

@@ -194,8 +194,8 @@ export function offer(run) {
   }
   for (const b of run.bodies) add({ kind: 'search', id: 'body-' + b.id, x: b.x, y: b.y, text: 'Search the body' }, 1.5)
   for (const who of people(run)) add({ kind: 'talk', id: who.id, shop: !!who.shop, x: who.x, y: who.y, text: (who.shop ? 'Shop: ' : 'Talk: ') + who.name }, who.reach ?? 2.7)
-  // The nearest one, but a chest goes before the stairs beside it, and the keeper before the customer who stands closer.
-  const first = o => o.kind === 'chest' || o.kind === 'search' || o.shop ? 1 : 0
+  // The nearest one, but a chest or a body goes first: one press and it is done. Then the keeper, also when a customer stands closer.
+  const first = o => o.kind === 'chest' || o.kind === 'search' ? 2 : o.shop ? 1 : 0
   return list.sort((a, b) => first(b) - first(a) || a.far - b.far)[0] ?? null
 }
 

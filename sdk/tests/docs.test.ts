@@ -59,3 +59,10 @@ test('every relative link in the docs points at a real file and heading', () => 
   }
   expect(broken).toEqual([])
 })
+
+test('the walk through the kit names every module, and only real ones', () => {
+  const modules = Object.keys(JSON.parse(readFileSync('sdk/release.json', 'utf8')).modules)
+  const rows = readFileSync(join(docs, 'components.md'), 'utf8').split('\n').filter(l => l.startsWith('| ') && l.includes('`')).join('\n')
+  const named = new Set([...rows.matchAll(/`([a-z0-9-]+)`/g)].map(m => m[1]))
+  expect([...named].sort()).toEqual(modules.sort())
+})

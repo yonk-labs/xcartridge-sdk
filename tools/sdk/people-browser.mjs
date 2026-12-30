@@ -101,7 +101,7 @@ try {
     part(async () => {
       const lib = await t.load(), a = lib.make({ look: 'medieval-farmer' }), b = lib.make({ look: 'medieval-farmer' }), out = {}
       await Promise.all([a.ready, b.ready]); a.root.position.x = -0.8; b.root.position.x = 0.8; t.scene.add(a.root, b.root); a.move({ time: 1 }); b.move({ time: 1 })
-      out.before = [t.colour(0, 0.5), t.colour(0.5, 1)]; a.tint(2, 0.4, 0.4); out.tinted = [t.colour(0, 0.5), t.colour(0.5, 1)]
+      out.before = [t.colour(0, 0.5), t.colour(0.5, 1)]; const built = () => t.renderer.info.programs.length, had = built(); a.tint(2, 0.4, 0.4); out.tinted = [t.colour(0, 0.5), t.colour(0.5, 1)]; out.built = built() - had
       lib.restyle('toon'); a.move({ time: 1 }); b.move({ time: 1 }); out.toon = [t.colour(0, 0.5), t.colour(0.5, 1)]
       await lib.setQuality('high'); out.medium = [t.colour(0, 0.5), t.colour(0.5, 1)]; out.bodies = [a, b].map(p => { let n = 0; p.root.traverse(m => { if (m.isSkinnedMesh) n++ }); return n })
       const things = [0, 1].map(() => new t.THREE.Object3D()); a.hold(things[0]); a.wear(things[1]); a.move({ time: 1 }); a.root.updateMatrixWorld(true); const bones = t.bones(a), where = things.map(o => o.getWorldPosition(new t.THREE.Vector3())); out.held = where[0].distanceTo(bones.hand_r); out.worn = where[1].distanceTo(bones.head)
@@ -109,6 +109,7 @@ try {
     }).then(r => {
       const red = c => c.rgb[0] - c.rgb[2], near = (a, b) => a.rgb.every((v, i) => Math.abs(v - b.rgb[i]) < 3)
       check('a tint reaches one person only', red(r.tinted[0]) > red(r.before[0]) + 40 && near(r.tinted[1], r.before[1]), JSON.stringify([r.before.map(c => c.rgb), r.tinted.map(c => c.rgb)]))
+      check('a tint needs no shader of its own', r.built === 0, String(r.built))
       check('the drawing style changes everybody, and a tint stays', !near(r.toon[1], r.before[1]) && red(r.toon[0]) > red(r.toon[1]) + 40)
       check('the quality changes everybody, and nobody is there twice', r.bodies.join() === '1,1' && r.medium.every(c => c.n > 2000), r.bodies.join())
       check('things in hand and on the head go where those go', r.held < 0.2 && r.worn < 0.05, `${r.held.toFixed(2)}, ${r.worn.toFixed(2)}`)

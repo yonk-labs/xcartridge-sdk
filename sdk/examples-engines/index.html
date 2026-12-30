@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a1d3d">
+<title>Bee Line</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="./art/bee.svg"></head>
+<body data-screen="title" data-view="both">
+<header>
+  <p id="tally"><b id="score">0</b> <span id="time">1:00</span></p>
+  <p id="load"></p>
+  <button id="pause" type="button">Pause</button>
+</header>
+<div id="stage" aria-hidden="true">
+  <div class="half" id="phaser"><span></span></div>
+  <div class="half" id="three"><span></span></div>
+</div>
+<div id="engines" role="group" aria-label="Drawn by">
+  <button type="button" data-engine="phaser">Phaser</button><button type="button" data-engine="both">Both</button><button type="button" data-engine="three">three.js</button>
+</div>
+<main>
+<section id="title" class="card">
+  <h1>Bee Line</h1>
+  <p>Fill up on pollen and bring it home. A big load pays far more, but it slows you down, and wasps chase whoever carries.</p>
+  <button id="play" class="big" type="button" disabled>Loading…</button>
+  <button id="fresh" type="button" hidden>Start again</button>
+  <p id="keys"></p>
+  <p class="small">One game, drawn by two engines. Switch below, even in the middle of a round.</p>
+</section>
+<section id="paused" class="card" role="dialog" aria-labelledby="paused-title">
+  <h2 id="paused-title">Paused</h2>
+  <button id="resume" class="big" type="button">Resume</button>
+  <button id="again" type="button">Start this round again</button>
+  <button id="controls" type="button">Controls</button>
+  <button id="sound" type="button" aria-pressed="true">Sound on</button>
+</section>
+<section id="result" class="card" role="dialog" aria-labelledby="result-title">
+  <h2 id="result-title"></h2>
+  <p id="stars" role="img"></p>
+  <p id="note"></p>
+  <button id="next" class="big" type="button">Fly again</button>
+</section>
+</main>
+<small id="save" role="status"></small>
+<p id="status" aria-live="polite"></p>
+<script type="module" src="./game.js"></script></body></html>

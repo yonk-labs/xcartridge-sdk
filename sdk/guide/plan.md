@@ -141,6 +141,8 @@ minute written as steps.
 - `{{sdk}} components` lists the ready-made parts.
 - For a walkable town, houses to enter, a dungeon or a cave: `{{sdk}} maps <folder>` makes a page to pick one with
   the person. It hands out the code.
+- For a game drawn with Phaser, three.js or another engine: the SDK never draws, so they fit together. `sdk/docs/engines.md` has
+  the few lines that connect them, and `{{sdk}} new <folder> --starter engines` a sample with both. For things that fall, stack and break, start from `--starter physics`.
 - For a game that is not on this SDK: keep its engine. List only the parts that would
   replace something weak, one at a time, and let the person choose.
 

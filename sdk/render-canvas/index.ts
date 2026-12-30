@@ -1,21 +1,27 @@
-// Change pixel cost only after a sustained trend. Apply resize at a frame boundary. If the lowest
-// ratio is no faster, the screen itself is slow (30 Hz to save power, or 50 Hz). That pace then counts as
-// healthy and sharpness comes back. Anything well below that pace still lowers the ratio.
+// Change pixel cost only after a sustained trend, and rarely: a new size stops the game for a moment. Apply resize at a
+// frame boundary. A screen shows when a frame was late, never how much room was left, so nothing here climbs past the
+// budget to find out. If the lowest ratio is no faster, the screen itself is slow (30 Hz to save power, or 50 Hz). That
+// pace then counts as healthy and sharpness comes back. Anything well below that pace still lowers the ratio.
 export function resolutionController(maxDpr = 2, windowSize = 45, { least = 1, pixels = Infinity }: {
   /** The lowest ratio it may go to. Below 1 a picture is softer than the screen, which a drawn 3D scene can stand. */
   least?: number
-  /** About how many pixels to start with. Give `ratio` the size of the canvas too, and a large window starts lower instead of slow. */
+  /** About how many pixels to draw at most, unless `least` needs more. Give `ratio` the size of the canvas too, and a large window gets a lower ratio. */
   pixels?: number
 } = {}) {
   if (!Number.isFinite(maxDpr) || maxDpr < 1 || !Number.isSafeInteger(windowSize) || windowSize < 1 || !(least > 0 && least <= 1) || !(pixels > 0))
     throw Error('Invalid resolution policy')
   const cap = Math.min(2,maxDpr)
-  let dpr = cap, top = cap, frames = 0, sum = 0, healthy = 0, before = 0, pace = 0, started = false, raised = false, wait = 3
+  let dpr = cap, top = cap, frames = 0, sum = 0, healthy = 0, late = 0, before = 0, pace = 0, wait = 3, climbed = false, lowered = false
   return {
     /** The ratio to use on a screen of this pixel ratio. `area` is the width times the height of the canvas in CSS pixels. */
     ratio(device: number, area?: number) {
-      if (!started && area && area > 0) { started = true; top = dpr = Math.min(dpr,Math.max(1,device),Math.max(least,Math.floor(Math.sqrt(pixels / area) * 4) / 4)) }
-      return Math.min(dpr,Math.max(1,device))
+      const sharp = Math.max(1,device)
+      if (area && area > 0) {
+        const most = Math.min(cap,sharp,Math.max(least,Math.floor(Math.sqrt(pixels / area) * 4) / 4))
+        // Another window, another ceiling. Whoever had to come down stays down.
+        if (most !== top) { dpr = lowered ? Math.min(dpr,most) : most; top = most }
+      }
+      return Math.min(dpr,sharp)
     },
     sample(ms: number) {
       if (!Number.isFinite(ms) || ms <= 0) return false
@@ -27,16 +33,21 @@ export function resolutionController(maxDpr = 2, windowSize = 45, { least = 1, p
       frames = sum = 0
       if (mean < 17.2) pace = 0
       healthy = mean < Math.max(17.2,pace * 1.05) ? healthy+1 : 0
-      if (mean > Math.max(18.5,pace * 1.15)) {
+      late = mean > Math.max(18.5,pace * 1.15) ? late+1 : 0
+      // A few late frames, such as after a door, pass. Two stretches of them do not, and one that is far too slow does not either.
+      if (late > 1 || late && mean > Math.max(25,pace * 1.3)) {
         if (dpr >= top) before = mean
-        // A step up that did not hold is tried again later and later, not every few seconds.
-        if (raised) wait = Math.min(wait * 4,200)
-        if (dpr > least) dpr = Math.max(least,dpr-.25)
+        if (dpr > least) {
+          dpr = Math.max(least,dpr-.25); lowered = true
+          // A step up that did not last is tried again later and later, so fights and calm in turn do not change the picture every time.
+          if (climbed) wait = Math.min(wait * 4,400)
+          climbed = false
+        }
         // No screen is slower than about 24 Hz, so anything above that is the device.
-        else if (cap > 1 && mean < 42 && mean > before * .95) { pace = mean; dpr = top }
+        else if (cap > 1 && mean < 42 && mean > before * .95) { pace = mean; dpr = top; lowered = false }
+        late = 0
       }
-      if (healthy >= wait) { dpr = Math.min(cap,dpr+.25); healthy = 0 }
-      raised = dpr > prev
+      if (healthy >= wait) { healthy = 0; if (dpr < top) { dpr = Math.min(top,dpr+.25); climbed = true; lowered = dpr < top } }
       return dpr !== prev
     },
   }

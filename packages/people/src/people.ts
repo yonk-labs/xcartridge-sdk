@@ -132,6 +132,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
   let people = await load()
   let extras: Promise<void> | null = null, queue: Promise<unknown> = Promise.resolve(), over = false
   const alive = new Set<{ rebuild(): Promise<void>; redraw(): void; dispose(): void }>(), strides = new Map<string, Stride>()
+  const roomy = new WeakMap<object, unknown>(), unshaded = { value: new THREE.Color(1, 1, 1) }
   const score = (key: string) => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ h >>> 15, 0x2c1b3c6d); h = Math.imul(h ^ h >>> 12, 0x297a2d39); return ((h ^ h >>> 15) >>> 0) / 4294967296 }
   const fits = (w: Want) => { const era = w.era && eraOf(w.era); return Object.keys(people.looks).filter(id => { const l = people.looks[id]; return (!era || l.era === era) && (w.role ? l.role === w.role : l.role !== 'monster' || era === 'monsters') && (!w.sex || l.sex === w.sex) }) }
   const readyMade = () => extras ??= people.plugin('library').then(() => undefined, (e: Error) => { extras = null; throw e })
@@ -218,18 +219,31 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     let body: Awaited<ReturnType<typeof build>> | null = null, gone = false, last: LiveMove = { time: 0 }, tinted = false, held: any = null, worn: any = null, round: any = null
     const share = new Map<string, [number, number]>(), bent: [any, any][] = [], shared = new Map<any, any>(), turn = new THREE.Quaternion(), up = new THREE.Quaternion(), own = new THREE.Quaternion(), axis = new THREE.Vector3()
 
-    /** Everybody shares one paint. Whoever is tinted gets a copy with a colour of its own on top. */
+    /** Everybody shares one paint. Whoever is tinted gets a copy with a colour of its own on top. There is room for that colour in the
+     *  shared paint too, so both are one shader. Otherwise the first tint of each skin builds one, which stops the game for a moment. */
+    function room() {
+      body?.p.root.traverse((m: any) => {
+        const paint = m.isSkinnedMesh && !Array.isArray(m.material) ? m.material : null
+        if (!paint || roomy.get(paint) === paint.onBeforeCompile) return
+        const before = paint.onBeforeCompile, key = Object.hasOwn(paint, 'customProgramCacheKey') ? paint.customProgramCacheKey : (text => () => text)(paint.customProgramCacheKey())
+        paint.onBeforeCompile = (s: any, r: any) => {
+          before.call(paint, s, r); s.uniforms.shadeOfOne = unshaded
+          // A drawn paint is made from a plain one, which may have the room already. The colour comes last, after what the drawing does to the light.
+          const lines = s.fragmentShader.replace('uniform vec3 shadeOfOne;\n', '').replace('outgoingLight *= shadeOfOne;\n', '')
+          s.fragmentShader = lines.replace('void main() {', 'uniform vec3 shadeOfOne;\nvoid main() {').replace('#include <opaque_fragment>', 'outgoingLight *= shadeOfOne;\n#include <opaque_fragment>')
+        }
+        paint.customProgramCacheKey = () => key.call(paint) + ' shade'
+        roomy.set(paint, paint.onBeforeCompile)
+      })
+    }
     function paint(on: boolean) {
       if (!body) return
       if (!on) { for (const [m, was] of shared) { m.material.dispose(); m.material = was } shared.clear(); return }
       body.p.root.traverse((m: any) => {
         if (!m.isSkinnedMesh || shared.has(m) || Array.isArray(m.material)) return
         const was = m.material, copy = was.clone()
-        copy.onBeforeCompile = (s: any, r: any) => {
-          was.onBeforeCompile(s, r); s.uniforms.shadeOfOne = shade
-          s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform vec3 shadeOfOne;\nvoid main() {').replace('#include <opaque_fragment>', 'outgoingLight *= shadeOfOne;\n#include <opaque_fragment>')
-        }
-        copy.customProgramCacheKey = () => was.customProgramCacheKey() + ' shade'
+        copy.onBeforeCompile = (s: any, r: any) => { was.onBeforeCompile(s, r); s.uniforms.shadeOfOne = shade }
+        copy.customProgramCacheKey = () => was.customProgramCacheKey()
         shared.set(m, was); m.material = copy
       })
     }
@@ -343,7 +357,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       const next = await build(who, moves)
       if (gone || over) return next.p.dispose()
       if (body) { paint(false); held?.removeFromParent(); worn?.removeFromParent(); round?.removeFromParent(); body.p.dispose() }
-      bent.length = 0; share.clear(); body = next; if (tinted) paint(true)
+      bent.length = 0; share.clear(); body = next; room(); if (tinted) paint(true)
       if (headless) for (const n of headless === 'legs' ? ['spine_01'] : ['neck_01', 'head']) next.p.bones[n]?.scale.setScalar(0.001)
       move({ ...last }); inner.add(next.p); attach()
     }
@@ -351,7 +365,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     const inTurn = () => { const turnOf = queue.then(arrive); queue = turnOf.then(() => {}, () => {}).then(() => new Promise(done => setTimeout(done))); return turnOf }
     const me = {
       rebuild: inTurn,
-      redraw() { if (!body) return; paint(false); body.p.art(artOf(who)); if (tinted) paint(true) },
+      redraw() { if (!body) return; paint(false); body.p.art(artOf(who)); room(); if (tinted) paint(true) },
       dispose() { if (gone) return; gone = true; alive.delete(me); root.removeFromParent(); held?.removeFromParent(); worn?.removeFromParent(); if (body) { paint(false); body.p.dispose(); body = null } },
     }
     alive.add(me)

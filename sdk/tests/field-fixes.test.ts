@@ -154,8 +154,9 @@ test('a screen that runs at 30 or 50 Hz keeps its sharpness, and a slow chip sti
   const run = (q: ReturnType<typeof resolutionController>, frames: number, ms: (ratio: number) => number) => { for (let i = 0; i < frames; i++) q.sample(ms(q.ratio(2))); return q.ratio(2) }
   for (const ms of [33.3,20]) {
     const q = resolutionController(2)
-    expect(run(q,45 * 4,() => ms)).toBe(1)
-    expect(run(q,45,() => ms)).toBe(2)
+    const steps = ms > 25 ? 1 : 2 // windows until a step down
+    expect(run(q,45 * 4 * steps,() => ms)).toBe(1)
+    expect(run(q,45 * steps,() => ms)).toBe(2)
     expect(run(q,45 * 40,() => ms)).toBe(2)
     // Back on a fast screen it can help again.
     run(q,45,() => 16)
@@ -170,7 +171,7 @@ test('a screen that runs at 30 or 50 Hz keeps its sharpness, and a slow chip sti
   expect(run(rising,45 * 8,ratio => 5 + ratio * 20)).toBeLessThan(1.5)
   // A 50 Hz screen, then a heavy scene, then a light one.
   const fifty = resolutionController(2)
-  expect(run(fifty,45 * 6,() => 20)).toBe(2)
+  expect(run(fifty,45 * 10,() => 20)).toBe(2)
   expect(run(fifty,45 * 6,ratio => Math.max(20,ratio * 22))).toBeLessThan(1.5)
   expect(run(fifty,45 * 20,() => 20)).toBe(2)
 })
@@ -184,7 +185,46 @@ test('a large window starts at a size the chip can draw, and a step up that fail
   expect(q.ratio(1.875,area)).toBe(1); expect(changes).toBeLessThan(9)
   for (let i = 0; i < 45; i++) q.sample(30)
   expect(q.ratio(1.875,area)).toBe(0.75)
+  // Whoever had to come down stays down when the window grows and shrinks again, until frames have been good for a while.
+  const down = resolutionController(2,45,{ least: 0.75, pixels: 2.3e6 }), small = 1300 * 900, big = 2600 * 1500
+  expect(down.ratio(2,small)).toBe(1.25)
+  while (down.ratio(2,small) > 0.75) down.sample(30)
+  expect(down.ratio(2,big)).toBe(0.75); expect(down.ratio(2,small)).toBe(0.75)
+  for (let i = 0; i < 45 * 12; i++) down.sample(16.7)
+  expect(down.ratio(2,small)).toBe(1.25)
   expect(() => resolutionController(2,45,{ least: 0 })).toThrow('Invalid'); expect(() => resolutionController(2,45,{ pixels: 0 })).toThrow('Invalid')
+})
+test('the pixel budget is a ceiling: a smooth game stays as it is, in a window of any size',()=>{
+  // Every frame is on time, which on a 60 Hz screen says nothing about how much room is left. Each change stops the game for a moment.
+  const area = 1680 * 871, q = resolutionController(2,45,{ least: 0.75, pixels: 2.6e6 })
+  expect(q.ratio(2,area)).toBe(1.25)
+  let changes = 0
+  for (let i = 0; i < 45 * 400; i++) if (q.sample(16.7)) changes++
+  expect([q.ratio(2,area),changes]).toEqual([1.25,0])
+  // A bigger window gets fewer pixels for each point, a smaller one more.
+  expect(q.ratio(2,2560 * 1300)).toBe(0.75); expect(q.ratio(2,844 * 390)).toBe(2); expect(q.ratio(2,area)).toBe(1.25)
+  // Whoever had to come down does not get it all back by turning the phone.
+  for (let i = 0; i < 90; i++) q.sample(30)
+  const low = q.ratio(2,area); expect(low).toBeLessThan(1.25); expect(q.ratio(2,844 * 390)).toBe(low)
+})
+test('fights that are too heavy and calm walks between them do not change the picture again and again',()=>{
+  // Holds a ratio of 1 in a fight and 1.25 on a walk. Twenty minutes, a fight every half minute.
+  const area = 1680 * 871, q = resolutionController(2,45,{ least: 0.75, pixels: 2.6e6 })
+  let changes = 0, late = 0; const frames = 60 * 60 * 20
+  for (let i = 0; i < frames; i++) {
+    const cost = area * q.ratio(2,area) ** 2 / 1e6 * (i % 1800 < 900 ? 9 : 6), ms = cost > 16.7 ? 33.3 : 16.7
+    if (ms > 25) late++
+    if (q.sample(ms)) changes++
+  }
+  expect(changes).toBeLessThan(18); expect(late / frames).toBeLessThan(0.02)
+})
+test('a few late frames on arrival do not cost sharpness, and late frames that go on do',()=>{
+  const q = resolutionController(2)
+  for (let i = 0; i < 45; i++) q.sample(i < 6 ? 34 : 16.7)
+  for (let i = 0; i < 45; i++) q.sample(16.7)
+  expect(q.ratio(2)).toBe(2)
+  for (let i = 0; i < 90; i++) q.sample(i % 7 ? 16.7 : 34)
+  expect(q.ratio(2)).toBe(1.75)
 })
 test('connectedPad finds a pad in any slot and survives a refusal',()=>{
   const pad = { connected: true, index: 2 }, was = Object.getOwnPropertyDescriptor(globalThis,'navigator')

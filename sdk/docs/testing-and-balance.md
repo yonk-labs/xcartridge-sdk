@@ -3,6 +3,41 @@
 Rules with no DOM are easy to test. Run thousands of games in Node, then confirm
 with real people.
 
+## Which check do I need?
+
+| Your question | The check | What you get |
+| --- | --- | --- |
+| Do my rules give the same game twice? | [`replay`](#replay) | A bug you can repeat from a number and a list of moves |
+| Can this level be won at all? | [`findRoute`](puzzle-games.md#prove-a-level-can-be-won) | The winning moves, to keep and to test again |
+| Does one way of playing always win? | [`comparePilots`](#compare-strategies-on-the-same-seeds) | Wins of several scripted players on the same luck |
+| Is easy easy, and hard hard? | [`tuneDifficulty`, `assessDifficulty`](#check-difficulty) | Win rates against your target, with the margin of error |
+| Is one stage too easy, or a wall? | [`auditCampaign`](#check-campaign-pacing) | The stages that stand out |
+| Where does it drag? | [`auditPacing`](#check-a-playthrough-for-dead-stretches) | The longest stretch with no reward, nothing new or no rest |
+| Can every quest be finished? | [`checkQuests`](quests.md#finding-a-trap-before-a-player-does) | Dead ends, and the shortest way into each |
+| Can every door and corner be reached? | [`checkRegion`](places.md#a-town) | The squares of a made town that nobody can get to |
+| Does a panel cover something the player needs? | [`targetObstructions`](#check-the-screen) | What is hidden, at which screen size |
+| What did a real player do? | [`?log`](#record-a-real-play-session) and [`?debug`](#replay-a-debug-file) | Their session as text, and their game played again |
+| Does it work on a real screen? | [Browser checks](#browser-checks) | A game played from the title to the end with real taps |
+| Did I write something the kit already has? | [`audit`](command-line.md) | A list of the parts you use and the parts you could |
+
+## A test suite for your game
+
+These seven, in this order. The first three take minutes to write and catch the most.
+
+1. **The same seed and moves give the same game.** [Replay](#replay) one short game twice.
+2. **A save comes back the same,** in the middle of everything: a fight, a shop, a shot in the air. Keep one save of each version you release,
+   and open them all.
+3. **Every level or quest can be finished.** Store the winning moves, and play them in a test.
+4. **Simple players get the results you expect.** One who does nothing, one who plays well with human hands, and one who skips your best idea.
+   See [Pilots that find bad designs](#pilots-that-find-bad-designs).
+5. **Each difficulty is near its target.** Use at least 100 games for each, and other seeds than the ones you tuned with.
+6. **A scripted player finishes the game in a browser,** at 390 by 844 and 844 by 390, with taps and not with function calls.
+7. **A person plays it,** and you read the log. The first six cannot tell you if it is fun.
+
+Break a rule on purpose now and then, and see which test notices. If none does, that is the next test to write.
+
+Each full sample has the rule tests in `sdk/tests/` and the browser player in `tools/sdk/playthroughs/`. Copy from the one closest to your game.
+
 ## Replay
 
 `testkit.replay(manifest, rules, seed, commands, ticks)` runs from a fresh start

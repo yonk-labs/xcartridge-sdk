@@ -266,3 +266,14 @@ test('a wall that moved in an update takes nobody\'s game: the place starts agai
   }
   expect(() => R.town.decode({ ...structuredClone(s), run: { ...structuredClone(s.run), fps: null } })).toThrow()
 })
+
+test('a body beside the barkeep can be searched from where you stand, and then the shop is there again', () => {
+  const s = begin(3); s.run.step = 2; enter(s, 'Saloon'); s.run.fps.foes = []; s.run.fps.items = []
+  const keeper = R.people(s.run).find((w: any) => w.shop)
+  s.run.bodies = [{ id: 4, kind: 'knife', x: keeper.x + 0.15, y: keeper.y - 0.48 }]
+  stand(s, { x: keeper.x + 0.1, y: keeper.y - 0.2 })
+  expect(R.offer(s.run).kind).toBe('search')
+  const after = send(s, 'go', USE)
+  expect(after.run.bodies).toHaveLength(0)
+  expect(R.offer(after.run).shop).toBe(true)
+})

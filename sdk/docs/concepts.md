@@ -31,7 +31,7 @@ command arguments must survive `structuredClone`.
 | `saveVersion` | A positive integer. Raise it when the save shape changes. |
 | `scheduler` | One of the five below. Leaving it out means `fixed`. |
 | `tickHz` or `tickMs` | Only for the clock schedulers. |
-| `renderer` | `canvas2d`, `webgl` or `dom`. A label. The SDK does not render for you. |
+| `renderer` | `canvas2d`, `webgl` or `dom`. A label. The SDK does not render for you: see [engines](engines.md). |
 | `offline` | `true` or `false`. A label. |
 | `profile` | Optional. One of `casual`, `puzzle`, `city-tycoon`, `career-franchise`, `action`, `strategy`, `adventure`, `fleet`. |
 | `budgets` | `initialJsKB`, `maxDpr` (1 to 3) and optional `firstPlayableKB`. |
@@ -169,7 +169,8 @@ console.log(makeRng(42)() === a, makeRng(saved)() === b) // => true true
 Floating point math can differ between JavaScript engines for functions such as
 `Math.sin`. Prefer integers for money and for anything you compare across
 devices. `testkit.replay` runs a command list from scratch. See
-[Testing and balance](testing-and-balance.md).
+[Testing and balance](testing-and-balance.md), and for physics
+[a library that gives the same crash everywhere](engines.md#with-a-physics-library).
 
 ## Heavy work
 

@@ -15,12 +15,13 @@ each one bundles.
 ## Full games
 
 Start here to see what a finished game looks like. Each has a title screen, teaching,
-painted art, sound, settings, saves and a test that plays it with scripted players.
+art, sound, settings, saves and a test that plays it with scripted players.
 The rules are in `rules.js`, apart from the screen.
 
 | Starter | Game | What you do | Read it for |
 | --- | --- | --- | --- |
 | `platformer` | Sky Post | Carry mail over eight islands, with three stars on each | Fixed step movement, text maps, touch buttons, a solver that proves every level |
+| `physics` | Last Straw | Knock down eight sheds with a catapult and some pumpkins | [Physics in the rules](engines.md#with-a-physics-library): a save in the middle of a crash, the same crash on every device, a stored winning shot per level |
 | `sports-sim` | Harbor League | Run a basketball club: games, trades, draft and contracts | A long season sim, a live match, trade logic, balance over many careers |
 | `tactics` | Stone Pass | Lead a squad through eight battles | Turn based rules, honest previews, undo, foes that explain themselves |
 | `tower-defense` | Reed Watch | Defend a marsh village on five maps | Lanes, waves, targeting, upgrade choices, a boss with phases |
@@ -59,6 +60,7 @@ Small games with their own `index.html`, `game.js` and styles.
 | Starter | Game | What it shows |
 | --- | --- | --- |
 | `tidepool` | Tidepool | Three scenes in one page (steering, a puzzle, a port), a web worker hint, sound, separate save slots |
+| `engines` | Bee Line | One round drawn by Phaser, by three.js, or by both at once. The rules import neither. See [the guide](engines.md) |
 | `puzzle-levels` | Glass Garden | Ten match-3 levels with a move limit, ice, pots and holes, rules in `rules.js` and a stored winning route per level |
 
 `tidepool` is the default when you leave out `--starter`.

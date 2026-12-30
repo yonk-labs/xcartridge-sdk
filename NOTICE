@@ -11,6 +11,9 @@ both by the same owner.
 
 The item icons in sdk/rpg-ui/icons and the pictures of the samples were made with an AI image generator. They are Apache-2.0 like the rest.
 
+The samples in sdk/examples-* that use three.js, Phaser or Planck carry a copy of it, under its own MIT license, which is in the same folder. Phaser itself
+contains Matter.js, Copyright (c) Liam Brummitt and contributors, and EventEmitter3, Copyright (c) 2014 Arnout Kazemier, both under the MIT license.
+
 The town and interior builders in packages/place-maps and packages/place-view, and their art, come from
 exterior-map-gen and interior-map-gen, under the MIT license in packages/place-maps/BUILDERS.LICENSE.txt.
 

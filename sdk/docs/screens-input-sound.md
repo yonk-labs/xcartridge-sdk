@@ -420,11 +420,12 @@ for games that run their own audio output.
 
 ## Frame cost
 
-- `resolutionController(maxDpr)` lowers the canvas pixel ratio after slow
-  frames and raises it again. It never goes above 2. If the lowest ratio is no faster,
-  the screen itself is slow and the full ratio comes back.
-  For a 3D game, `resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })` with `ratio(devicePixelRatio, innerWidth * innerHeight)` starts
-  a large window at a size a laptop can draw, and may go under 1. A window of 2000 by 1070 on a sharp screen has 7 million pixels otherwise.
+- `resolutionController(maxDpr)` lowers the canvas pixel ratio when frames stay late, and tries a step up again later.
+  Each step up that does not last makes the next try wait longer, because every change stops the game for a moment.
+  It never goes above 2. If the lowest ratio is no faster, the screen itself is slow and the full ratio comes back.
+  For a 3D game, `resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })` with `ratio(devicePixelRatio, innerWidth * innerHeight)` never
+  draws more than about 2.6 million pixels, which a laptop can do, and may go under 1. Only a window so large that `least` needs more,
+  such as a whole 4K screen, gets more. A window of 2000 by 1070 on a sharp screen has 7 million pixels otherwise.
 - `stackLabel(taken, label, height)` moves a label up until it covers no other.
 - `idlePolicy(idleFps)` tells you when to skip a frame that would look the same.
 - `frameObjective(player, target, min, max)` keeps a target clear of your HUD,

@@ -111,7 +111,8 @@ for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => noise.
 // ---- Screens. The game clock only runs on 'play'. ----
 let screen = 'title', lost = false, behind = 'title', state = game.view(), before = state, seenTick = game.tick, paint = null, moving = false, drawn = drawing(), kept = { ...chosen }
 const quality = rendercanvas.resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })
-const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight)); still(); if (!$('chart').hidden) chart() }
+// High quality may draw twice the pixels.
+const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight / (chosen.picture === 'high' ? 2 : 1))); still(); if (!$('chart').hidden) chart() }
 function show(next, focus) {
   screen = document.body.dataset.screen = next
   recorder?.scene(next === 'play' ? place() : next, next === 'play' ? { mode: state.run.mode, step: state.run.step } : undefined)

@@ -7,6 +7,8 @@ New here? Read [Getting started](getting-started.md), then
 
 | I want to | Read |
 | --- | --- |
+| See everything the kit can do | [What is in the kit](components.md) |
+| Know what works for my kind of game, and what goes wrong | [Best practices for each kind of game](best-practices.md) |
 | Make a first game, or add the SDK to mine | [Getting started](getting-started.md) |
 | Understand ticks, commands and schedulers | [Concepts](concepts.md) |
 | Keep progress safe and upgrade old saves | [Saving](saving.md) |
@@ -19,7 +21,8 @@ New here? Read [Getting started](getting-started.md), then
 | Put animated townspeople, police and monsters in it, in 3D or as sprites | [People](people.md) |
 | Make a platformer, first-person shooter, tower defense or tactics game | [Action and strategy](action-and-strategy.md) |
 | Run a season or a card battle | [Sports and cards](sports-and-cards.md) |
-| Test rules and tune difficulty | [Testing and balance](testing-and-balance.md) |
+| Choose the right tests, and tune difficulty | [Testing and balance](testing-and-balance.md) |
+| Draw with Phaser, three.js or another engine | [Phaser, three.js and other engines](engines.md) |
 | Release a game | [Shipping](shipping.md) |
 | Play and copy a sample | [Samples](samples.md) |
 | Look up a command | [Command line](command-line.md) |
