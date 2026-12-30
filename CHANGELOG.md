@@ -2,6 +2,18 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.29
+
+Fixed:
+
+- **The four walkable-town samples took about twice as long to load as they had to.** People came in one after another, and the town waited for the last of
+  them. `people.prepare` gets a whole cast ready together behind a loading screen, and the town loads at the same time.
+- **An art style picked while one of these games was still loading** was kept, but not drawn until the next start.
+- **Last Straw ignored a pumpkin that landed on a crow.** A crow left only when it touched the ground. Now a hit counts too.
+- **Aiming in Last Straw is steadier.** The pull is drawn on the screen, the angle no longer jumps when the drag turns too far, pushing works like
+  pulling, and the last shot leaves a trail to aim the next one from. The second level has one more pumpkin, because it was harder than the third and fourth.
+- [Best practices](sdk/docs/best-practices.md) and [What is in the kit](sdk/docs/components.md) say that they are a selection.
+
 ## 2.0.0-alpha.28
 
 Added:

@@ -587,6 +587,7 @@ try {
   })
   for (const [id, picture] of Object.entries(paint.icons())) toolButtons[GUN_LIST.indexOf(id)].style.backgroundImage = `url(${picture})`
   await paint.show(state.run)
+  if (!moving) await dress() // A style picked while all this was loading.
   fit()
   $('play').disabled = false
   title()

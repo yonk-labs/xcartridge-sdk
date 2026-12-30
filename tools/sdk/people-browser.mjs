@@ -115,6 +115,16 @@ try {
       check('things in hand and on the head go where those go', r.held < 0.2 && r.worn < 0.05, `${r.held.toFixed(2)}, ${r.worn.toFixed(2)}`)
     }),
     part(async () => {
+      // A slow line, so that files asked for together are seen together.
+      const real = window.fetch; let now = 0, most = 0, all = 0
+      window.fetch = async (...ask) => { const body = String(ask[0]?.url ?? ask[0]).endsWith('.glb'); if (body) { all++; most = Math.max(most, ++now); await new Promise(done => setTimeout(done, 60)) } try { return await real(...ask) } finally { if (body) now-- } }
+      const lib = await t.load({ style: 'comic' }), { memory } = t.renderer.info, cast = [...lib.looks({ era: 'west', role: 'civilian' }).slice(0, 5).map(look => ({ who: { look }, moves: ['punch'] })), { who: { ready: 'hazmat-zombie' } }]
+      await lib.prepare(cast); const asked = all, kept = memory.geometries
+      const crowd = cast.map(c => lib.make(c.who, { moves: c.moves })); await Promise.all(crowd.map(p => p.ready)); crowd.forEach(p => p.move({ time: 1 }))
+      const lost = await lib.prepare([{ who: { ready: 'nobody' } }]).then(() => '', e => e.message)
+      return { most, asked, later: all - asked, kept, shown: crowd.every(p => p.root.children[0].children.length === 1), lost }
+    }).then(r => { check('a cast behind a loading screen loads together, and is there at once afterwards', r.most >= 4 && r.asked > 5 && r.later === 0 && r.shown && !r.kept, JSON.stringify(r)); check('a cast with somebody missing says who', /nobody/.test(r.lost), r.lost) }),
+    part(async () => {
       const lib = await t.load(), counts = [], { memory } = t.renderer.info; let worst = 0, last = performance.now(), on = true
       const tick = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (on) requestAnimationFrame(tick) }
       for (let i = 0; i < 6; i++) {

@@ -54,6 +54,8 @@ person.move({ time: seconds, walked: squaresWalked, pace: 1 })
 
 - **`make` answers at once.** The person can be moved from the start and shows when the files are there. `person.ready` tells when, or
   which file is missing. New people arrive one at a time, so a street that fills up does not stutter.
+- **`prepare` is for a loading screen.** `await people.prepare(cast.map(who => ({ who, moves: ['punch'] })))` gets a whole cast ready together, more
+  than twice as fast, and `make` is quick for them afterwards. Let the town load at the same time: put both in one `Promise.all`.
 - **`dealt`** picks a crowd. An outfit comes back when the era has no other left or everybody would need files of their own, and then in
   other colours, on another build and with another face. `repeats` says how often, 2 unless you change it. Police and soldiers keep the
   colours of their uniform.

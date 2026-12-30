@@ -7,6 +7,12 @@ export const loadArt = () => Promise.all(NAMES.map(async n => { const img = new 
 const DUST = { crate: ['#c98645', '#8a4f22'], plank: ['#d99a57', '#a8652e'], post: ['#c98645', '#8a4f22'], beam: ['#b0703a', '#7c4720'], keg: ['#b3372c', '#ffd34d'], crow: ['#3c4470', '#2b3158'], king: ['#4a3a78', '#ffd34d'], pumpkin: ['#f08a24', '#ffc27a'], melon: ['#5fae4b', '#ef4a52'], slice: ['#ef4a52', '#3f8f3c'] }
 const ink = '#33203a'
 
+/** A drag on the screen as an aim, or null while it is too short to mean one. `full` is the length of a full pull.
+ *  Pulling back and pushing forward along the same line give the same shot. A drag that is too steep or too flat stays at the nearest end. */
+export const aimOf = (dx, dy, full) => {
+  const far = Math.sqrt(dx * dx + dy * dy), turn = Math.atan2(dy, dx) * 1800 / Math.PI, within = (n, high) => Math.round(Math.max(0, Math.min(high, n)))
+  return far > 24 ? { angle: within((turn + 475 + 3600) % 1800 - 475, 850), power: within((far - 24) / full * 1000, 1000) } : null
+}
 /** The dots of the aiming line: the true path of the shot, for its first `ticks`. */
 export function path(angle, power, ticks, every = 4) {
   const p = launch(angle, power), dots = []
@@ -16,12 +22,12 @@ export function path(angle, power, ticks, every = 4) {
 
 export function painter(canvas) {
   const pen = canvas.getContext('2d')
-  let wide = 1, tall = 1, scale = 1, left = 0, ground = 0, seen = null, bits = [], birds = [], shake = 0, last = 0, fired = -9
+  let wide = 1, tall = 1, scale = 1, left = 0, ground = 0, seen = null, bits = [], birds = [], shake = 0, last = 0, fired = -9, trail = [], trailOf = null, landed = false
   const X = x => left + x * scale, Y = y => ground - y * scale
   const put = (img, x, y, w, h, a = 0, flip = 1) => { pen.save(); pen.translate(X(x), Y(y)); pen.rotate(-a); pen.scale(flip, 1); pen.drawImage(img, -w * scale / 2, -h * scale / 2, w * scale, h * scale); pen.restore() }
   const burst = (x, y, colors, n, push, size = 0.16) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, v = push * (0.3 + Math.random()); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + push * 0.5, a, spin: Math.random() * 12 - 6, life: 0.5 + Math.random() * 0.6, size: size * (0.5 + Math.random()), color: colors[i % colors.length] }) } }
   const happened = {
-    fire: () => { fired = last }, hit: n => { if (n.n > 9) shake = Math.max(shake, Math.min(0.3, n.n / 90)); burst(n.x, n.y, ['#e8d2a4'], Math.min(7, n.n / 3), 1.6, 0.12) },
+    fire: () => { fired = last; trail = []; landed = false }, hit: n => { landed = true; if (n.n > 9) shake = Math.max(shake, Math.min(0.3, n.n / 90)); burst(n.x, n.y, ['#e8d2a4'], Math.min(7, n.n / 3), 1.6, 0.12) },
     break: n => burst(n.x, n.y, DUST[n.k] ?? ['#9aa0b5'], 14, 4.5, 0.26), burst: n => burst(n.x, n.y, DUST.melon, 12, 4), puff: n => burst(n.x, n.y, DUST[n.k], 16, 3, 0.2),
     boom: n => { shake = 0.6; burst(n.x, n.y, ['#ffd34d', '#ff8a2e', '#fff3c4'], 34, 9, 0.4); burst(n.x, n.y, ['#5b4a5e', '#8d7b86'], 18, 4, 0.7) },
     shoo: n => { burst(n.x, n.y, DUST[n.k], 9, 3); birds.push({ x: n.x, y: n.y, k: n.k, t: 0, way: n.x > 11 ? 1 : -1 }) },
@@ -57,7 +63,15 @@ export function painter(canvas) {
       if (load && !s.shot && !s.end) put(art[load === 'm' ? 'melon' : 'pumpkin'], tip.x, tip.y + 0.35, 0.9, 0.9)
       put(art.frame, hub.x, 0.92, 2.6, 1.9)
 
+      // Where the last shot went, to aim the next one from.
+      if (s.shot) {
+        const o = s.things.find(o => o.k === 'pumpkin' || o.k === 'melon')
+        if (o && !landed && s.shot.t - (trail.at(-1)?.t ?? -9) >= 5) trail.push({ t: s.shot.t, x: o.x, y: o.y })
+        trailOf = s.level
+      } else if (s.left && !s.end && trailOf === s.level) { pen.globalAlpha = 0.5; pen.fillStyle = '#ffd9a0'; for (const d of trail) { pen.beginPath(); pen.arc(X(d.x), Y(d.y), Math.max(1.5, scale * 0.06), 0, 7); pen.fill() } pen.globalAlpha = 1 }
       if (aim) {
+        // The pull itself: from where it started to the finger. The shot goes the other way along this line.
+        if (aim.grip) { const { x, y, toX, toY } = aim.grip; pen.lineCap = 'round'; for (const [color, width] of [[ink, 9], ['#ffe9c4', 5]]) { pen.strokeStyle = color; pen.lineWidth = width; pen.beginPath(); pen.arc(x, y, 9, 0, 7); pen.moveTo(x, y); pen.lineTo(toX, toY); pen.stroke() } }
         const dots = path(aim.angle, aim.power, 56)
         dots.forEach((d, i) => { pen.globalAlpha = 1 - i / dots.length * 0.75; pen.fillStyle = '#fff'; pen.strokeStyle = ink; pen.lineWidth = 2; pen.beginPath(); pen.arc(X(d.x), Y(d.y), Math.max(2.5, scale * 0.11), 0, 7); pen.fill(); pen.stroke() })
         pen.globalAlpha = 1

@@ -257,7 +257,8 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
         // A blow may land between the look and the tap, and the button is gone. Then look again.
         const skill = id => page.locator(`[data-skill=${id}]`).tap({ timeout: 2000 }).catch(() => {})
         if (hand.sel.who !== args.id) await page.locator(`[data-hero=${args.id}]`).tap()
-        else if (type === 'act' && args.skill !== 'strike' && hand.sel.skill !== args.skill) await skill(args.skill)
+        // Without a chosen skill a tap on a foe is a strike. With one it is not.
+        else if (type === 'act' && hand.sel.skill !== args.skill && (args.skill !== 'strike' || hand.sel.skill)) await skill(args.skill)
         else if (type === 'move' && hand.sel.skill) await skill(hand.sel.skill)
         else if (hand.sel.plan && hand.sel.aim === args.to) await page.locator('#commit').tap()
         else if (point) await press(point)

@@ -62,7 +62,7 @@ function advance(live, tapped) {
   let loudest = 0
   for (const [a, b, force] of live.hits) for (const [it, other] of [[a, b], [b, a]]) {
     if (!it || it.gone) continue
-    if (bird(it.k) && !other) it.fell = true // It touched the ground.
+    if (bird(it.k) && !other || it.k === 'crow' && shell(other?.k)) it.fell = true // It touched the ground, or the shot touched it. The king only minds the ground.
     if (force < 1.2) continue
     if (force > loudest && force > 3) { loudest = force; live.loud = it }
     if (KINDS[it.k].tough) it.hurt += force

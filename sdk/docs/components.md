@@ -3,6 +3,8 @@
 An engine such as Phaser or three.js gives you a picture. This kit gives you the game behind it. Each module below is a problem that comes
 back in game after game, solved once, tested, and free of any engine. Take one or take all of them.
 
+This is the short tour. The 44 modules hold almost 500 functions, and each one does more than fits in a line here.
+
 - [Every game needs these](#every-game-needs-these)
 - [Rules for your kind of game](#rules-for-your-kind-of-game)
 - [Worlds and people](#worlds-and-people)
@@ -10,7 +12,7 @@ back in game after game, solved once, tested, and free of any engine. Take one o
 - [Help for you and your coding agent](#help-for-you-and-your-coding-agent)
 - [What is not in it](#what-is-not-in-it)
 
-Every function is in the [API reference](api.md).
+The full list is in the [API reference](api.md).
 
 ## Every game needs these
 

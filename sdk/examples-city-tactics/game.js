@@ -851,6 +851,7 @@ try {
   })
   faces = paint.faces()
   await paint.show(null)
+  if (!moving) await dress() // A style picked while all this was loading.
   dawn()
   paint.reset()
   if (state.run) paint.jump(state.run.lead.x, state.run.lead.y)

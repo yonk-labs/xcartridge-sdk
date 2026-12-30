@@ -28,9 +28,9 @@ export async function painter(host, sight, rim, look, quality) {
   const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer: view.renderer, art: './art/townspeople/', style: drawn(look), quality: detail(quality), weapons: { dynamite: held(STICK, 'one', [0, -0.05]) } })
   /** Those without a name, for the street, the shops and the houses. */
   const townsfolk = folk.dealt({ era: 'west', role: 'civilian', count: 18, seed: 12 })
-  // Every outfit is loaded before anybody needs it, so nobody comes late to a shop or a fight.
-  const warm = () => Promise.all([...folk.looks({ era: 'west' }).map(look => ({ look })), ...Object.values(LOOKS).map(l => l.who)].map(async who => { const p = folk.make(who, { moves: who.weapon ? MOVES : [] }); await p.ready; p.dispose() }))
-  await warm()
+  // Every outfit is made ready before anybody needs it, so nobody comes late to a shop or a fight. The town loads at the same time: `show` waits for both.
+  const warm = () => folk.prepare([...folk.looks({ era: 'west' }).map(look => ({ look })), ...Object.values(LOOKS).map(l => l.who)].map(who => ({ who, moves: who.weapon ? MOVES : [] })))
+  let everybody = warm()
 
   // ---- Things made of a few flat shapes ----
   const paint = new THREE.Color()
@@ -113,7 +113,8 @@ export async function painter(host, sight, rim, look, quality) {
     const end = me.muzzle()
     if (end) { grip.updateWorldMatrix(true, false); grip.worldToLocal(end); me.root.position.set(x - end.x, y - end.y, -z - end.z) } else me.root.position.set(x, y, -z)
   })])
-  await settle()
+  everybody = everybody.then(settle)
+  everybody.catch(() => {})
 
   /** Something carried home: upright, in front of the hand. */
   function parcel(name) {
@@ -389,7 +390,7 @@ export async function painter(host, sight, rim, look, quality) {
     /** The same place in another look or quality. Both at once are one piece of work. */
     async dress(run, look, quality) {
       busy = look; shown = ''
-      try { folk.restyle(drawn(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await warm(); await settle() } finally { busy = null }
+      try { folk.restyle(drawn(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await (everybody = warm().then(settle)) } finally { busy = null }
       await this.show(run)
     },
     /** Builds the map the player is on. The town is kept while inside, so stepping out is quick. */
@@ -397,7 +398,7 @@ export async function painter(host, sight, rim, look, quality) {
       const key = keyOf(run)
       busy = key
       try {
-        await view.show(run ? regionOf(run) : home, run?.at ?? home.start)
+        await Promise.all([view.show(run ? regionOf(run) : home, run?.at ?? home.start), everybody])
         if (run) {
           // Everybody here stands in place when the curtain lifts.
           if (scene !== run.moves) { clear(); scene = run.moves }

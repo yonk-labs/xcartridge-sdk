@@ -482,6 +482,7 @@ try {
     note('The graphics stopped · reload to go on.' + (slot && !blocked ? ' Your game is saved.' : ''), true)
   })
   await paint.show(front)
+  if (!moving) await dress() // A style picked while all this was loading.
   fit()
   paint.idle(front, 0)
   $('play').disabled = false

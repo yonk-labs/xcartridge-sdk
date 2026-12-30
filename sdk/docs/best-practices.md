@@ -1,8 +1,9 @@
 # Best practices for each kind of game
 
-This page comes from more than 200 notes we took while building real games, most of them on a day when something went wrong. The numbers are
-from those games.
-Each part says what players expect, what we learned, what to check, and which sample to start from.
+Here are the ones that cost us the most. They are a selection from more than 200 notes we took while building real games, and the numbers are from
+those games. Many more are built into the kit itself: its rules, its checks, its samples and [the guide for coding agents](../guide/GUIDE.md).
+
+Each part says what players expect, some of what we learned, what to check, and which sample to start from.
 
 - [Every game](#every-game)
 - [Phones](#phones)
@@ -69,7 +70,7 @@ Each part says what players expect, what we learned, what to check, and which sa
 
 **Players expect** a board that always has a move, a clear goal, undo or a retry that costs nothing, and hints when they are stuck.
 
-**What we learned**
+**Some of what we learned**
 
 - **Pay for the match the player chose, not for luck.** Random swaps cleared nine or more tiles 27% of the time through falling tiles, and 4%
   through the match itself. Big rewards for a big number reward doing anything fast.
@@ -87,7 +88,7 @@ Each part says what players expect, what we learned, what to check, and which sa
 
 **Players expect** the same jump every time, a moment of grace after the edge, a checkpoint before the hard part, and a quick retry.
 
-**What we learned**
+**Some of what we learned**
 
 - **Move in fixed steps.** Otherwise a fast phone jumps higher than a slow one.
 - **Let a solver finish every level.** It finds the gap that is one pixel too wide before a player does.
@@ -103,7 +104,7 @@ Each part says what players expect, what we learned, what to check, and which sa
 **Players expect** foes that warn before they hit, a way to see where a shot came from, aim help on touch and gamepad, and to run, duck, dodge
 and reload with the usual keys.
 
-**What we learned**
+**Some of what we learned**
 
 - **A group that wakes together fires together.** Every bandit in our saloon shot at the same moment. Give each a pause of its own.
 - **Give every blow a warning.** A hit that nobody could see coming is not hard, only unfair.
@@ -120,7 +121,7 @@ and reload with the usual keys.
 
 **Players expect** hits they can feel, combos that are easy to start, a crowd that does not all attack at once, and a rival who can be read.
 
-**What we learned**
+**Some of what we learned**
 
 - **Nobody may end up out of reach in a locked fight.** One alley in ten had a thug behind a bin, and the fight could not end.
 - **A stun needs a break after it.** Without one, the first hit wins the fight.
@@ -137,7 +138,7 @@ and reload with the usual keys.
 **Players expect** to see where the next wave comes from and what it is, a pause, the range of each tower before they buy it, and a final wave
 that feels like one.
 
-**What we learned**
+**Some of what we learned**
 
 - **Pick a target the tower can hit.** Our nearest guard aimed at a flyer it could not reach, and stood idle while the wave walked past.
 - **Pressure must be where the player is fighting.** A battle can be won with half of it spent waiting.
@@ -154,7 +155,7 @@ that feels like one.
 
 **Players expect** the odds and the damage before they attack, the reach of every foe, an undo for a move, and losses that are their own fault.
 
-**What we learned**
+**Some of what we learned**
 
 - **Show what the whole turn costs, not only one attack.** Run the real rules on a copy, up to the foes' answer.
 - **"What if they stood there?" moves the whole party.** A copy of one hero left a ghost on the old square, and the rules counted it as a friend.
@@ -171,7 +172,7 @@ that feels like one.
 **Players expect** to see why money came and went, time they can stop and speed up, a next step that is always worth saving for, and rivals
 who play by the same rules.
 
-**What we learned**
+**Some of what we learned**
 
 - **Follow each good to somebody who buys it.** Research raised our supply while the customers stayed in the first era, so growth made nothing.
 - **A contest for the richest rewards doing nothing.** Money put to work counts against you. Score what the player did.
@@ -189,7 +190,7 @@ who play by the same rules.
 **Players expect** a preview before they build, roads that matter, people who come and go for a reason, and colors on the map that show what is
 missing. Without those colors the player is guessing.
 
-**What we learned**
+**Some of what we learned**
 
 - **People should decide to move in.** The player makes room and gives reasons. The city grows by itself.
 - **Services need a reach and a limit.** A fire station that covers everything is only a price.
@@ -204,7 +205,7 @@ missing. Without those colors the player is guessing.
 
 **Players expect** rivals who want something, a reason for each war and each peace, a clock they can stop, and warnings for what matters.
 
-**What we learned**
+**Some of what we learned**
 
 - **Count real changes, not activity.** One of our worlds was busy for 29 decades without moving a single border.
 - **A rival who repeats the same defeat is not alive.** Remember what failed, wait, and try again only when something has changed.
@@ -219,7 +220,7 @@ missing. Without those colors the player is guessing.
 
 **Players expect** loot that makes them think, a journal that knows what is next, places that remember what they did, and skills they can feel.
 
-**What we learned**
+**Some of what we learned**
 
 - **Let a scripted player finish the story.** Random play never gets through a quest. Print the fights, the falls and the time for each floor.
 - **Check one branch at a time.** Two answers that lead to the same step passed a check of everything at once, and locked every real player.
@@ -237,7 +238,7 @@ missing. Without those colors the player is guessing.
 
 **Players expect** to pick one of three, combinations they discover, risks with a price on them, and a run that ends fast enough to start again.
 
-**What we learned**
+**Some of what we learned**
 
 - **Test with the deck a player really holds.** Ours was tested with the starter deck, which nobody still has in the fourth mission.
 - **A great-looking card can still be a bad buy.** Play the same runs with it, without it, and with something cheap instead.
@@ -254,7 +255,7 @@ missing. Without those colors the player is guessing.
 
 **Players expect** both halves: the match and the season. And clubs that draft, trade and grow old by the same rules as theirs.
 
-**What we learned**
+**Some of what we learned**
 
 - **Run sixty seasons, not one.** A small league ran out of players, slowly, and a one-season test could not see it.
 - **Build each season new, and copy over what should stay.** Patching the old one gave saves that would not load.
@@ -269,7 +270,7 @@ missing. Without those colors the player is guessing.
 
 **Players expect** that the same shot does the same thing, and that a level can be won without luck.
 
-**What we learned**
+**Some of what we learned**
 
 - **Browsers round some math differently.** The same crash ended differently in two of them, until we replaced those functions.
 - **Save the shot, not the crash.** Loading fires it again.

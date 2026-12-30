@@ -2,7 +2,7 @@
 import { debug, input, rendercanvas, runtime, storage } from './sdk.js'
 import { bird, farm } from './rules.js'
 import { LEVELS } from './levels.js'
-import { loadArt, painter } from './draw.js'
+import { aimOf, loadArt, painter } from './draw.js'
 import { sounds } from './sound.js'
 
 const $ = id => document.getElementById(id)
@@ -113,13 +113,13 @@ $('view').addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse') device = 'touch'
   if (screen !== 'play' || drag || e.button) return
   if (state.shot) return fire() // In the air a tap bursts the melon.
-  if (ready()) { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; $('view').setPointerCapture?.(e.pointerId) }
+  if (ready()) { drag = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false }; $('view').setPointerCapture?.(e.pointerId) }
 })
 $('view').addEventListener('pointermove', e => {
   if (drag?.id !== e.pointerId) return
-  const dx = drag.x - e.clientX, dy = e.clientY - drag.y, far = Math.hypot(dx, dy)
-  drag.far = far > 24 // Closer than this is a change of mind.
-  if (drag.far) aim = { angle: between(Math.atan2(dy, dx) * 1800 / Math.PI, 0, 850), power: between((far - 24) / Math.min(190, innerWidth * 0.36) * 1000, 0, 1000) }
+  const next = aimOf(drag.x - e.clientX, e.clientY - drag.y, Math.min(190, innerWidth * 0.36))
+  Object.assign(drag, { toX: e.clientX, toY: e.clientY, far: !!next }) // Letting go close to the start is a change of mind.
+  if (next) aim = next
 })
 for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) $('view').addEventListener(kind, e => { if (drag?.id !== e.pointerId) return; const go = drag.far && kind === 'pointerup'; drag = null; if (go) fire() })
 input.onPress($('burst'), fire)
@@ -163,7 +163,7 @@ function frame(now) {
     if ($('hint').textContent !== hint) $('hint').innerHTML = hint ? `<span>${hint}</span>` : ''
   }
   $('burst').hidden = !(screen === 'play' && device === 'touch' && state.shot?.kind === 'melon' && state.shot.tap === null)
-  paint.scene(state, before, screen === 'play' ? game.alpha : 1, ready() && (drag?.far || held) ? aim : null, now, calm)
+  paint.scene(state, before, screen === 'play' ? game.alpha : 1, ready() && (drag?.far || held) ? { ...aim, grip: drag?.far ? drag : null } : null, now, calm)
 }
 
 try {

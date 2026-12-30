@@ -163,9 +163,10 @@ export async function painter(host, sight, look, quality, on) {
   const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer, art: './art/townspeople/', style: drawn(look), quality: detail(quality), weapons: { lantern: held(own.lantern, 'mage', [0, 0.75]) } })
   /** Those without a name, for the street, the shops and the houses. The habit is the healer's. */
   const townsfolk = folk.dealt({ era: 'medieval', role: 'civilian', count: 18, seed: 12 }).filter(who => who.look !== LOOKS.healer.who.look)
-  // Every outfit is loaded before anybody needs it, so nobody comes late to a shop or a fight.
-  const warm = () => Promise.all([...folk.looks().map(look => ({ look })), ...Object.values(LOOKS).map(l => l.who)].map(async who => { const p = folk.make(who, { moves: who.weapon ? MOVES : [] }); await p.ready; p.dispose() }))
-  await warm()
+  // Every outfit is made ready before anybody needs it, so nobody comes late to a shop or a fight. The town loads at the same time: `show` waits for both.
+  const warm = () => folk.prepare([...folk.looks().map(look => ({ look })), ...Object.values(LOOKS).map(l => l.who)].map(who => ({ who, moves: who.weapon ? MOVES : [] })))
+  let everybody = warm()
+  everybody.catch(() => {})
 
   let crew = new Map(), shown = '', busy = null, seenAt = -1, floats = [], talking = null, seenNow = null, ping = null, skilled = null
   // Fights have a clock of their own, in milliseconds. It runs faster when the player wants to see them faster.
@@ -682,13 +683,13 @@ export async function painter(host, sight, look, quality, on) {
     /** The same place in another look or quality. Both at once are one piece of work. */
     async dress(run, look, quality) {
       busy = look; shown = ''; soften(look)
-      try { folk.restyle(drawn(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await warm() } finally { busy = null }
+      try { folk.restyle(drawn(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await (everybody = warm()) } finally { busy = null }
       await this.show(run)
     },
     async show(run) {
       const key = keyOf(run)
       busy = key
-      try { await view.show(run ? regionOf(run) : home, run?.at ?? home.start); if (run) await gather(run); mood(run); await view.prepare(); shown = key; const street = !run || run.at.door === null; cam.pitch = street ? -0.86 : -0.98; cam.wide = street ? 1.3 : 1 } finally { busy = null }
+      try { await Promise.all([view.show(run ? regionOf(run) : home, run?.at ?? home.start), everybody]); if (run) await gather(run); mood(run); await view.prepare(); shown = key; const street = !run || run.at.door === null; cam.pitch = street ? -0.86 : -0.98; cam.wide = street ? 1.3 : 1 } finally { busy = null }
     },
     /** How many squares fit across and up the screen for each step the camera is away. */
     span() { const high = 2 * Math.tan(camera.fov * Math.PI / 360) * cam.wide; return { wide: high * camera.aspect, deep: high / -Math.sin(cam.pitch) } },

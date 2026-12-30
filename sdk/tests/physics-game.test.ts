@@ -8,7 +8,7 @@ import { tmpTestDir } from './tmp-test-dir.js'
 const dir = join(tmpTestDir('sdk-physics-'), 'farm')
 sdkCommand(['new', 'farm', dir, '--starter', 'physics'], process.cwd())
 const load = (f: string) => import(/* @vite-ignore */ pathToFileURL(join(dir, f)).href) as Promise<any>
-const [{ farm, bird, launch, KINDS, LONGEST }, { LEVELS }, { path }, exact] = await Promise.all(['rules.js', 'levels.js', 'draw.js', 'planck.js'].map(load))
+const [{ farm, bird, launch, KINDS, LONGEST }, { LEVELS }, { path, aimOf }, exact] = await Promise.all(['rules.js', 'levels.js', 'draw.js', 'planck.js'].map(load))
 
 const open = (level: number) => farm.step({ ...farm.init(), open: LEVELS.length - 1 }, [{ type: 'start', args: level }])
 const fire = (s: any, [angle, power]: number[]) => farm.step(structuredClone(s), [{ type: 'fire', args: [angle, power] }])
@@ -41,6 +41,27 @@ test('a save in the middle of any shot goes on exactly as if nobody had left', (
     expect(next.view()).toEqual(half.view())
     next.resume(); expect(go(next, 400 - at).view()).toEqual(whole)
   }
+})
+
+test('a pumpkin on the head of a crow counts', () => {
+  // The owner's own four shots in the Hay Loft, from a play log. The last one came down on the head of a crow, and nothing happened.
+  let s = open(1)
+  for (const aim of [[421, 310], [382, 424], [312, 493]]) s = finish(fire(s, aim))
+  expect(s.pieces.filter((p: any) => bird(p.k)).length).toBe(1)
+  expect(finish(fire(s, [451, 348])).end).toBe('won')
+  // In the open: the shot rolls into both. The crow goes, the king needs a beating.
+  const field = { ...open(1), pieces: [{ k: 'crow', x: 13, y: 0.4, a: 0, hurt: 0 }, { k: 'king', x: 17, y: 0.62, a: 0, hurt: 0 }] }
+  expect(finish(fire(field, [100, 200])).pieces.map((p: any) => p.k)).toEqual(['king'])
+})
+
+test('the aim follows the drag without a jump, whichever way it is drawn', () => {
+  expect(aimOf(10, 10, 190)).toBeNull()
+  expect(aimOf(100, 60, 190)).toEqual({ angle: 310, power: 487 })
+  expect(aimOf(-100, -60, 190)).toEqual(aimOf(100, 60, 190)) // Pushed forward instead of pulled back.
+  // Half a turn around the start, a degree at a time: from too flat over the whole range to too steep.
+  const turn = Array.from({ length: 170 }, (_, i) => aimOf(100 * Math.cos((i - 40) * Math.PI / 180), 100 * Math.sin((i - 40) * Math.PI / 180), 190).angle)
+  expect(turn[0]).toBe(0); expect(turn[169]).toBe(850)
+  turn.slice(1).forEach((a, i) => expect(a - turn[i]).toBeGreaterThanOrEqual(0)); turn.slice(1).forEach((a, i) => expect(a - turn[i]).toBeLessThanOrEqual(11))
 })
 
 test('the dots of the aiming line are where the pumpkin really flies', () => {

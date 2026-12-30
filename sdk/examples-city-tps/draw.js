@@ -80,15 +80,16 @@ export async function painter(host, sight, rim, look, quality) {
   const ray = { person: folk.make(LOOKS.ray.who, { moves: movesOf(LOOKS.ray) }), look: LOOKS.ray, x: 0, y: 0, ...still() }
   let tool = ''
   const take = id => { if (tool !== id) { tool = id; return ray.person.arm(HELD[id] ?? null) } }
-  // Every outfit is loaded before anybody needs it, so nobody comes late to a shop or a fight.
+  // Every outfit is made ready before anybody needs it, so nobody comes late to a shop or a fight. The town loads at the same time: `show` waits for both.
   const warm = async () => {
-    await Promise.all([...folk.looks({ era: 'nineties', role: 'civilian' }), 'fifties-soda-jerk'].map(look => ({ who: { look } })).concat(Object.values(LOOKS)).map(async look => { const p = folk.make(look.who, { moves: look.does ? movesOf(look) : [] }); await p.ready; p.dispose() }))
+    await folk.prepare([...folk.looks({ era: 'nineties', role: 'civilian' }), 'fifties-soda-jerk'].map(look => ({ who: { look } })).concat(Object.values(LOOKS)).map(look => ({ who: look.who, moves: look.does ? movesOf(look) : [] })))
     // The last one is the one he had: a paused game draws only one picture after this.
     const last = tool || 'nailer'
     tool = ''
     for (const id of [...GUN_LIST, last]) await take(id)
   }
-  await warm()
+  let everybody = warm()
+  everybody.catch(() => {})
 
   // ---- Many of one kind, one draw call each ----
   const matrix = new THREE.Matrix4(), place = new THREE.Vector3(), size = new THREE.Vector3(), spin = new THREE.Quaternion(), angles = new THREE.Euler(0, 0, 0, 'YXZ'), crowd = []
@@ -507,7 +508,7 @@ export async function painter(host, sight, rim, look, quality) {
     /** The same place in another look or quality. Both at once are one piece of work. */
     async dress(run, look, quality) {
       busy = look; shown = ''
-      try { folk.restyle(inked(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await warm() } finally { busy = null }
+      try { folk.restyle(inked(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await (everybody = warm()) } finally { busy = null }
       await this.show(run)
     },
     /** Builds the map the player is on. The city is kept while inside, so stepping out is quick. */
@@ -515,7 +516,7 @@ export async function painter(host, sight, rim, look, quality) {
       const key = keyOf(run), region = run ? regionOf(run) : home, at = run?.at ?? home.start
       busy = key
       try {
-        await view.show(region, at)
+        await Promise.all([view.show(region, at), everybody])
         // It is night. Rooms are lit, but not like an operating table.
         renderer.toneMappingExposure = at.door === null ? 1 : 0.62
         if (run) {

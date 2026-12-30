@@ -88,9 +88,10 @@ export async function painter(host, look, quality) {
   }
   const drawn = look => library.styleOf('modern', STYLES[look][1].art), detail = quality => quality === 'high' ? 'medium' : quality
   const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer, art: './art/townspeople/', style: drawn(look), quality: detail(quality), weapons })
-  // Everybody is loaded before the first fight, so nobody comes late to one.
-  const warm = () => Promise.all(Object.values(CAST).flatMap(c => c.some?.map(look => ({ look })) ?? [c.who]).map(async who => { const p = folk.make(who, { moves: MOVES }); await p.ready; p.dispose() }))
-  await warm()
+  // Everybody is made ready before the first fight, so nobody comes late to one. The town loads at the same time: `show` waits for both.
+  const gather = () => folk.prepare(Object.values(CAST).flatMap(c => c.some?.map(look => ({ look })) ?? [c.who]).map(who => ({ who, moves: MOVES })))
+  let everybody = gather()
+  everybody.catch(() => {})
   const fx = placesview.createEffects({ THREE, parent: actors, drawn: true })
 
   // ---- Many of one kind, one draw call each ----
@@ -336,7 +337,7 @@ export async function painter(host, look, quality) {
     /** The same place in another look or quality. Both at once are one piece of work. */
     async dress(run, look, quality) {
       busy = look; shown = ''
-      try { folk.restyle(drawn(look)); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await warm() } finally { busy = null }
+      try { folk.restyle(drawn(look)); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await (everybody = gather()) } finally { busy = null }
       await this.show(run)
     },
     async show(run) {
@@ -345,7 +346,7 @@ export async function painter(host, look, quality) {
         clear(); eye.set = false
         const { region } = placeOf(run)
         await view.setLight(alleyOf(run).light)
-        await view.show(region, run.inside ? { door: 'room', level: 0 } : region.start)
+        await Promise.all([view.show(region, run.inside ? { door: 'room', level: 0 } : region.start), everybody])
         // The graphics chip gets ready behind the curtain too, or the first steps in a new place stand still.
         mood(run)
         await view.prepare()
