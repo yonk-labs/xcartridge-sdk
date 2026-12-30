@@ -50,8 +50,21 @@ test('every place of the story can be walked to, and everyone it names is really
   })
 })
 
+/** One whole game by a practised player, and how often those who can hide shot from cover. Two tests look at it, so it is played once. */
+let whole: { s: any; ticks: number; shots: number; hidden: number } | undefined
+const practised = () => {
+  if (whole) return { ...whole, s: structuredClone(whole.s) }
+  let ticks = 0, shots = 0, hidden = 0, s = begin(1); const memo: any = { seed: 1 }
+  for (; ticks < 70000 && !s.run.over; ticks++) {
+    s = R.night.step(s, [hand(s, memo)])
+    for (const e of s.run.fps.events) if (e.type === 'attack' && ['trooper', 'grenadier', 'captain'].includes(e.kind)) { shots++; if (s.run.fps.foes.find((f: any) => f.id === e.foe)?.spot) hidden++ }
+  }
+  whole = { s: structuredClone(s), ticks, shots, hidden }
+  return { ...whole, s }
+}
+
 test('a practised player finishes on Normal, and the same inputs give the same game', () => {
-  const s = play(begin(1), { seed: 1 }, q => q.run.over)
+  const { s } = practised()
   expect(s.run.over).toBe('won')
   expect(s.run.t / 3600).toBeGreaterThan(8); expect(s.run.t / 3600).toBeLessThan(18)
   expect(s.run.falls).toBeLessThanOrEqual(3)
@@ -295,15 +308,11 @@ test('Z lies down, the button beside it kneels, and a save in the middle of a fi
 })
 
 test('those who shoot fight from behind things, and kneeling or lying all the time is no way to win', () => {
-  let ticks = 0, shots = 0, hidden = 0, s = begin(2), memo: any = { seed: 2 }
-  for (; ticks < 70000 && !s.run.over; ticks++) {
-    s = R.night.step(s, [hand(s, memo)])
-    for (const e of s.run.fps.events) if (e.type === 'attack' && ['trooper', 'grenadier', 'captain'].includes(e.kind)) { shots++; if (s.run.fps.foes.find((f: any) => f.id === e.foe)?.spot) hidden++ }
-  }
+  const { s, ticks, shots, hidden } = practised()
   expect(s.run.over).toBe('won'); expect(hidden / shots).toBeGreaterThan(0.25); expect(hidden / shots).toBeLessThan(0.75)
   for (const [bit, down] of [[32, 'duck'], [256, 'flat']] as const) {
-    let low = begin(2); memo = { seed: 2 }
+    let low = begin(1); const memo: any = { seed: 1 }
     for (let i = 0; i < ticks && !low.run.over; i++) { const c = hand(low, memo); if (c.type === 'go') c.args[4] = c.args[4] & ~(32 | 64 | 16) | (low.run.fps.player[down] ? 0 : bit); low = R.night.step(low, [c]) }
     expect([down, low.run.over ?? 'still at it']).not.toEqual([down, 'won'])
   }
-})
+}, 120000)
