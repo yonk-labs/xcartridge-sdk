@@ -9,18 +9,18 @@ const WORDS = { mainstreet: 'Main Street', openland: 'Open land' }, title = text
 // ---- What is asked for. It lives in the address, so a link shows the same map to somebody else. ----
 const CHOICES = {
   era: places.ERAS, setting: places.TOWN_SHAPES.settings, size: places.TOWN_SHAPES.openland.sizes, type: ['any', ...places.TOWN_SHAPES.types],
-  hills: places.TOWN_SHAPES.openland.hills, terrain: ['any', ...places.TOWN_SHAPES.openland.terrains], water: places.TOWN_SHAPES.waters, condition: ['intact', 'wartorn'], vehicles: ['1', '0.5', '0.1', '0'],
+  hills: places.TOWN_SHAPES.openland.hills, bases: places.TOWN_SHAPES.openland.bases, terrain: ['any', ...places.TOWN_SHAPES.openland.terrains], water: places.TOWN_SHAPES.waters, condition: ['intact', 'wartorn'], vehicles: ['1', '0.5', '0.1', '0'],
   density: ['low', 'medium', 'high'], halls: ['closed', 'open'], flooding: places.TOWN_SHAPES.floodings,
 }
 // These change the picture, not the map.
 const VIEWS = { light: ['day', 'sunset', 'night', 'storm', 'lightning'], quality: ['', 'high', 'medium', 'low'], plants: ['', 'lush', 'simple', 'off'] }
-const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', density: 'Houses, trees or ruins', halls: 'Large halls', flooding: 'Trenches', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }, LIGHT = { lightning: 'Storm with lightning' }
+const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', density: 'Houses, trees or ruins', halls: 'Large halls', flooding: 'Trenches', bases: 'Level ground at a start', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }, LIGHT = { lightning: 'Storm with lightning' }
 const NAMED = { vehicles: VEHICLES, density: { low: 'Few', medium: 'Some', high: 'Many' }, halls: { open: 'Open, to walk through' }, flooding: { mixed: 'South flooded', wet: 'Both flooded' } }
 // Only these places have halls, trenches or a choice of hills.
-const ONLY = { halls: 'industrial', flooding: 'battlefield', hills: 'openland' }
+const ONLY = { halls: 'industrial', flooding: 'battlefield', hills: 'openland', bases: 'openland' }
 /** What only open land has, and what every other place gets instead. */
 const WILD = { size: { giant: 'huge', vast: 'huge' }, terrain: { alien: 'any' } }
-const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', density: 'medium', hills: 'plateaus', halls: 'closed', flooding: 'dry', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
+const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', density: 'medium', hills: 'plateaus', bases: 'normal', halls: 'closed', flooding: 'dry', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
 for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
   if ((CHOICES[key] ?? VIEWS[key])?.includes(value)) asked[key] = value
   else if ((key === 'seed' || key === 'dig') && /^\d{1,9}$/.test(value)) asked[key] = Number(value)
@@ -44,14 +44,14 @@ try {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), styleName = () => Object.keys(STYLES).find(n => same(STYLES[n], style)) ?? (same(style, {}) ? '' : 'mine')
 const options = () => ({ seed: asked.seed, era: asked.era, setting: asked.setting, size: asked.size, ...(asked.type !== 'any' && { type: asked.type }), ...(asked.terrain !== 'any' && { terrain: asked.terrain }), ...(asked.water !== 'none' && { water: asked.water }),
   ...(asked.condition !== 'intact' && { condition: asked.condition }), ...(asked.vehicles !== '1' && { vehicles: Number(asked.vehicles) }), ...(asked.density !== 'medium' && { density: asked.density }),
-  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }), ...(asked.setting === ONLY.hills && asked.hills !== 'plateaus' && { hills: asked.hills }),
+  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }), ...(asked.setting === ONLY.hills && asked.hills !== 'plateaus' && { hills: asked.hills }), ...(asked.setting === ONLY.bases && asked.bases !== 'normal' && { bases: asked.bases }),
   ...(['downtown', 'city', 'street'].includes(asked.setting) && { stations: 'kerb' }) }) // what is picked here is for a new game
 const light = () => asked.light === 'lightning' ? 'storm' : asked.light, noir = () => typeof style.noir === 'string' ? { ink: style.noir } : style.noir
 const own = () => ({ id: 'my-place', name: title(asked.kind), place: { kind: asked.kind, size: asked.room, seed: asked.dig, ...(asked.look && { look: asked.look }), ...(asked.lamps && { light: asked.lamps }) } })
 
 // ---- The map on the screen ----
 let region = null, here = null, view = null, drawn = '', busy = Promise.resolve(), walking = false, waiting = 0, free = false, roof = false, near = null, leap = null
-/** What was blown up or cleared away in this town, in order: with the options, all a save needs. */
+/** What was built, blown up or cleared away in this town, in order: with the options, all a save needs. */
 let calls = []
 const eye = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, bird = { x: 0, y: 0, high: 60 }
 const say = text => { $('said').textContent = text }
@@ -119,10 +119,16 @@ function tap(at) {
   if (!how || !free || !at || here.door !== null) return
   if (how === 'fits') { $('where').textContent = places.canBuildAt(region, at.x - 1, at.y - 1, 4, 4) ? 'A house of 4 by 4 squares fits here.' : 'No house of 4 by 4 squares fits here.'; return }
   change(async () => {
-    const squares = places.destroyAt(region, at.x, at.y, how)
-    if (!squares.length) { $('where').textContent = how === 'blast' ? 'Nothing here breaks.' : 'There is nothing to clear here.'; return }
-    calls.push([at.x, at.y, how])
-    await view.redraw(squares)
+    let call = ['destroyAt', at.x, at.y, how], none = how === 'blast' ? 'Nothing here breaks.' : 'There is nothing to clear here.'
+    if (how === 'build') {
+      const [kind, facing, team] = [...$('making').querySelectorAll('select')].map(s => s.value), [w, h] = places.buildSize(kind, Number(facing)), x = at.x - w / 2 + 1, y = at.y - h / 2 + 1 // a tap is on its middle
+      if (eye.x > x - 1 && eye.x < x + w + 1 && eye.y > y - 1 && eye.y < y + h + 1) { $('where').textContent = 'You stand there yourself.'; return }
+      call = ['buildAt', x, y, kind, { facing: Number(facing), team: team === '' ? null : Number(team) }]; none = `${MAKES[kind] ?? title(kind)}: no room here. It needs level grass, ${w} by ${h} squares.`
+    }
+    const [name, ...rest] = call, squares = places[name](region, ...rest)
+    if (!squares.length) { $('where').textContent = none; return }
+    calls.push(call)
+    await view.redraw(squares, how === 'blast')
     if (!places.walkable(map(), eye.x, eye.y)) { const { x, y } = places.safeSpot(region, { ...here, x: eye.x, y: eye.y }); Object.assign(eye, { x, y, z: places.groundAt(map(), x, y) }) } // the bridge they stood on
     panel()
   })
@@ -135,6 +141,7 @@ function mode(walk) {
 }
 
 // ---- The panel ----
+const MAKES = { command: 'Command post', motorpool: 'Motor pool', lab: 'Science lab', power: 'Power plant', tower: 'Cannon tower', keep: 'Castle keep' }
 function choice(key, list, name, change, words = {}) {
   const label = document.createElement('label'), select = document.createElement('select')
   label.append(LABELS[key] ?? title(name)); select.dataset.key = key
@@ -145,6 +152,11 @@ function choice(key, list, name, change, words = {}) {
   return label
 }
 $('town').append(...Object.entries(CHOICES).map(([key, list]) => choice(key, list, key, town, NAMED[key] ?? {})))
+for (const [name, list] of [['Building', places.TOWN_SHAPES.buildable.map(k => [MAKES[k] ?? title(k), k])], ['Its front', [['Down', 0], ['Right', 1], ['Up', 2], ['Left', 3]]], ['Team', [['Red', 0], ['Blue', 1], ['Green', 2], ['Yellow', 3], ['None', '']]]]) {
+  const label = document.createElement('label'), select = document.createElement('select')
+  select.append(...list.map(([text, value]) => new Option(text, value))); label.append(name, select); $('making').append(label)
+}
+$('tap').onchange = () => { $('making').hidden = $('tap').value !== 'build' }
 const redraw = () => change(() => here && show(here))
 $('town').append(...Object.entries(VIEWS).map(([key, list]) => choice(key, list, key, redraw, { ...LIGHT, '': key === 'quality' ? 'Fits this device' : 'Fits the quality' })))
 $('place').append(choice('kind', places.PLACE_KINDS, 'kind', panel), choice('room', ['small', 'medium', 'large'], 'size', panel),
@@ -162,10 +174,11 @@ $('fold').onclick = () => {
 }
 const code = () => {
   const inside = here?.door === 'my-place', from = here && here.door !== null
-  return `import { makeRegion${calls.length ? ', destroyAt' : ''}${inside ? ', withPlace' : ''}${from ? ', enterPlace, placeAt' : ''} } from '@xcartridge/places'\n\n`
+  const used = [...new Set(calls.map(c => c[0]))].sort().join(', ')
+  return `import { makeRegion${used && ', ' + used}${inside ? ', withPlace' : ''}${from ? ', enterPlace, placeAt' : ''} } from '@xcartridge/places'\n\n`
     + (inside ? 'let' : 'const') + ` region = makeRegion(${JSON.stringify(options())})\n`
     + (inside ? `region = withPlace(region, ${JSON.stringify(own())})\n` : '')
-    + (calls.length ? `for (const [x, y, how] of ${JSON.stringify(calls)}) destroyAt(region, x, y, how)\n` : '')
+    + (used && `for (const [call, ...rest] of ${JSON.stringify(calls)}) ({ ${used} })[call](region, ...rest)\n`)
     + (from ? `const here = enterPlace(region, '${here.door}')\nconst map = placeAt(region, '${here.door}', ${here.level})\n` : '')
 }
 function panel() {
@@ -179,7 +192,7 @@ function panel() {
   if (!region || !here) return
   const inside = here.door !== null, now = map(), door = inside && places.doorOf(region, here.door)
   $('where').textContent = inside ? `${door.name === 'House' ? 'A home' : door.name}${now.levels > 1 ? `, floor ${here.level + 1} of ${now.levels}` : ''} · ${now.width} × ${now.height}` : `${title(asked.era)} ${(WORDS[asked.setting] ?? asked.setting).toLowerCase()} · ${now.width} × ${now.height} squares · ${region.doors.length} doors`
-  $('out').hidden = !inside; $('taps').hidden = inside
+  $('out').hidden = !inside; $('taps').hidden = inside; $('making').hidden = inside || $('tap').value !== 'build'
   feel()
   $('floors').replaceChildren(...inside && now.levels > 1 ? Array.from({ length: now.levels }, (_, level) => {
     const button = document.createElement('button')
@@ -378,4 +391,4 @@ panel()
 town()
 requestAnimationFrame(frame)
 // For the browser test.
-window.mapTable = { ready: () => busy, region: () => region, here: () => here, eye, bird, view: () => view, walking: () => walking, style: () => style }
+window.mapTable = { under, ready: () => busy, region: () => region, here: () => here, eye, bird, view: () => view, walking: () => walking, style: () => style }

@@ -39,10 +39,11 @@ export type PlaceView = {
   actors: any
   /** Shows the map someone at `spot` is on. It builds only when that is another map, and says whether it did. */
   show(region: Region, spot: Pick<Spot, 'door' | 'level'>): Promise<boolean>
-  /** Shows what `destroyAt` changed: hand it the squares that returned, from one hit or from several. The camera stays where it is, and only the parts
-   *  that were hit are drawn again. For somebody inside, it is drawn when they come out. After loading a save, `show` first, then repeat the hits
-   *  and hand all their squares to one `redraw`. The other way round, a field can have another crop than before. */
-  redraw(squares: [number, number][]): Promise<void>
+  /** Shows what `destroyAt`, `buildAt` or `updateAt` changed: hand it the squares that returned, from one call or from several. With `falling`, what was
+   *  destroyed comes down in pieces. The camera stays where it is, and only the parts that changed are drawn again. For somebody inside, it is drawn
+   *  when they come out. After loading a save, `show` first, then repeat the calls and hand all their squares to one `redraw`. The other way round, a
+   *  field can have another crop than before. */
+  redraw(squares: [number, number][], falling?: boolean): Promise<void>
   /** Changes the style and draws the place again. It takes as long as a door. */
   restyle(style: PlaceStyle): Promise<void>
   /** Changes the quality, for a settings menu, and draws the place again. Without `plants` those follow the quality. */
@@ -240,7 +241,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
         drop(world.group); world.group = null
         const hall = next.town.factory
         let roofless = !!hall && !!leaveOut?.({ name: 'Factory', kind: 'factory', landmark: true, floors: 1, x: hall.left * 2, y: hall.front * 2, w: (hall.right - hall.left + 1) * 2, h: (hall.back - hall.front + 1) * 2, door: [hall.left * 2, hall.bay * 2] }, next)
-        const drawing: Town & { art?: string; open?: Set<Building> } = { ...next.town, get before() { return next.town.before }, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
+        const drawing: Town & { art?: string; open?: Set<Building> } = { ...next.town, get before() { return next.town.before }, get placed() { return next.town.placed }, get pads() { return next.town.pads }, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
         // Those you walk into keep their walls and floor, and lose the roof.
         for (const b of drawing.open ?? []) if (next.map.land || b.hall) { roofless = true; drawing.open!.delete(b) }
         await engine.show3d(host, drawing, !roofless, light, quality, plants ?? (engine.artOf(drawing) ? 'off' : { high: 'lush', medium: 'simple', low: 'off' }[quality]), 0, Number(style.exaggerate ?? 0))
@@ -277,11 +278,11 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       const mine = wanted = { next, spot }
       return queue(() => wanted === mine)
     },
-    redraw(squares) {
+    redraw(squares, falling = false) {
       const turn = line.then(async () => {
         if (!squares.length || !of) return
         if (map) { owed.push(...squares); return }
-        await world.redraw(squares)
+        await world.redraw(squares, falling)
         dress(); trail.reset(true)
       })
       line = turn.catch(() => {})

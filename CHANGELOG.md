@@ -2,6 +2,23 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.35
+
+Added:
+
+- **Buildings a game can place one at a time.** `buildAt` puts up barracks, a tent, a command post, a motor pool, a factory, a refinery, a lab, a power plant, a castle keep, a
+  tower, a turret, a gate, walls, fences or sandbags, on open land, a battlefield or free grass in a town. Each has three styles, 16 team colours and building stages.
+- **`canPlaceAt`** says whether one fits, **`updateAt`** finishes, captures or opens it, **`builtAt`** says where it stands and where its units come out, and **`buildSize`** how
+  much room it takes. `destroyAt` leaves a wreck, or the ground from before.
+- **`view.redraw(squares, true)`** lets what was destroyed fall apart. A pillbox leaves broken walls over a crater.
+- **`bases: 'large'`** in `makeRegion` gives each start of open land more level ground.
+- **On the map page:** a tap that builds. **Copy code** includes what was built.
+
+Changed:
+
+- `canSee` on open land knows what `buildAt` put there.
+- The four city games may have 50 KB more script. The models of the buildings are 17 KB when compressed.
+
 ## 2.0.0-alpha.34
 
 Added:

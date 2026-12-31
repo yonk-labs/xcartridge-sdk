@@ -124,8 +124,9 @@ try {
       const { places } = await import('./sdk.js'), { eye, region, here } = window.mapTable, { deck } = places.placeAt(region(), here().door), s = deck.stairs[0], dx = Math.sign(s.head.x - s.foot.x), dy = Math.sign(s.head.y - s.foot.y)
       Object.assign(eye, { x: s.x + s.w / 2 - dx * (s.w / 2 + 0.5), y: s.y + s.h / 2 - dy * (s.h / 2 + 0.5), z: 0, yaw: Math.atan2(dy, dx) }); return deck.height
     })
-    if (phone) { await tools(false); const cdp = await context.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] }); await touch('touchStart', 90, 600); await touch('touchMove', 90, 540); await page.waitForTimeout(2600); await touch('touchEnd'); await tools(true) }
-    else { await page.locator('#view').click(); await page.keyboard.down('KeyW'); await page.waitForTimeout(2600); await page.keyboard.up('KeyW') }
+    const up = () => page.waitForFunction(high => window.mapTable.eye.z === high, climbed, { timeout: 15000 }) // a slow computer walks slower
+    if (phone) { await tools(false); const cdp = await context.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] }); await touch('touchStart', 90, 600); await touch('touchMove', 90, 540); await up(); await touch('touchEnd'); await tools(true) }
+    else { await page.locator('#view').click(); await page.keyboard.down('KeyW'); await up(); await page.keyboard.up('KeyW') }
     await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: window.mapTable.eye.yaw + Math.PI * 0.8, pitch: -0.45 })); await page.waitForTimeout(300) // turned to look back over the hall
     await shot('catwalk'); assert.equal(await page.evaluate(() => window.mapTable.eye.z), climbed, 'the walker stands on the catwalk')
     await page.selectOption('[data-key=setting]', 'factory'); await settled(); await shot('factory'); assert.match(await where(), /^Modern factory/); assert.ok(await colours() > 60, 'the factory is drawn')
@@ -148,19 +149,25 @@ try {
     await press('#above'); await page.selectOption('[data-key=setting]', 'openland'); await page.selectOption('[data-key=water]', 'river'); await settled(); await shot('openland'); assert.match(await where(), /^Modern open land · 144 × 104 squares · 0 doors$/)
     for (const [key, value] of [['hills', 'hilly'], ['terrain', 'desert'], ['terrain', 'alien']]) { await page.selectOption(`[data-key=${key}]`, value); await settled(); assert.ok(await colours() > 60, `${value} open land is drawn`) }
     await shot('alien')
-    const tapped = async (how, find) => {
+    const tapped = async (how, find, room = 0) => {
       await tools(true); await page.selectOption('#tap', how); await tools(false)
-      const at = await page.evaluate(async find => {
+      const at = await page.evaluate(async ([find, room]) => {
         const { places } = await import('./sdk.js'), { region, view, bird } = window.mapTable, { map, town } = region(), { camera, renderer } = view(), box = renderer.domElement.getBoundingClientRect()
-        // The square of that kind that is nearest to the middle of the picture, and where it is on the screen.
-        const all = map.tiles.flatMap((row, y) => row.flatMap((t, x) => t === places.TILE[find] ? [[x, y]] : [])).sort((a, b) => Math.hypot(a[0] - bird.x, a[1] - bird.y) - Math.hypot(b[0] - bird.x, b[1] - bird.y)), tall = [places.TILE.TREE, places.TILE.WALL, places.TILE.RAMPART]
-        // With nothing tall in front of it, or the tap would rightly go to that.
-        const [x, y] = all.find(([x, y]) => find === 'WALL' || Array.from({ length: 12 }, (_, i) => y + 2 + i).every(j => [-2, -1, 0, 1, 2].every(i => !tall.includes(map.tiles[j]?.[x + i]))))
-        const p = camera.position.clone().set((x + 0.5) / 2, places.groundAt(map, x + 0.5, y + 0.5) / 2 + 0.02, (y + 0.5) / 2).project(camera)
+        // The square of that kind nearest to the middle of the picture that a tap really reaches: nothing tall or no panel in front of it.
+        const all = map.tiles.flatMap((row, y) => row.flatMap((t, x) => t === places.TILE[find] ? [[x, y]] : [])).sort((a, b) => Math.hypot(a[0] - bird.x, a[1] - bird.y) - Math.hypot(b[0] - bird.x, b[1] - bird.y))
+        // What is left of it has to be in reach as well, so nothing tall stands close in front either.
+        const tall = [places.TILE.TREE, places.TILE.WALL, places.TILE.RAMPART], open = (x, y) => Array.from({ length: 12 }, (_, i) => y + 2 + i).every(j => [-2, -1, 0, 1, 2].every(i => !tall.includes(map.tiles[j]?.[x + i])))
+        let p; if (!all.some(([x, y]) => {
+          if (find !== 'WALL' && !open(x, y)) return false
+          p = camera.position.clone().set((x + 0.5) / 2, places.groundAt(map, x + 0.5, y + 0.5) / 2 + 0.02, (y + 0.5) / 2).project(camera)
+          const at = [box.left + (p.x + 1) / 2 * box.width, box.top + (1 - p.y) / 2 * box.height], hit = document.elementFromPoint(...at)?.closest('#view') && window.mapTable.under(...at)
+          return hit && map.tiles[hit.y][hit.x] === places.TILE[find] && (!room || places.canPlaceAt(region(), hit.x - 6, hit.y - 3, 'barracks'))
+        })) throw Error('no tap reaches ' + find)
         return { x: box.left + (p.x + 1) / 2 * box.width, y: box.top + (1 - p.y) / 2 * box.height, eye: camera.matrixWorld.elements.join(), pieces: view().scene.children.length }
-      }, find)
+      }, [find, room])
       if (phone) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y)
       await settled()
+      if (how === 'blast') { await shot('falling'); await page.waitForFunction(n => window.mapTable.view().scene.children.length === n, at.pieces) } // what was hit comes down, and is gone
       assert.deepEqual(await page.evaluate(() => { const { camera, scene } = window.mapTable.view(); return [camera.matrixWorld.elements.join(), scene.children.length] }), [at.eye, at.pieces], `${how}: the camera stays, and nothing is left behind`)
     }
     const count = tile => page.evaluate(async t => { const { places } = await import('./sdk.js'); return window.mapTable.region().map.tiles.flat().filter(v => v === places.TILE[t]).length }, tile), trees = await count('TREE')
@@ -169,8 +176,15 @@ try {
     assert.deepEqual([await count('CRATER'), await count('RUBBLE')], [0, 0], 'and cleared away')
     await tapped('blast', 'WATER'); assert.equal(await where(), 'Nothing here breaks.'); await tapped('fits', 'WATER'); assert.equal(await where(), 'No house of 4 by 4 squares fits here.')
     // The code it hands out makes the same map again.
-    const same = () => page.evaluate(async () => { const { places } = await import('./sdk.js'), text = document.querySelector('#code').textContent.replace(/^import .*$/m, '') + '\nreturn region'; return JSON.stringify(new Function('makeRegion', 'destroyAt', text)(places.makeRegion, places.destroyAt).map.tiles) === JSON.stringify(window.mapTable.region().map.tiles) })
-    assert.match(await page.locator('#code').textContent(), /destroyAt\(region, x, y, how\)/); assert.ok(await same(), 'the code gives this map')
+    const same = () => page.evaluate(async () => { const { places } = await import('./sdk.js'), text = document.querySelector('#code').textContent.replace(/^import .*$/m, '') + '\nreturn region'; return JSON.stringify(new Function('makeRegion', 'destroyAt', 'buildAt', text)(places.makeRegion, places.destroyAt, places.buildAt).map.tiles) === JSON.stringify(window.mapTable.region().map.tiles) })
+    assert.match(await page.locator('#code').textContent(), /import { makeRegion, destroyAt }/); assert.ok(await same(), 'the code gives this map')
+    // A building goes up where the tap was, is drawn, and comes down again.
+    const built = () => page.evaluate(() => (window.mapTable.region().town.placed ?? []).map(b => b.kind + (b.ruined ? ' wreck' : '')))
+    await page.evaluate(() => { document.querySelector('[data-key=bases]').value = 'large'; document.querySelector('[data-key=bases]').onchange() }); await settled()
+    const drawn = () => page.evaluate(() => window.mapTable.view().renderer.info.render.triangles), bare = await drawn()
+    await tapped('build', 'GRASS', 1); assert.deepEqual(await built(), ['barracks']); assert.ok(await drawn() > bare, 'the barracks are in the picture'); await shot('built')
+    assert.match(await page.locator('#code').textContent(), /import { makeRegion, buildAt }/); assert.ok(await same(), 'the code builds it too')
+    await tapped('build', 'WATER'); assert.match(await where(), /no room here/); await tapped('blast', 'WALL'); assert.deepEqual(await built(), ['barracks wreck']); await shot('wreck'); await tapped('bulldoze', 'RUBBLE'); assert.deepEqual(await built(), []); assert.ok(await same(), 'and takes it away')
     await tools(true); await page.selectOption('[data-key=size]', 'vast'); await settled(); assert.match(await where(), / · 408 × 294 squares/); assert.ok(await colours() > 60, 'the largest is drawn'); await shot('vast')
     // Back in a town the sizes and the ground of open land are gone. A house goes with its door.
     await page.selectOption('[data-key=setting]', 'town'); await settled(); assert.deepEqual(await page.evaluate(() => ['size', 'terrain'].map(k => document.querySelector(`[data-key=${k}]`).value)), ['huge', 'any'])

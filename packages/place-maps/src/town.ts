@@ -116,7 +116,7 @@ const CIVIC = {
 };
 const CIVIC_SIZES = { church: [9, 10, 8, 9], court: [9, 10, 7, 8], police: [7, 8, 6, 7], fire: [7, 9, 6, 7] };
 
-function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry', hills = 'plateaus', stations = 'grass' } = {}) {
+function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry', hills = 'plateaus', stations = 'grass', bases = 'normal' } = {}) {
   const S = SETTINGS[setting], strip = S.strip, area = (S.open ? LAND_AREA : SIZE_AREA)[size] || SIZE_AREA.huge;
   // In a strip the size is its length; how wide it is depends only on what runs down it.
   const W = Math.round((strip ? 112 : 72) * Math.sqrt(area));
@@ -171,7 +171,7 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
 
   if (S.open) {
     const town = { seed, era, density, type: 'village', setting, water: water === 'canals' ? 'river' : water, size, condition: 'intact',
-      terrain: LANDSCAPES.includes(terrain) ? terrain : 'woodland', hills: HILLS.includes(hills) ? hills : 'plateaus',
+      terrain: LANDSCAPES.includes(terrain) ? terrain : 'woodland', hills: HILLS.includes(hills) ? hills : 'plateaus', ...(bases === 'large' && { bases }),
       width: W, height: H, lot: null, tiles: g, buildings: [] };
     openMap(town, rand, int);
     return town;
@@ -1303,6 +1303,7 @@ const BATTLE_POSTS = { small: [0.5, 1], standard: [0.33, 0.67], large: [0, 0.5],
 const STEP = 2, STEEP = .8; // one plateau above the next; a square whose corners differ by more than STEEP is a cliff
 function openMap(town, rand, int) {
   const { width: W, height: H, tiles: g, hills, terrain, water } = town, cells = W * H, side = Math.sqrt(cells / (72 * 52));
+  const wider = town.bases === 'large' ? 5 : 0; // squares added all round to the level, clear ground at each start
   const corners = make => Array.from({ length: H + 1 }, (_, y) => Array.from({ length: W + 1 }, (_, x) => make(x, y)));
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   // Smooth noise from 0 to 1: random values on a coarse grid, eased from one to the next.
@@ -1348,11 +1349,17 @@ function openMap(town, rand, int) {
 
   // Starts: as far from each other as the land allows, with a little chance in it.
   const starts = [], spots = [];
-  for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) if (shore[y][x] >= 9) spots.push([x, y, 4 * rand()]);
+  // Larger bases keep 18 squares apart, so a map can have fewer of them, but never fewer than two. Where water takes the room they come closer to it.
+  const range = n => Math.max(...spots.map(s => s[n])) - Math.min(...spots.map(s => s[n]));
+  for (let dry = 9 + wider, m = 6 + wider; !spots.length || (wider && dry > 4 && Math.max(range(0), range(1)) < 20); dry--) {
+    spots.length = 0;
+    for (let y = m; y < H - m; y++) for (let x = m; x < W - m; x++) if (shore[y][x] >= dry) spots.push([x, y, 4 * rand()]);
+  }
   const room = spots.map(([x, y]) => Math.hypot(x - W / 2, y - H / 2));
-  while (starts.length < (town.size === 'small' ? 4 : 8)) {
+  while (starts.length < ({ small: 4, standard: wider ? 4 : 8 }[town.size] || 8) / (wider && town.size === 'small' ? 2 : 1)) {
     let best = 0;
     spots.forEach((s, i) => { if (room[i] + s[2] > room[best] + spots[best][2]) best = i; });
+    if (wider && starts.length > 1 && room[best] < 18) break;
     const [x, y] = spots[best];
     starts.push([x, y]);
     spots.forEach(([i, j], n) => { const d = Math.hypot(i - x, j - y); room[n] = starts.length === 1 ? d : Math.min(room[n], d); });
@@ -1364,9 +1371,9 @@ function openMap(town, rand, int) {
   const ramps = [];
   if (hills === 'plateaus') {
     const broad = noise(15), fine = noise(7), lie = corners((x, y) => broad(x, y) * .7 + fine(x, y) * .3);
-    const homes = corners(home), up = (x, y) => shore[y][x] > 3.5 && (homes[y][x] <= 6.6 || lie[y][x] > .52);
+    const homes = corners(home), up = (x, y) => shore[y][x] > 3.5 && (homes[y][x] <= 6.6 + wider || lie[y][x] > .52);
     const solid = open(up, 2.6), gaps = open((x, y) => !solid(x, y), 2.6), first = (x, y) => !gaps(x, y);
-    const rim = distance((x, y) => !first(x, y)), second = open((x, y) => rim[y][x] > 4.5 && homes[y][x] > 8 && lie[y][x] > .6, 2.6);
+    const rim = distance((x, y) => !first(x, y)), second = open((x, y) => rim[y][x] > 4.5 && homes[y][x] > 8 + wider && lie[y][x] > .6, 2.6);
     const level = corners((x, y) => first(x, y) ? second(x, y) ? 2 : 1 : 0);
     // Ramps, straight and four squares wide: first where they join two places, then a few more for each plateau.
     const zone = corners(() => -1), zones = [], flat = (x, y) => x < W && y < H && wet[y][x] !== 1 && [level[y][x + 1], level[y + 1][x], level[y + 1][x + 1]].every(l => l === level[y][x]);
@@ -1382,7 +1389,7 @@ function openMap(town, rand, int) {
       let fits = true;
       for (let t = -2; fits && t <= 7; t++) for (let s = -2; fits && s <= 2; s++) {
         const [i, j] = point(t, s), l = level[j]?.[i];
-        fits = i > 0 && j > 0 && i < W && j < H && shore[j][i] >= 1 && (t <= 0 ? l === top : t >= 5 ? l === top - 1 : l === top || l === top - 1) && (t <= 0 || homes[j][i] > 5.8);
+        fits = i > 0 && j > 0 && i < W && j < H && shore[j][i] >= 1 && (t <= 0 ? l === top : t >= 5 ? l === top - 1 : l === top || l === top - 1) && (t <= 0 || homes[j][i] > 5.8 + wider);
       }
       if (!fits) continue;
       const [a, b] = point(-1, 0), [c, d] = point(6, 0);
@@ -1402,10 +1409,10 @@ function openMap(town, rand, int) {
       return Math.min(Math.max(0, h) * Math.min(1, shore[y][x] / (steep ? 12 : 9)), slope * ford[y][x]);
     });
     // Level each start, and let the ground run up to it no steeper than a walk.
-    const seats = starts.map(([x, y]) => ({ x, y, h: Math.min(heights[y][x], slope * (.92 * shore[y][x] - 5.9)) })); // the distances run up to 8% long
-    for (let n = 0; n < seats.length; n++) for (const a of seats) for (const b of seats) if (a !== b) a.h = Math.min(a.h, b.h + slope * Math.max(0, Math.hypot(a.x - b.x, a.y - b.y) - 11.4));
+    const seats = starts.map(([x, y]) => ({ x, y, h: Math.min(heights[y][x], slope * (.92 * shore[y][x] - 5.9 - wider)) })); // the distances run up to 8% long
+    for (let n = 0; n < seats.length; n++) for (const a of seats) for (const b of seats) if (a !== b) a.h = Math.min(a.h, b.h + slope * Math.max(0, Math.hypot(a.x - b.x, a.y - b.y) - 11.4 - 2 * wider));
     heights = heights.map((row, y) => row.map((h, x) => {
-      for (const s of seats) { const reach = slope * Math.max(0, Math.hypot(x - s.x - .5, y - s.y - .5) - 5.7); h = clamp(h, s.h - reach, s.h + reach); }
+      for (const s of seats) { const reach = slope * Math.max(0, Math.hypot(x - s.x - .5, y - s.y - .5) - 5.7 - wider); h = clamp(h, s.h - reach, s.h + reach); }
       return Math.min(h, .4 * shore[y][x]);
     }));
   }
@@ -1438,7 +1445,7 @@ function openMap(town, rand, int) {
         const long = Math.hypot(i - x, j - y), other = part.get(key(i, j));
         if (long < 3 || other === undefined || other === n || (best && long >= best.long) || Math.abs(level(x, y) - level(i, j)) > .42 * long) continue;
         let fits = true; // dry, and straight out from a start instead of along its edge
-        for (let t = 0; fits && t <= long; t++) { const a = Math.round(x + (i - x) * t / long), b = Math.round(y + (j - y) * t / long); fits = shore[b][a] > 2 && home(a, b) > (t > 1 ? 6.6 : t ? 5.9 : 5); }
+        for (let t = 0; fits && t <= long; t++) { const a = Math.round(x + (i - x) * t / long), b = Math.round(y + (j - y) * t / long); fits = shore[b][a] > 2 && home(a, b) > (t > 1 ? 6.6 : t ? 5.9 : 5) + wider; }
         if (fits) best = { x, y, i, j, long };
       }
     }
@@ -1456,7 +1463,7 @@ function openMap(town, rand, int) {
 
   // Woods in groves and rocks in small groups. Starts, ramps and crossings stay clear.
   g.forEach((row, y) => row.forEach((t, x) => { if (t === T.FORD) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) clear.add(key(x + i, y + j)); }));
-  const free = (x, y) => g[y]?.[x] === T.GRASS && !clear.has(key(x, y)) && starts.every(([i, j]) => Math.hypot(x - i, y - j) > 5.2);
+  const free = (x, y) => g[y]?.[x] === T.GRASS && !clear.has(key(x, y)) && starts.every(([i, j]) => Math.hypot(x - i, y - j) > 5.2 + wider);
   const grove = noise(6), lie = g.map((row, y) => row.map((_, x) => grove(x, y))), dice = g.map(row => row.map(() => rand()));
   const cover = { low: .15, medium: .27, high: .4 }[town.density] * { woodland: 1, jungle: 1.3, desert: .4, alien: .7 }[terrain];
   const cut = lie.flat().sort((a, b) => b - a)[Math.floor(cells * cover)];
@@ -1465,19 +1472,19 @@ function openMap(town, rand, int) {
     const x = int(1, W - 2), y = int(1, H - 2);
     for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]].slice(0, int(1, 4))) if (free(x, y) && free(x + i, y + j)) g[y + j][x + i] = T.RAMPART;
   }
-  // Each start has wood and stone of its own within ten squares, on a side where they do not close it in.
+  // Each start has wood and stone of its own within ten squares, or as far again from a larger base, on a side where they do not close it in.
   const kept = new Set();
   for (const start of starts) for (const [kind, need] of [[T.RAMPART, 8], [T.TREE, 16]]) {
     const [x, y] = start, ring = [], reach = flood(start).size;
     let have = 0;
-    for (let j = y - 10; j <= y + 10; j++) for (let i = x - 10; i <= x + 10; i++) {
+    for (let j = y - 10 - wider; j <= y + 10 + wider; j++) for (let i = x - 10 - wider; i <= x + 10 + wider; i++) {
       const d = Math.hypot(i - x, j - y), t = g[j]?.[i];
-      if (d <= 10 && t === kind) { have++; kept.add(key(i, j)); }
-      if (d <= 9.5 && (free(i, j) || (kind === T.RAMPART && d > 5.2 && t === T.TREE))) ring.push([i, j, t]);
+      if (d <= 10 + wider && t === kind) { have++; kept.add(key(i, j)); }
+      if (d <= 9.5 + wider && (free(i, j) || (kind === T.RAMPART && d > 5.2 + wider && t === T.TREE))) ring.push([i, j, t]);
     }
     if (have >= need) continue;
     for (let turn = rand() * 6.283, tries = 0; tries < 9; tries++, turn += .7) {
-      const far = ([i, j]) => Math.hypot(i - x - 7.2 * Math.cos(turn), j - y - 7.2 * Math.sin(turn)), picked = ring.sort((a, b) => far(a) - far(b)).slice(0, need - have);
+      const far = ([i, j]) => Math.hypot(i - x - (7.2 + wider) * Math.cos(turn), j - y - (7.2 + wider) * Math.sin(turn)), picked = ring.sort((a, b) => far(a) - far(b)).slice(0, need - have);
       for (const [i, j] of picked) g[j][i] = kind;
       if (tries === 8 || flood(start).size > reach - need - 12) { for (const [i, j] of picked) kept.add(key(i, j)); break; }
       for (const [i, j, was] of picked) g[j][i] = was;
@@ -1508,14 +1515,105 @@ function openMap(town, rand, int) {
 }
 
 // Can something w by h squares stand here? Clear, dry and level enough. True to the map as it is now, also after destroy().
-function canBuild(town, x, y, w = 1, h = 1) {
+// Or for a kind of building and its turn: canBuild(town, x, y, 'barracks', 1). That also looks whether one can get to its door.
+function canBuild(town, x, y, w = 1, h = typeof w === 'string' ? 0 : 1) {
+  if (typeof w === 'string') {
+    const plan = planOf(w), turn = quarter(h), at = placer(plan, x, y, turn), v = plan.findIndex(r => r.includes('D')), [i, j] = at(plan[v]?.indexOf('D'), v + 1);
+    if (w in LINES) return town.tiles[y]?.[x] === T.GRASS && !atDoor(town, x, y); // on any slope
+    return canBuild(town, x, y, ...buildSize(w, turn)) && (v < 0 || v + 1 < plan.length || WALKABLE.has(town.tiles[j]?.[i]));
+  }
   if (!(w >= 1 && h >= 1 && town.tiles[y]?.[x] === T.GRASS)) return false; // also when one of them is not a number
   let low = Infinity, high = -Infinity;
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) {
-    if (town.tiles[j]?.[i] !== T.GRASS) return false;
+    if (town.tiles[j]?.[i] !== T.GRASS || atDoor(town, i, j)) return false;
     if (town.battlefield || town.wilderness || town.openland) for (const c of fieldCorners(town, i, j)) { low = Math.min(low, c); high = Math.max(high, c); }
   }
   return !(high - low > .4);
+}
+
+// What build() can place, seen from above with the front at the bottom: # solid, . yard to walk on, D the door, G the opening of a gate.
+const BUILDABLE = {
+  barracks: ['#######', '#######', '#######', '###D###'],
+  tent: ['###', '###', '###', '#D#'],
+  command: ['######', '######', '######', '######', '##D###'],
+  motorpool: ['########', '########', '###D####', '#......#', '........', '.##..##.', '.##..##.', '........'],
+  factory: ['########', '########', '########', '########', '########', '#####D##'],
+  refinery: ['###.#####', '###.#####', '###.#####', '.........', '###.##.##', '###.##.##', '#D#......'],
+  lab: ['######', '######', '######', '######', '######', '##D###'],
+  power: ['#######', '#######', '#######', '#######', '#######', '####D##'],
+  turret: ['##', '##'],
+  tower: ['###', '###', '###'],
+  keep: ['#######', '#######', '#######', '#######', '#######', '#######', '###D###'],
+  gate: ['#GG#'],
+  wall: ['#'], fence: ['#'], sandbags: ['#'],
+};
+const LINES = { wall: T.RAMPART, fence: T.FENCE, sandbags: T.COVER }, STYLES = ['old', 'modern', 'future'];
+const quarter = turn => ((Math.round(turn) || 0) % 4 + 4) % 4;
+const planOf = kind => { if (!Object.hasOwn(BUILDABLE, kind)) throw new Error(`build: ${kind} is not one of ${Object.keys(BUILDABLE).join(', ')}`); return BUILDABLE[kind]; };
+
+// How many squares it takes, for canBuild(). turn: which way the front faces, in quarter turns: 0 south, 1 west, 2 north, 3 east.
+function buildSize(kind, turn = 0) {
+  const plan = planOf(kind), size = [plan[0].length, plan.length];
+  return quarter(turn) % 2 ? size.reverse() : size;
+}
+
+// town.before keeps what stood on each changed tile of the new map.
+const changer = (town, changed) => (i, j, to) => { const g = town.tiles; if (g[j][i] !== to) { (town.before ||= {})[`${i},${j}`] ??= g[j][i]; g[j][i] = to; changed.push([i, j]); } };
+
+// Places one building with its top left square at x, y and returns the squares it changed: none when there is no room.
+// seed 0 is the standard building, any other a variation. stage: 0 a building site, 1 finished. to: [x, y], the far end of a wall.
+// From a plan to the map: u to the right and v towards the front become x and y.
+const placer = (plan, x, y, turn) => (u, v) => { const W = plan[0].length, H = plan.length; return [[x + u, y + v], [x + H - 1 - v, y + u], [x + W - 1 - u, y + H - 1 - v], [x + v, y + W - 1 - u]][turn]; };
+// The square in front of a door stays free while the building stands.
+const atDoor = (town, x, y) => !!town.placed?.some(b => b.exit && !b.ruined && b.exit[0] === x && b.exit[1] === y);
+function build(town, x, y, kind, { turn = 0, team = null, seed = 0, style, stage = 1, to } = {}) {
+  const plan = planOf(kind), line = LINES[kind], changed = [], put = changer(town, changed);
+  if (style !== undefined && !STYLES.includes(style)) throw new Error(`build: ${style} is not one of ${STYLES.join(', ')}`);
+  if (line && to) { // from square to square without cutting a corner
+    const [dx, dy] = [to[0] - x, to[1] - y].map(Math.abs), steps = dx + dy, all = [];
+    for (let n = 0, i = 0, j = 0; n <= steps; n++) {
+      all.push(...build(town, x + Math.sign(to[0] - x) * i, y + Math.sign(to[1] - y) * j, kind, { team, seed, style, stage }));
+      if (j >= dy || (i < dx && (i + .5) * dy < (j + .5) * dx)) i++; else j++;
+    }
+    return all;
+  }
+  turn = quarter(turn);
+  const [w, h] = buildSize(kind, turn), land = town.battlefield || town.wilderness || town.openland;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !canBuild(town, x, y, kind, turn)) return changed;
+  const place = placer(plan, x, y, turn);
+  const b = { kind, x, y, w, h, turn, style: style || styleOf(town.era), seed, team, stage };
+  let level = null;
+  if (land && !line) { // halfway between the lowest and the highest corner
+    let low = Infinity, high = -Infinity;
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) for (const c of fieldCorners(town, i, j)) { low = Math.min(low, c); high = Math.max(high, c); }
+    level = (low + high) / 2;
+  }
+  town.pads ||= {};
+  plan.forEach((row, v) => [...row].forEach((c, u) => {
+    const [i, j] = place(u, v);
+    put(i, j, line || { '.': T.FLOOR, G: T.RAMPART }[c] || T.WALL);
+    town.pads[`${i},${j}`] = level;
+    if (c === 'D') { b.door = [i, j]; b.exit = place(u, v + 1); }
+  }));
+  if (kind === 'gate') b.open = false;
+  (town.placed ||= []).push(b);
+  return changed;
+}
+const styleOf = era => ({ future: 'future', modern: 'modern', nineties: 'modern', comic: 'modern', fifties: 'modern' })[baseEra(era)] || 'old';
+const placedAt = (town, x, y) => town.placed?.find(b => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h);
+
+// Changes what stands at x, y: stage while it is being built, team when it is captured, open for a gate. Returns its squares, to redraw.
+function update(town, x, y, { stage, team, open }) {
+  const b = placedAt(town, x, y), squares = [];
+  if (!b || b.ruined) return squares;
+  if (stage !== undefined) b.stage = stage;
+  if (team !== undefined) b.team = team;
+  for (let j = b.y; j < b.y + b.h; j++) for (let i = b.x; i < b.x + b.w; i++) squares.push([i, j]);
+  if (open !== undefined && b.kind === 'gate') {
+    b.open = !!open;
+    for (const [i, j] of squares.slice(1, -1)) town.tiles[j][i] = open ? T.FLOOR : T.RAMPART;
+  }
+  return squares;
 }
 
 function battlefieldMap(town, rand, int, flooding) {
@@ -1667,6 +1765,8 @@ function battlefieldMap(town, rand, int, flooding) {
 }
 
 function fieldCorners(town,x,y) {
+  const pad = town.pads?.[`${x},${y}`]; // under a placed building the ground is level
+  if (pad != null) return [pad,pad,pad,pad];
   const {heights:h, trenches} = town.battlefield || town.wilderness || town.openland;
   if (town.battlefield && town.tiles[y][x]===T.PLAZA) {
     const inRow=r=>y>=r.y && y<r.y+r.h;
@@ -1738,6 +1838,7 @@ function lineOfSight(town, ax, ay, bx, by) {
       if (decks.some(t=>on(t,x,y))) continue; // a sentry leans over the rail, so their own deck hides nothing
       if (groundHeight(town,x,y)>=ray || tile===T.TREE || tile===T.RAMPART || tile===T.WALL) return false;
       if (tile===T.COVER) {
+        if (town.pads && `${Math.floor(x)},${Math.floor(y)}` in town.pads) { if (ray-groundHeight(town,x,y)<.54) return false; continue; } // placed sandbags
         if (ray<.54) return false;
         const low=town.battlefield.sandbags.some(([u,v])=>u===Math.floor(x) && v===Math.floor(y));
         if (!low && ray>.91 && ray<1.54) return false;
@@ -1764,10 +1865,17 @@ function destroy(town, x, y, how = 'blast') {
   if (how !== 'blast' && how !== 'bulldoze') throw new Error(`destroy: use 'blast' or 'bulldoze', not ${how}`);
   const { tiles: g, harbor, battlefield: field } = town, blast = how === 'blast', changed = [], tile = g[y]?.[x];
   const on = r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
-  // town.before keeps what stood on each changed tile, so a car does not turn when the road or the car beside it goes.
-  const put = (i, j, to) => { if (g[j][i] !== to) { (town.before ||= {})[`${i},${j}`] ??= g[j][i]; g[j][i] = to; changed.push([i, j]); } };
+  const put = changer(town, changed);
   const clear = r => { for (let j = r.y; j < r.y + r.h; j++) for (let i = r.x; i < r.x + r.w; i++) put(i, j, blast ? T.RUBBLE : T.GRASS); };
   if (tile === undefined || town.factory || [T.WATER, T.FORD, T.CLIFF].includes(tile) || (harbor && y >= harbor.shore)) return changed;
+  const own = placedAt(town, x, y);
+  if (own) { // blown up it stays as a wreck, bulldozed nothing is left of it
+    if (blast && own.ruined) return changed;
+    if (blast) own.ruined = true; else town.placed.splice(town.placed.indexOf(own), 1);
+    clear(own);
+    if (!blast) for (let j = own.y; j < own.y + own.h; j++) for (let i = own.x; i < own.x + own.w; i++) delete town.pads[`${i},${j}`];
+    return changed;
+  }
   const b = town.buildings.find(b => !b.gone && on(b)), tower = field?.towers.find(t => on(t) || on(t.stairs));
   if (b) {
     b[blast ? 'ruined' : 'gone'] = true;
@@ -1789,4 +1897,4 @@ function destroy(town, x, y, how = 'blast') {
   }
 }
 
-export { DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA, LANDSCAPES, LAND_AREA, HILLS, canBuild, destroy };
+export { DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA, LANDSCAPES, LAND_AREA, HILLS, BUILDABLE, LINES, STYLES, PLAYER_COLOURS, buildSize, build, update, placedAt, canBuild, destroy };

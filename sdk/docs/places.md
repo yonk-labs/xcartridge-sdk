@@ -39,6 +39,7 @@ console.log(checkRegion(region).length)                                  // => 0
 | `type` | `village`, `crossroads`, `walled` |
 | `terrain` | `woodland`, `desert`, `jungle`, and for `openland` also `alien`: the ground and what grows there. Left out, it suits the era |
 | `hills` | `plateaus`, `rolling`, `hilly`: the shape of `openland` |
+| `bases` | `large` gives each start of `openland` more level ground to build on |
 | `water` | `none`, `river`, `canals`, `lake`, `coast` |
 | `condition` | `intact`, `wartorn`. Ruins have no door: you walk in from the street |
 | `civic` | `auto`, or a list of `church`, `court`, `police`, `fire` |
@@ -164,7 +165,61 @@ console.log(canBuildAt(land, home.x, home.y, 6, 4))                      // => f
 - **A `CLIFF`** is too steep to walk or build on, and you see over it from high enough. A `FORD` is shallow water you can walk through.
 - **`TREE` and `RAMPART`** are single trees and rocks, so somebody can chop one down: see below.
 - **The largest maps** are 288 by 208 squares (`giant`) and 408 by 294 (`vast`). Making a vast one takes about half a second.
-- **`canSee` looks at the land** and not at what you built on it. Check your own buildings yourself.
+- **`canSee` knows the land** and what `buildAt` put on it. What you write in `map.tiles` yourself is yours to check.
+
+### Putting up buildings, one at a time
+
+`buildAt` puts a building on open land, on a battlefield or on free grass in a town. It blocks the way and the view at once, and the 3D view draws it.
+
+```js
+import { makeRegion, canPlaceAt, buildAt, updateAt, builtAt, destroyAt, buildSize } from '@xcartridge/places'
+
+const ask = { seed: 6, setting: 'openland', bases: 'large' }, land = makeRegion(ask), log = [], does = { buildAt, updateAt, destroyAt }
+const order = (call, ...rest) => { const squares = does[call](land, ...rest); if (squares.length) log.push([call, ...rest]); return squares }
+
+// The free spot nearest to the start.
+const { x: sx, y: sy } = land.start, spots = []
+for (let y = -28; y <= 28; y += 2) for (let x = -28; x <= 28; x += 2) if (canPlaceAt(land, sx + x, sy + y, 'barracks')) spots.push([sx + x, sy + y])
+const [x, y] = spots.sort((a, b) => Math.hypot(a[0] - sx, a[1] - sy) - Math.hypot(b[0] - sx, b[1] - sy))[0]
+
+order('buildAt', x, y, 'barracks', { team: 1, stage: 0 })                // a building site, which blocks the way already
+order('updateAt', x, y, { stage: 1 })                                    // finished
+const { kind, w, h, exit } = builtAt(land, x, y)
+console.log(kind, w, h, ...buildSize('barracks', 1))                     // => barracks 14 8 8 14
+console.log(exit.turn)                                                   // => 0
+// Units come out at `exit`, and look down the map.
+order('destroyAt', x, y, 'blast')                                        // a wreck to walk over
+order('destroyAt', x, y, 'bulldoze')                                     // and the ground is as it was
+
+const loaded = makeRegion(ask)                                           // after loading: the same options, then the same calls
+for (const [call, ...rest] of log) does[call](loaded, ...rest)
+console.log(JSON.stringify(loaded) === JSON.stringify(land))             // => true
+```
+
+| Kind | Squares | Good to know |
+| --- | --- | --- |
+| `barracks` | 14 x 8 | |
+| `tent` | 6 x 8 | The smallest with a door |
+| `command` | 12 x 10 | |
+| `motorpool` | 16 x 16 | People can walk in its yard |
+| `factory` | 16 x 12 | |
+| `refinery` | 18 x 14 | People can walk between the tanks |
+| `lab`, `power` | 12 x 12, 14 x 12 | |
+| `keep` | 14 x 14 | The tallest, with four towers |
+| `turret`, `tower` | 4 x 4, 6 x 6 | No door |
+| `gate` | 8 x 2 | `updateAt(land, x, y, { open: true })` opens it |
+| `wall`, `fence`, `sandbags` | 2 x 2 | One piece, or a line with `to: [x, y]`. The only ones that stand on a slope. People see over sandbags and through a fence |
+
+- **`x, y` is the top left corner,** and goes to an even square. For a tap, take off half of `buildSize`.
+- **`facing` is where the door is:** 0 down the map, 1 right, 2 up, 3 left, like every other turn here.
+- **An empty list means that nothing happened.** Take the money only when squares came back.
+- **`style`** is `old`, `modern` or `future`, and follows the era when you leave it out. `team` is one of 16 colours. `seed: 0` is the model players know at once, and
+  any other number changes details, never the size.
+- **Look first that nobody stands there.** The map does not know your people.
+- **Show each change** with `await view.redraw(squares)`, and a blast with `await view.redraw(squares, true)`: then the building falls apart. Give `stage` four or
+  five steps, not one in every frame.
+- **`TOWN_SHAPES.buildable`** has all the kinds, for a menu. `land.town.placed` lists what stands, in squares twice the size.
+- **Hit points, guns, money and what a building makes** are up to your game. A building has no inside.
 
 ### Blowing things up, and clearing the ground
 
@@ -191,20 +246,22 @@ console.log(JSON.stringify(loaded) === JSON.stringify(region))           // => t
 | On the square | `'blast'` | `'bulldoze'` |
 | --- | --- | --- |
 | A building, a hut or a watchtower | All of it is rubble | All of it is grass |
+| A building from `buildAt` | A wreck | The ground from before |
 | A tree, a rock, a fence, a car | Rubble | Clean ground |
 | Open ground, a road | A crater | Nothing |
 | Rubble, a crater | Nothing | Clean ground |
 | A bridge | Water | Water |
 | Water, a cliff, a trench | Nothing | Nothing |
 
-- **Save the options and the hits,** as above. A new game makes the region again, because `destroyAt` changes the one it gets.
+- **Save the options and the hits,** as above, in one list with what was built. A new game makes the region again, because `destroyAt` changes the one it gets.
 - **It returns the squares that changed,** for the 3D view: `await view.redraw(squares)`. It draws only the parts that were hit, so it takes about one
   frame, and the camera stays where it is.
 - **After loading, show the place first.** Then repeat the hits, and hand all their squares to one `redraw`. The other way round, a field can have
   another crop than before. That is only the picture: the map is the same.
 - **In a shooter,** make the world again from `shooterMap(region.map, things)` after a hit.
 - **What stays:** the hall of a `factory`, the cranes and cargo of a harbor, the hoops and nets of a park, and what a camp or a factory district has parked.
-- **Hit points, fire and falling walls** are up to your game. So is whoever was inside: `safeSpot` puts somebody whose house is gone at the start of the town.
+- **`view.redraw(squares, true)`** lets it come down in pieces.
+- **Hit points and fire** are up to your game. So is whoever was inside: `safeSpot` puts somebody whose house is gone at the start of the town.
 
 ### A street or an alley to fight through
 

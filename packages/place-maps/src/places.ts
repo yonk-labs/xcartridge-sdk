@@ -1,7 +1,7 @@
 // Towns you can walk, and what is behind each door. Rules only: nothing here draws.
 // A square is about 1.2 m everywhere, the scale of the interiors. The town generator works in squares twice that size,
 // so `region.map` is its town with every square split in four. Every position below is in small squares.
-import { CIVIC, ERAS as TOWN_ERAS, HILLS, LANDSCAPES, LAND_AREA, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, canBuild, destroy, fieldCorners, generate, groundHeight, lineOfSight } from './town.js'
+import { CIVIC, ERAS as TOWN_ERAS, HILLS, LANDSCAPES, LAND_AREA, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, build as raise, BUILDABLE, buildSize as sizeOf, canBuild, destroy, fieldCorners, generate, groundHeight, lineOfSight, placedAt, update } from './town.js'
 import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior, sees } from './interior.js'
 import { MILITARY, MOTORED, PROPS, SERVICE, SHAPE, VEHICLES } from './vehicles.js'
 
@@ -63,7 +63,20 @@ export type Town = { seed: number; era: Era; setting: string; size: string; cond
   /** Hills, cliffs and water of `openland`, where nothing is built. */
   openland?: { heights: number[][]; wet: number[] | Record<number, number> }
   /** What stood on each square that `destroyAt` changed, by `x,y`. It is not there until something is destroyed. */
-  before?: Record<string, number> }
+  before?: Record<string, number>
+  /** What `buildAt` put on the map. It is not there until something is built. */
+  placed?: Placed[]
+  /** The floor height under each of those squares. */
+  pads?: Record<string, number | null> }
+/** What `buildAt` can build. A `wall`, `fence` or `sandbags` is one large square, or a line with `to`. */
+export type Buildable = 'barracks' | 'tent' | 'command' | 'motorpool' | 'factory' | 'refinery' | 'lab' | 'power' | 'turret' | 'tower' | 'keep' | 'gate' | 'wall' | 'fence' | 'sandbags'
+/** `facing` is where its front with the door is. `team` is one of 16 colours, 0 to 15. `seed` 0 is the standard model, any other number a variation.
+ *  `stage` is how much is finished, 0 to 1. `style` follows the era when it is left out. `to` is where a line of wall, fence or sandbags ends. */
+export type BuildHow = { facing?: Turn; team?: number | null; seed?: number; style?: 'old' | 'modern' | 'future'; stage?: number; to?: [number, number] }
+/** A building as the town generator keeps it, in its large squares and with its own turns. `builtAt` gives it in the squares of the map. */
+export type Placed = { kind: Buildable; x: number; y: number; w: number; h: number; turn: number; style: string; seed: number; team: number | null; stage: number; door?: [number, number]; exit?: [number, number]; open?: boolean; ruined?: boolean }
+/** A building on the map. `exit` is where its units come out, facing away from the door. Turrets, towers, gates and walls have none. */
+export type Built = Omit<Placed, 'turn' | 'door' | 'exit'> & { facing: Turn; exit?: Spot }
 /** Any map a player walks on. `tiles[y][x]` is one of `TILE`. */
 export type PlayMap = { width: number; height: number; tiles: number[][]
   /** Only when the ground has hills: the town it belongs to, which knows how high they are. `groundAt`, `floorAt`, `canSee` and `shooterMap` read it. */
@@ -123,6 +136,8 @@ export type RegionOptions = {
   terrain?: 'woodland' | 'desert' | 'jungle' | 'alien'
   /** The shape of `openland`: flat steps with ramps between them, a gentle roll, or steep hills. */
   hills?: 'plateaus' | 'rolling' | 'hilly'
+  /** `large` gives each start of `openland` more level ground, for a game with bases. There can be fewer starts, but never fewer than two. */
+  bases?: 'normal' | 'large'
   /** `giant` and `vast` are for `openland` only: 288 by 208 and 408 by 294 squares. */
   size?: 'small' | 'standard' | 'large' | 'huge' | 'giant' | 'vast'
   type?: 'village' | 'crossroads' | 'walled'; density?: 'low' | 'medium' | 'high'
@@ -157,8 +172,10 @@ export const PLACE_LOOKS = ['lava', 'stone', 'sandstone', 'canyon', 'marble', 'o
 export const PLACE_LIGHTS = ['torch', 'candle', 'lantern', 'paper', 'gas', 'bulb', 'fluorescent', 'worklight', 'daylight', 'moonlight', 'neon', 'lava', 'crystal', 'toxic', 'arcane', 'alarm']
 /** Every choice of the town options, for a menu or a test that tries them all. */
 export const TOWN_SHAPES = { settings: Object.keys(TOWN_SETTINGS), sizes: Object.keys(SIZE_AREA), types: TYPES as string[], terrains: TERRAINS as string[], waters: TOWN_WATERS as string[], floodings: ['dry', 'mixed', 'wet'], civic: Object.keys(CIVIC),
+  /** What `buildAt` can build. */
+  buildable: Object.keys(BUILDABLE) as Buildable[],
   /** `openland` has more of these. */
-  openland: { hills: HILLS as string[], terrains: LANDSCAPES as string[], sizes: Object.keys(LAND_AREA) } }
+  openland: { bases: ['normal', 'large'], hills: HILLS as string[], terrains: LANDSCAPES as string[], sizes: Object.keys(LAND_AREA) } }
 
 const NAMES = PLACE_NAMES as Partial<Record<PlaceKind, Partial<Record<PlaceEra, string[]>>>>
 const build = interior as unknown as (ask: PlaceAsk & { era: Era; level: number }) => PlaceMap, lay = generate as unknown as (ask: object) => Town
@@ -379,7 +396,7 @@ const near = (x: number, y: number, s: Spot) => Math.hypot(x + 0.5 - s.x, y + 0.
 /** Builds a town, the doors in it, and the ways underground. The same options always give the same region. */
 export function makeRegion(options: RegionOptions = {}): Region {
   const { under, inside, ...ask } = options, more = options.setting === 'openland' ? TOWN_SHAPES.openland : TOWN_SHAPES
-  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', more.sizes], ['terrain', more.terrains], ['hills', TOWN_SHAPES.openland.hills], ['flooding', TOWN_SHAPES.floodings]] as [keyof RegionOptions, string[]][])
+  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', more.sizes], ['terrain', more.terrains], ['hills', TOWN_SHAPES.openland.hills], ['bases', TOWN_SHAPES.openland.bases], ['flooding', TOWN_SHAPES.floodings]] as [keyof RegionOptions, string[]][])
     if (options[name] !== undefined && !list.includes(options[name] as string)) throw Error(`Unknown ${name}: ${options[name]}. Pick one of ${list.join(', ')}`)
   const town = lay({ civic: 'auto', ...ask })
   if (options.setting === 'factory') needsFactories(town.era)
@@ -487,6 +504,43 @@ export function destroyAt(region: Region, x: number, y: number, how: 'blast' | '
   for (const v of vehicles) for (const c of body(v)) if (was.get(c) === T.COVER && walkable(map, c % map.width, Math.floor(c / map.width))) put(c, T.COVER)
   if (map.deck) { delete map.deck; Object.assign(map, deckOf(town, shutOf(town))) } // the hall it was in may be gone
   return changed
+}
+// The generator counts a quarter turn the other way round.
+const turned = (facing: Turn) => (4 - facing) % 4
+/** How many squares a kind of building takes, across and down. A turn to the side swaps the two. */
+export const buildSize = (kind: Buildable, facing: Turn = 0): [number, number] => (sizeOf as (kind: string, turn: number) => [number, number])(kind, turned(facing)).map(n => n * 2) as [number, number]
+// Asks the generator, in large squares, while the ones only this region knows to be taken do not look like grass: a car that reaches over them, or a way out.
+function asking<A>({ town, map, doors }: Region, [x, y]: number[], [w, h]: number[], ask: () => A): A {
+  const held: number[][] = []
+  for (let j = Math.max(0, y - 1); j <= Math.min(town.height - 1, y + h); j++) for (let i = Math.max(0, x - 1); i <= Math.min(town.width - 1, x + w); i++) if (town.tiles[j][i] === T.GRASS && ([0, 1].some(v => [0, 1].some(u => map.tiles[j * 2 + v][i * 2 + u] !== T.GRASS))
+    || doors.some(({ spot }) => spot.x > i * 2 - 1 && spot.x < i * 2 + 3 && spot.y > j * 2 - 1 && spot.y < j * 2 + 3))) held.push([i, j])
+  for (const [i, j] of held) town.tiles[j][i] = T.COVER
+  try { return ask() } finally { for (const [i, j] of held) town.tiles[j][i] = T.GRASS }
+}
+const settle = ({ town, map }: Region, squares: [number, number][]) => { for (const [i, j] of squares) for (const v of [0, 1]) for (const u of [0, 1]) map.tiles[j * 2 + v][i * 2 + u] = town.tiles[j][i]; return squares }
+const large = (n: number) => Math.floor(n / 2)
+/** Puts one building on the street or on open land, with its top left corner at x, y, and changes the region to match: walking, sight and what fits
+ *  beside it. The corner goes to the nearest even square to the left and up. It returns the squares that changed, for `redraw` of the 3D view: none
+ *  when it does not fit. It knows nothing of your people, so look first that nobody stands there. A save keeps the list of calls, in one list with
+ *  those of `updateAt` and `destroyAt`. */
+export function buildAt(region: Region, x: number, y: number, kind: Buildable, { facing = 0, to, ...how }: BuildHow = {}): [number, number][] {
+  const a = [large(x), large(y)], b = to?.map(large), corner = a.map((n, k) => Math.min(n, b?.[k] ?? n)), size = b ? a.map((n, k) => Math.abs(b[k] - n) + 1) : buildSize(kind, facing).map(large)
+  return settle(region, asking(region, corner, size, () => (raise as (...ask: unknown[]) => [number, number][])(region.town, ...a, kind, { ...how, turn: turned(facing), ...(b && { to: b }) })))
+}
+/** Changes the building on a square: how much of it is finished, whose it is, or whether a gate is open. It returns its squares for `redraw`, and none
+ *  when there is no building or only its wreck. */
+export function updateAt(region: Region, x: number, y: number, change: { stage?: number; team?: number | null; open?: boolean }): [number, number][] {
+  return settle(region, (update as (...ask: unknown[]) => [number, number][])(region.town, large(x), large(y), change))
+}
+/** True when `buildAt` can put this kind here: on level grass, clear of cars and doors, and with a free square in front of its own door. */
+export const canPlaceAt = (region: Region, x: number, y: number, kind: Buildable, facing: Turn = 0): boolean =>
+  asking(region, [large(x), large(y)], buildSize(kind, facing).map(large), () => (canBuild as (...ask: unknown[]) => boolean)(region.town, large(x), large(y), kind, turned(facing)))
+/** The building that `buildAt` put on a square, or its wreck, in the squares of `region.map`. It is a copy: change the building with `updateAt`. */
+export function builtAt(region: Region, x: number, y: number): Built | null {
+  const b = (placedAt as (...ask: unknown[]) => Placed | undefined)(region.town, large(x), large(y))
+  if (!b) return null
+  const { turn, exit, door: _, ...rest } = b, facing = turned(turn as Turn) as Turn
+  return { ...rest, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, facing, ...(exit && { exit: { door: null, level: 0, x: exit[0] * 2 + 1, y: exit[1] * 2 + 1, turn: facing } }) }
 }
 /** True when a building of w by h squares can stand with its corner at x, y: on grass, nearly level, and not on a door or a way down. It reads
  *  the map as it is now, so rubble has to be cleared first with `destroyAt`. Put what you build in `region.map.tiles` yourself, as `TILE.WALL`. */

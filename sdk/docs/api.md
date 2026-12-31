@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.34 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.35 by `npm run docs:api`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
 [contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
@@ -718,7 +718,11 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `TOWN_SHAPES` | Every choice of the town options, for a menu or a test that tries them all. |
 | `TURN_YAW` | A turn as an angle for the shooter and the 3D view: `yaw: TURN_YAW[spot.turn]`. |
 | `beltOf(region)` | The way through a street or an alley: for every column of the map the first row of the way and the first row past it. |
+| `buildAt(region, x, y, kind, __4?)` | Puts one building on the street or on open land, with its top left corner at x, y, and changes the region to match: walking, sight and what fits beside it. |
+| `buildSize(kind, facing?)` | How many squares a kind of building takes, across and down. |
+| `builtAt(region, x, y)` | The building that `buildAt` put on a square, or its wreck, in the squares of `region.map`. |
 | `canBuildAt(region, x, y, w?, h?)` | True when a building of w by h squares can stand with its corner at x, y: on grass, nearly level, and not on a door or a way down. |
+| `canPlaceAt(region, x, y, kind, facing?)` | True when `buildAt` can put this kind here: on level grass, clear of cars and doors, and with a free square in front of its own door. |
 | `canSee(map, a, b)` | True when nothing between two squares blocks the view. |
 | `checkRegion(region)` | Looks for anything wrong: a door nobody can stand at, a floor with no way on, a thing out of reach. |
 | `destroyAt(region, x, y, how?)` | Destroys what stands on a square of the street, and changes the region to match: its map, its doors and its vehicles. |
@@ -749,6 +753,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `takeExit(region, spot, to)` | Where you stand after taking an exit: back on the street, or beside the matching stairs on another floor. |
 | `textMap(map, area?)` | The same map as rows of letters, for turn-based and tile games: `#` blocks sight and steps, `o` is low cover, `=` a fence, bars or a cliff, `~` water, `+` a door, `.` open floor. |
 | `thingsIn(region, spot)` | Everyone and everything that matters on a map: doors on the street, and inside the people, foes, loot, chests, stairs and the way out. |
+| `updateAt(region, x, y, change)` | Changes the building on a square: how much of it is finished, whose it is, or whether a gate is open. |
 | `vault(map, from, dx, dy)` | Where somebody lands who jumps down into a trench or climbs out of it, going the way dx, dy. |
 | `vehicleAt(town, x, y)` | The vehicle on a square of the town generator's map, or null when there is none, or only a barrel or a crate. |
 | `walkWay(map, from, to)` | The shortest walk between two squares, as points to pass, both ends included. |
@@ -758,7 +763,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `waterAt(map, x, y)` | How deep the water in a trench or on open land is at a point, in squares, and 0 where it is dry. |
 | `withPlace(region, extra)` | The same region with one more place in it, for a job, a quest or a dungeon of the day. |
 
-Types: `Building`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `PlaceArt`, `PlaceAsk`, `PlaceEra`, `PlaceKind`, `PlaceMap`, `PlaceSize`, `PlaceThing`, `PlayMap`, `RegionOptions`, `Region`, `Round`, `SavedJob`, `Shopper`, `Spot`, `Town`, `Turn`, `Vehicle`
+Types: `BuildHow`, `Buildable`, `Building`, `Built`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `PlaceArt`, `PlaceAsk`, `PlaceEra`, `PlaceKind`, `PlaceMap`, `PlaceSize`, `PlaceThing`, `Placed`, `PlayMap`, `RegionOptions`, `Region`, `Round`, `SavedJob`, `Shopper`, `Spot`, `Town`, `Turn`, `Vehicle`
 
 ## places-view
 
