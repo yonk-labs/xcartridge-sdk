@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createState, explore, makeWorld, step, walkField, walkStep, bearing, type FpsState, type World } from '../../fps-core/src/fps.js'
+import { createState, explore, makeWorld, step, trace, walkField, walkStep, bearing, type FpsState, type World } from '../../fps-core/src/fps.js'
 import { readFileSync } from 'node:fs'
 import { interior } from './interior.js'
 import { T } from './town.js'
-import { PLACE_ARTS, TURN_YAW, beltOf, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot } from './places.js'
+import { PLACE_ARTS, TURN_YAW, beltOf, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot, groundAt, vault, waterAt } from './places.js'
 
 const gun = { pop: { damage: 10, wait: 20 } }
 const shooter = (map: Parameters<typeof shooterMap>[0], at: { x: number; y: number }) => makeWorld({ map: shooterMap(map, [{ kind: 'start', x: at.x, y: at.y }]), guns: gun, foes: {}, items: {}, player: { ...PERSON, guns: ['pop'] } })
@@ -18,7 +18,7 @@ function walkTo(world: World, s: FpsState, to: { x: number; y: number }, most = 
   return -1
 }
 
-const YARDS = ['harbor', 'industrial', 'camp', 'base', 'factory']
+const YARDS = ['harbor', 'industrial', 'camp', 'base', 'factory'], WILD = ['battlefield', 'forest', 'jungle'] as const
 describe('a region', () => {
   it('is the same every time for the same seed, and another place for another seed', () => {
     const a = makeRegion({ seed: 5, era: 'west' })
@@ -31,6 +31,7 @@ describe('a region', () => {
       if (setting === 'factory' && !FACTORY_ERAS.includes(era)) return
       const r = makeRegion({ seed: 11 + i, era, setting: setting as RegionOptions['setting'], water: TOWN_SHAPES.waters[i + 1] as RegionOptions['water'], size: i % 2 ? 'small' : 'standard' })
       expect(checkRegion(r)).toEqual([])
+      if (WILD.some(w => w === setting)) return expect([r.doors, r.vehicles]).toEqual([[], []]) // all that stands there is walked into
       expect(r.doors.length).toBeGreaterThanOrEqual(r.town.buildings.length + 2)
       // A harbor or a camp has no homes, and the few lots of a small Main Street are all shops.
       for (const kind of ['dungeon', 'cave', ...YARDS.includes(setting) ? [] : ['shop', ...era === 'mainstreet' ? [] : ['home']]]) expect(r.doors.some(d => d.place?.kind === kind), `${era} ${setting} ${kind}`).toBe(true)
@@ -349,6 +350,125 @@ describe('the catwalk of a factory', () => {
     const seen = floor.filter(t => canSee(map, a, t))
     expect(seen.length).toBeGreaterThan(0)
     for (const t of floor) expect(canSee(map, t, a)).toBe(seen.includes(t))
+  })
+})
+
+describe('open halls', () => {
+  const ask = { seed: 5, era: 'modern', setting: 'industrial' } as const, r = makeRegion({ ...ask, warehouses: true }), halls = r.town.buildings.filter(b => b.hall)
+  it('are walked through from yard to yard, have no door, and leave everything else as it was', () => {
+    const shut = makeRegion(ask), yards = reachable(r.map, r.start.x, r.start.y)
+    expect(halls.length).toBeGreaterThan(1)
+    expect([checkRegion(r), shut.town.buildings.some(b => b.hall), shut.map.deck]).toEqual([[], false, undefined])
+    for (const b of halls) {
+      expect([shut.doors.some(d => d.id === 'b' + r.town.buildings.indexOf(b)), r.doors.some(d => d.id === 'b' + r.town.buildings.indexOf(b))]).toEqual([true, false])
+      const { x, w } = b.hall!.bay, aisle = (y: number) => yards.has((y * 2 + 1) * r.map.width + (x + (w >> 1)) * 2 + 1)
+      for (let y = b.y - 1; y <= b.y + b.h; y++) expect(aisle(y), `${b.name} row ${y}`).toBe(true)
+    }
+    expect(r.doors.filter(d => !d.hatch).map(d => d.id)).toEqual(shut.doors.filter(d => !d.hatch && !halls.some(b => d.id === 'b' + r.town.buildings.indexOf(b))).map(d => d.id))
+  })
+  it.each([['a hall of a district', r], ['a factory of its own', makeRegion({ seed: 5, era: 'modern', setting: 'factory' })]] as const)('let you climb the catwalk of %s, from the foot of the stairs to the top', (_, r) => {
+    const deck = r.map.deck!, s = deck.stairs[0], down = s.turn ? -1 : 1, me = { x: s.foot.x + s.w / 2, y: s.foot.y + 0.5, z: 0 }
+    expect([s.foot.y - s.head.y, floorAt(r.map, s.head.x + s.w / 2, s.head.y + 0.5, deck.height)]).toEqual([down * (s.h + 1), deck.height])
+    for (let i = 0; i < s.h * 4 + 8; i++) { const z = floorAt(r.map, me.x, me.y - down * 0.25, me.z); expect(z).not.toBeNull(); me.y -= down * 0.25; me.z = z! }
+    expect(me.z).toBe(deck.height)
+    expect(floorAt(r.map, me.x, me.y, 0, 0)).toBe(walkable(r.map, me.x, me.y) ? 0 : null) // the same square, on the ground
+  })
+})
+
+describe('ground with hills', () => {
+  const field = makeRegion({ seed: 5, era: 'modern', setting: 'battlefield' }), town = field.town, land = town.battlefield!, trenches = Object.keys(land.trenches as object).map(Number).map(c => ({ x: c % town.width, y: Math.floor(c / town.width) }))
+  const middle = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x * 2 + b.w, y: b.y * 2 + b.h }), deep = trenches.filter(t => groundAt(field.map, t.x * 2 + 1, t.y * 2 + 1) < -1.8).map(t => ({ x: t.x * 2 + 1, y: t.y * 2 + 1 }))
+  /** Walks a way with `floorAt` alone, in steps of a sixth of a square. */
+  const stroll = (map: typeof field.map, way: { x: number; y: number }[]) => { let steepest = 0, last = groundAt(map, way[0].x, way[0].y)
+    for (let i = 1; i < way.length; i++) for (let k = 1; k <= 6; k++) { const z = floorAt(map, way[i - 1].x + (way[i].x - way[i - 1].x) * k / 6, way[i - 1].y + (way[i].y - way[i - 1].y) * k / 6, last, 0.2); if (z === null) return -1; steepest = Math.max(steepest, Math.abs(z - last)); last = z }
+    return steepest }
+
+  it.each(WILD)('is the same every time, and every place in a %s can be walked to without climbing a bank', setting => {
+    for (const [seed, size, more] of [[1, 'small', {}], [2, 'standard', { water: 'river', flooding: 'mixed' }], [3, 'large', { water: 'canals', flooding: 'wet', density: 'high' }], [4, 'standard', { water: 'lake', density: 'low' }]] as const) {
+      const ask = { seed, size, setting, era: 'nineties', ...more } as const, r = makeRegion(ask), starts = playerStarts(r, r.start)
+      expect(makeRegion(ask)).toEqual(r)
+      expect(checkRegion(r)).toEqual([])
+      const inside = r.town.buildings.filter(b => !b.ruined).map(middle), up = (r.town.battlefield?.towers ?? []).map(middle)
+      // One to three bunkers and towers on each side, as many on one as on the other.
+      if (setting === 'battlefield') for (const n of [inside.length, up.length]) expect([2, 4, 6]).toContain(n)
+      else expect(inside.length).toBe(5)
+      for (const to of [...inside, ...up, ...starts.slice(1), ...spread(r.map, r.start, 6)]) {
+        const way = walkWay(r.map, r.start, to), steep = stroll(r.map, way)
+        expect(way.length, `${setting} ${seed} to ${to.x},${to.y}`).toBeGreaterThan(1)
+        expect(steep, `${setting} ${seed} to ${to.x},${to.y}`).toBeGreaterThanOrEqual(0); expect(steep).toBeLessThan(0.4)
+      }
+      for (const t of up) expect(groundAt(r.map, t.x, t.y)).toBeCloseTo(5.6)
+      const { heights } = (r.town.battlefield ?? r.town.wilderness)!
+      expect(Math.max(...heights.flat())).toBeGreaterThan(1)
+    }
+  })
+  it('has caves you walk right through', () => {
+    const r = makeRegion({ seed: 5, setting: 'forest' }), caves = r.town.buildings.filter(b => b.kind === 'cave')
+    expect(caves.length).toBe(2)
+    for (const { door: [x, y], exit } of caves) { const way = walkWay(r.map, { x: x * 2 + 1, y: y * 2 + 3 }, { x: exit![0] * 2 + 1, y: exit![1] * 2 - 1 }); expect(way.length).toBeLessThan(24); expect(stroll(r.map, way)).toBeGreaterThanOrEqual(0) }
+  })
+  it('stops you at the bank of a trench, and a jump takes you in and out again', () => {
+    let jumps = 0
+    for (const at of deep) {
+      const lip = { x: at.x, y: at.y - 2 }
+      if (!walkable(field.map, lip.x, lip.y) || Math.abs(groundAt(field.map, lip.x, lip.y)) > 0.3) continue // the next piece of trench, or a wall
+      expect(floorAt(field.map, at.x, at.y - 1)).toBeNull()
+      const out = vault(field.map, at, 0, -1)!, back = vault(field.map, out, 0, 1)!
+      expect(out.z).toBeGreaterThan(-0.3); expect(out.y).toBeLessThan(at.y - 1)
+      expect(back.z).toBeCloseTo(-1.84); jumps++
+    }
+    expect(jumps).toBeGreaterThan(20)
+    // A steep hill is no bank, and a town has none.
+    const hill = land.hills[0], side = { x: hill.x * 2, y: (hill.y + hill.ry * 0.5) * 2 }
+    expect([vault(field.map, side, 0, -1), vault(field.map, side, 0, 1), vault(makeRegion({ seed: 5 }).map, { x: 40, y: 40 }, 1, 0)]).toEqual([null, null, null])
+  })
+  it('hides whoever is in a trench from the field, and not from a tower', () => {
+    const tower = middle(land.towers[0]), open = spread(field.map, field.start, 40).filter(p => Math.abs(groundAt(field.map, p.x, p.y)) < 0.4)
+    const near = deep.filter(t => Math.hypot(t.x - tower.x, t.y - tower.y) < 14), seen = (from: { x: number; y: number }) => near.filter(t => canSee(field.map, from, t)).length
+    // From its rail, and just as well from the middle of the deck.
+    const rail = { x: tower.x, y: tower.y + (deep[0].y > tower.y ? 2 : -2) }
+    expect(near.length).toBeGreaterThan(5); expect(seen(rail)).toBeGreaterThan(near.length * 0.5); expect(seen(tower)).toBeGreaterThan(near.length * 0.5)
+    // Only somebody at the end of a trench looks along it.
+    const pairs = open.flatMap(f => near.filter(t => Math.abs(f.y - t.y) > 6).map(t => canSee(field.map, f, t)))
+    expect(pairs.length).toBeGreaterThan(200); expect(pairs.filter(Boolean).length).toBeLessThan(pairs.length * 0.05)
+    for (const f of open.slice(0, 8)) for (const g of open.slice(8, 16)) expect(canSee(field.map, f, g)).toBe(canSee(field.map, g, f))
+  })
+  it('says how deep the water in a trench is, and that the rest is dry', () => {
+    const depths = (flooding: 'dry' | 'mixed' | 'wet') => { const r = makeRegion({ seed: 5, era: 'modern', setting: 'battlefield', flooding }), all = Object.keys(r.town.battlefield!.trenches as object).map(Number).map(c => ({ x: (c % r.town.width) * 2 + 1, y: Math.floor(c / r.town.width) * 2 + 1 })), half = r.map.height / 2
+      expect(waterAt(r.map, r.start.x, r.start.y)).toBe(0)
+      return [all.filter(t => t.y < half), all.filter(t => t.y >= half)].map(l => Math.max(...l.map(t => waterAt(r.map, t.x, t.y)))) }
+    expect(depths('dry')).toEqual([0, 0]); const [north, south] = depths('mixed'); expect(north).toBe(0); expect(south).toBeGreaterThan(0.3); expect(south).toBeLessThan(1.5); expect(Math.min(...depths('wet'))).toBeGreaterThan(0.3)
+    expect(waterAt(makeRegion({ seed: 5, era: 'west', setting: 'town', size: 'small' }).map, 9, 9)).toBe(0)
+  })
+  it('is played by the shooter with its hills: everything is in reach, and nobody hops down a slope or shoots through the ground', () => {
+    const tower = middle(land.towers[0]), stops = [deep[Math.floor(deep.length / 2)], tower, middle(town.buildings[1])], things = stops.map(s => ({ kind: 'flag', ...s }))
+    const world = makeWorld({ map: shooterMap(field.map, [{ kind: 'start', x: field.start.x, y: field.start.y }, ...things]), guns: gun, foes: {}, items: { flag: { heal: 1 } }, player: { ...PERSON, guns: ['pop'] } }), s = createState(world, 1)
+    expect(explore(world).missed).toEqual([])
+    let hops = 0
+    for (const to of stops) {
+      for (let t = 0; ; t++) {
+        const p = s.player
+        if (Math.hypot(p.x - to.x, p.y - to.y) < 0.5) break
+        expect(t, `on the way to ${to.x},${to.y}`).toBeLessThan(5000)
+        const dir = walkStep(world, s, walkField(world, s, to.x, to.y), p.x, p.y) ?? { x: to.x - p.x, y: to.y - p.y }, stood = !p.vz
+        Object.assign(s, step(world, s, { y: 1, turn: bearing(dir.x, dir.y) - p.yaw }))
+        // The short way into a trench is over its edge. Anywhere else the feet stay on the ground.
+        if (stood && s.player.vz && groundAt(field.map, s.player.x, s.player.y) > s.player.z - 0.6) hops++
+      }
+      expect(s.player.z).toBeCloseTo(groundAt(field.map, s.player.x, s.player.y), 1)
+    }
+    expect(hops).toBe(0)
+    // Every trench, tower and room of other maps too.
+    for (const [seed, setting] of [[2, 'battlefield'], [3, 'battlefield'], [4, 'forest'], [6, 'jungle']] as const) {
+      const r = makeRegion({ seed, setting, era: 'nineties', size: 'small', water: 'river', flooding: 'mixed' }), all = [...r.town.buildings.filter(b => !b.ruined), ...r.town.battlefield?.towers ?? []].map(middle)
+      const w = makeWorld({ map: shooterMap(r.map, [{ kind: 'start', x: r.start.x, y: r.start.y }, ...all.map(a => ({ kind: 'flag', ...a }))]), guns: gun, foes: {}, items: { flag: { heal: 1 } }, player: { ...PERSON, guns: ['pop'] } })
+      expect(explore(w).missed, `${setting} ${seed}`).toEqual([])
+    }
+    // From one side of the hill to the other, at the height of a chest.
+    const hill = land.hills[0], [a, b] = [-1, 1].map(k => { const x = Math.max(2, hill.x * 2 + k * hill.rx * 0.9), y = hill.y * 2; return { x, y, z: groundAt(field.map, x, y) + 1 } })
+    expect(trace(world, s, a, b).what).toBe('floor')
+    const hit = trace(world, s, a, b); expect(hit.z).toBeCloseTo(groundAt(field.map, hit.x, hit.y), 3)
+    expect(trace(world, s, { ...a, z: 12 }, { ...b, z: 12 }).what).toBeNull()
   })
 })
 

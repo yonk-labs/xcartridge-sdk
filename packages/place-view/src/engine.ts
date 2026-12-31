@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Copied by tools/sdk/import-maps.mjs. Do not edit: change the original and copy it again.
-import { DRAWN, T, WALKABLE, SETTINGS, baseEra } from '../../place-maps/src/town.js'
+import { DRAWN, T, WALKABLE, SETTINGS, baseEra, groundHeight, fieldCorners } from '../../place-maps/src/town.js'
 import * as maps from '../../place-maps/src/interior.js'
 import { vehicleAt } from '../../place-maps/src/places.js'
 
@@ -376,13 +376,14 @@ function tufts(k, era, rand, x, z) {
   const count = dry ? (rand() < 0.25 ? 2 : 0) : 5;
   for (let i = 0; i < count; i++) {
     const px = x + rand(), pz = z + rand(), h = 0.08 + rand() * 0.14;
+    const base = k.ground ? k.ground(px,pz) : 0;
     const tint = dry ? '#b8a060' : era === 'future' ? '#70d0a8' : ['#6f9a38', '#86ac40', '#5c8830'][i % 3];
     for (let b = 0; b < 3; b++) {
       const a = rand() * Math.PI * 2, c = Math.cos(a) * 0.035, s = Math.sin(a) * 0.035;
-      k.tri('paint', tint, [px - c, 0, pz - s], [px + c, 0, pz + s], [px + s * 2.5, h, pz - c * 2.5]);
+      k.tri('paint', tint, [px - c, base, pz - s], [px + c, base, pz + s], [px + s * 2.5, base+h, pz - c * 2.5]);
     }
   }
-  if (!dry && rand() < 0.07)
+  if (!dry && !k.ground && rand() < 0.07)
     for (let i = 0; i < 4; i++)
       k.box('paint', ['#f4f0e0', '#f0d040', '#d870a0', '#8090e0'][Math.floor(x * 7 + z * 3) % 4], x + rand(), 0.07, z + rand(), 0.07, 0.06, 0.07);
 }
@@ -1163,8 +1164,14 @@ const militaryTerrain = (() => {
     }
     if (town.terrain === 'jungle' && !k.low) fronds(k,rand,X,.12,Z,.57,6);
   }
-  return { styles, shade, mapTile, draw };
+  return { styles, shade, mapTile, draw, fronds, obstacle };
 })();
+
+// Ground mesh and grid share the NW, SW, SE, NE winding and diagonal.
+function terrainCorners(town,x,y) {
+  const [a,b,c,d]=fieldCorners(town,x,y);
+  return [[x,a,y],[x,b,y+1],[x+1,c,y+1],[x+1,d,y]];
+}
 
 // Shared freight scenery. The map and walk view use the same cargo rectangles.
 const industry = (() => {
@@ -1389,7 +1396,24 @@ const industry = (() => {
       }
     }
     for (const lift of site.gantries) gantry(k,lift);
-    if (town.industrial) storage(k,geo,town,roofs);
+    if (town.industrial) {
+      storage(k,geo,town,roofs);
+      for (const b of town.buildings) if (b.hall) {
+        factoryHall.works(k,geo,town,b,roofs);
+        if (roofs && b.kind==='factory') stacks(k,geo,b,site.modern,b.hall.ceiling+.12);
+      }
+    }
+  }
+
+  function stacks(k,geo,b,modern,base) {
+    for (const s of [-1,1]) {
+      const u=b.x+b.w*(.5+s*.26), v=b.y+1.45, n=s>0?6:8;
+      for (let j=0;j<n;j++)
+        k.tube(modern?'paint':'brick',modern?(j%2?white:red):'#b46c49',
+          [u,base+j,v],[u,base+1+j,v],.79-.04*j,.75-.04*j);
+      k.shape('paint',navy,geo.barrel,u,base+n,v,1.19,.26,1.19);
+      k.box('glow',red,u+.39,base+.14+n,v,.13,.19,.13);
+    }
   }
 
   // Sawtooth glazing, loading shutters and a pair of banded exhaust stacks.
@@ -1397,7 +1421,7 @@ const industry = (() => {
     const {x,y:z,w,h}=b, X=x+w/2,Z=z+h/2,front=z+h, height=3.8;
     const modern=(town.industrial || town.harbor).modern;
     const roof=modern?'corrugated':'slate', trim=modern?'#237780':'#74462c';
-    if (bendy) k.warp=wonky.warpFor(town,b,i,height);
+    if (bendy) k.warp=wonky.warpFor(town,b,i,height, +bendy);
     k.box('brick','#b8765a',X,0,Z,w,height,h);
     k.box('concrete','#9f9c8f',X,0,Z,w+.08,.55,h+.08);
     const bays=Math.max(2,Math.round(w/4)), span=w/bays;
@@ -1420,14 +1444,7 @@ const industry = (() => {
     }
     k.box('paint',trim,X,.01,front,3.5,2.39,.28);
     k.box(roof,'#c0bba9',X,.01,front+.15,3.12,2.18,.07);
-    for (const s of [-1,1]) {
-      const u=X+s*w*.26, v=z+1.45, n=s>0?6:8;
-      for (let j=0;j<n;j++)
-        k.tube(modern?'paint':'brick',modern?(j%2?white:red):'#b46c49',
-          [u,4+j,v],[u,5+j,v],.79-.04*j,.75-.04*j);
-      k.shape('paint',navy,geo.barrel,u,4+n,v,1.19,.26,1.19);
-      k.box('glow',red,u+.39,4.14+n,v,.13,.19,.13);
-    }
+    stacks(k,geo,b,modern,4);
     const key='works:'+b.name;
     const sign=panel(key,g=>{
       g.fillStyle=navy; g.fillRect(0,0,384,128);
@@ -1471,7 +1488,7 @@ const factoryHall = (() => {
   }
 
   function map(ctx,town,S) {
-    const {width:W,height:H,factory:f} = town, paints=finishes(town);
+    const {width:W,height:H,factory:f} = town;
     const rect = (color,...r)=>{ ctx.fillStyle=color; ctx.fillRect(...r); };
     ctx.save();
     ctx.scale(S,S);
@@ -1486,6 +1503,26 @@ const factoryHall = (() => {
       rect(iron,x,f.bay+f.opening,1,f.back-f.bay-f.opening);
       for (let i=0;i<6;i++) rect(white,x,f.bay+i,.95,.45);
     }
+    symbols(ctx,rect,f,finishes(town));
+    ctx.restore();
+  }
+
+  function plan(ctx,town,S,b) {
+    const {x,y,w,h,hall:f}=b, {bay}=f;
+    const rect=(color,...r)=>{ ctx.fillStyle=color; ctx.fillRect(...r); };
+    ctx.save();
+    ctx.scale(S,S);
+    rect(iron,x,y,w,h);
+    rect('#c8c7bd',x+1,y+1,w-2,h-2);
+    rect('#959f9f',bay.x,y,bay.w,h);
+    for (const u of [bay.x,bay.x+bay.w]) rect(gold,u-.08,y,.16,h);
+    for (const z of [y,y+h-1]) for (let i=0;i<bay.w;i++)
+      rect(white,bay.x+i+.27,z,.46,1);
+    symbols(ctx,rect,f,finishes(town));
+    ctx.restore();
+  }
+
+  function symbols(ctx,rect,f,paints) {
     for (const {kind,x,y,w,h,paint} of f.machines) {
       if (kind==='tank') {
         ctx.fillStyle=paints[paint]; ctx.strokeStyle=iron; ctx.lineWidth=.16;
@@ -1506,7 +1543,6 @@ const factoryHall = (() => {
       rect(gold,x,y+h/2-1,w,2);
       ctx.fillStyle=iron; ctx.fillText(up<0?'↑':'↓',x+w/2,y+h/2);
     }
-    ctx.restore();
   }
 
   function underside(k,c,x,y,z,w,d,material='paint') {
@@ -1564,6 +1600,12 @@ const factoryHall = (() => {
         k.box('planks','#e4b06a',a,0,b,.96,top,.96);
         for (const r of sides) k.box('paint',steel,a+r*.28,0,b,.065,top+.01,.97);
       }
+    } else if (kind==='tank' && wall===undefined) {
+      // Compact vessels fit below the gallery in a smaller production hall.
+      k.shape('metal','#c0cdd2',geo.barrel,u,1,v,1.9,2,1.9);
+      k.shape('metal','#d3e0e3',geo.dome,u,2,v,1.9,.68,1.9);
+      for (const y of [.24,1.66]) k.shape('paint',paint,geo.barrel,u,y,v,1.96,.3,1.96);
+      k.shape('paint',iron,geo.barrel,u,2.36,v,.48,.11,.48);
     } else if (kind==='tank') {
       k.shape('metal','#bccbd0',geo.barrel,u,1.62,v,1.92,3.24,1.92);
       k.shape('metal','#ccd9dc',geo.dome,u,3.24,v,1.92,.72,1.92);
@@ -1687,11 +1729,19 @@ const factoryHall = (() => {
       const point=j=>[craneX,3.43+.15*Math.cos(j*.97),hookZ+.15+.15*Math.sin(j*.97-Math.PI/2)];
       k.tube('paint',iron,point(i),point(i+1),.05,.05);
     }
+    trusses(k,L,R,N,S,C);
+    for (const s of f.stairs) {
+      const u=s.x+1,z=s.y+(s.up<0?-.4:s.h+.4);
+      for (const d of sides) k.box('paint',iron,u+d,6.15,z,.05,C-6.15,.05);
+      sign(k,'CATWALK',(a,b)=>[u-s.up*(a-.5)*2.5,5.54+b*.62,z]);
+    }
+  }
+  function trusses(k,L,R,N,S,C) {
     underside(k,'#9ba6aa',L,C,N,R-L+1,S-N+1,'corrugated');
     // Repeating steel trusses, roof lights and suspended fixtures.
     const spans=Math.ceil((S-N)/3), step=(S-N)/spans;
     for (let x=L+1;x<R;x+=6) {
-      k.box('paint',steel,x,C-1.3,H/2,.24,.24,S-N);
+      k.box('paint',steel,x,C-1.3,(N+S+1)/2,.24,.24,S-N);
       for (let j=0;j<spans;j++) {
         const z=N+.5+j*step;
         k.tube('paint',steel,[x,C-.12-(j%2),z],[x,C-1.12+(j%2),z+step],.085,.085);
@@ -1703,16 +1753,68 @@ const factoryHall = (() => {
       }
     }
     for (let z=N+2;z<S;z+=6) {
-      k.box('paint',steel,W/2,C-.22,z,R-L,.22,.16);
+      k.box('paint',steel,(L+R+1)/2,C-.22,z,R-L,.22,.16);
+      if (z+1.85>S) continue;
       for (let x=L+2;x<R-4;x+=6) underside(k,'#c4e4f2',x,C-.04,z+.5,3.9,1.35,'glow');
     }
+  }
+
+  // Industrial complex halls use world tile coordinates. Their doors face
+  // north and south, connecting the central road to the service alleys.
+  function works(k,geo,town,b,roof) {
+    const {x,y,w,h,hall:f}=b, {bay,ceiling:C}=f;
+    const mid=bay.x+bay.w/2, X=x+w/2, Z=y+h/2;
+    const paints=finishes(town), trim=b.kind==='factory'?teal:'#405f8a';
+    k.box('concrete','#dacfbd',X,-1,Z,w,1,h);
+    for (const u of [bay.x+.15,bay.x+bay.w-.15]) k.box('paint',gold,u,.02,Z,.09,.01,h+1.8);
+    for (let z=y+1.5;z<y+h-1;z+=2) k.box('paint',white,mid,.012,z,.08,.01,1);
+    for (const m of f.machines) equipment(k,geo,m,paints[m.paint]);
+    galleries(k,f);
+
+    function wall(u,v,a,d) {
+      k.box('redbrick','#e0bda6',u,0,v,a,roof?2.6:1.1,d);
+      if (!roof) return;
+      k.box('corrugated','#92a6ab',u,2.6,v,a,C-2.6,d);
+      k.box('paint',trim,u,2.6,v,a+.04,.43,d+.04);
+    }
+    for (const u of [x+.5,x+w-.5]) {
+      wall(u,Z,1,h-2);
+      if (roof) for (let z=y+2;z<y+h-2;z+=2) {
+        k.box('paint',steel,u,4.45,z,1.04,1.77,1.97);
+        for (const sign of sides) k.box('glow','#bfe2ee',u,4.54,z+sign*.46,1.06,1.59,.83);
+      }
+    }
+    for (const side of sides) {
+      const z=Z+side*(h-1)/2;
+      wall((x+bay.x)/2,z,bay.x-x,1);
+      wall((bay.x+bay.w+x+w)/2,z,x+w-bay.x-bay.w,1);
+      for (let i=0;i<bay.w*2;i++)
+        k.box('paint',white,bay.x+.25+i*.5,.022,z+side,.21,.01,.72);
+      for (const u of [bay.x-.18,bay.x+bay.w+.18]) {
+        k.box('paint',iron,u,0,z,.36,roof?4.55:1.12,1.12);
+        for (let i=0;i<(roof?6:3);i++) k.box('paint',gold,u,.1+i*.34,z,.38,.17,1.14);
+      }
+      if (!roof) continue;
+      k.box('corrugated','#92a6ab',mid,4.5,z,bay.w,C-4.5,1);
+      k.box('paint',iron,mid,3.36,z,bay.w,1.16,1.12);
+      underside(k,steel,bay.x,3.36,z-.56,bay.w,1.12);
+      for (let j=0;j<6;j++) k.box('metal','#94a3aa',mid,3.46+j*.17,z,bay.w,.15,1.15);
+      k.box('paint',gold,mid,3.32,z,bay.w,.14,1.2);
+      sign(k,b.name.toUpperCase(),(u,v)=>[mid+side*(u-.5)*3.6,3.55+v*.9,z+side*.59]);
+    }
+    if (!roof) return;
+    trusses(k,x,x+w-1,y,y+h-1,C);
+    k.box('corrugated','#82939a',X,C,Z,w+.24,.17,h+.24);
+    for (let u=x+2;u<x+w-2;u+=5) {
+      k.box('paint',steel,u,C+.17,Z,1.6,.21,h-3);
+      k.box('glass','#98c9d3',u,C+.38,Z,1.44,.09,h-3.24);
+    }
     for (const s of f.stairs) {
-      const u=s.x+1,z=s.y+(s.up<0?-.4:s.h+.4);
-      for (const d of sides) k.box('paint',iron,u+d,6.15,z,.05,C-6.15,.05);
-      sign(k,'CATWALK',(a,b)=>[u-s.up*(a-.5)*2.5,5.54+b*.62,z]);
+      for (const d of sides) k.box('paint',iron,s.x+1+d*.82,4.87,s.y-.15,.04,C-4.87,.04);
+      sign(k,'CATWALK',(u,v)=>[s.x+1+(u-.5)*1.94,4.4+v*.48,s.y-.15]);
     }
   }
-  return {draw,interior,map};
+  return {draw,interior,map,plan,works};
 })();
 
 // The dock plan and 3D view share the same hull outlines, cargo and berths.
@@ -1906,7 +2008,7 @@ const dockyard = (() => {
   function warehouse(k,town,b,i,bendy) {
     const {x,y:z,w,h} = b, X=x+w/2, Z=z+h/2, front=z+h, top=2.55;
     const modern = (town.harbor || town.industrial).modern, trim = colors[i%5], side = modern ? 'corrugated' : 'planks';
-    if (bendy) k.warp = wonky.warpFor(town,b,i,top);
+    if (bendy) k.warp = wonky.warpFor(town,b,i,top, +bendy);
     k.box(side,modern ? '#ccc8b4' : '#be9362',X,0,Z,w,top,h);
     for (const s of [-1,1]) {
       const edge = X+s*(w/2+.18);
@@ -2119,7 +2221,7 @@ const military = (() => {
     const wall = motor ? (future ? 'composite' : 'concrete') : 'planks';
     const terrain = militaryTerrain.styles[town.terrain];
     const canvas = terrain ? terrain.tents[index%2] : index%2 ? '#888958' : '#b4a271';
-    if (bendy) k.warp = wonky.warpFor(town,b,index,top);
+    if (bendy) k.warp = wonky.warpFor(town,b,index,top, +bendy);
     k.box(tent ? 'paint' : wall,tent ? canvas : motor ? '#d3d2b8' : '#d8b080',X,0,Z,w,top,d);
     k.box('paint',trim,X,.02,Z,w+.04,.16,d+.04);
     if (tent || (!booth && kind !== 'hq') || !motor) {
@@ -3028,6 +3130,579 @@ const mainStreet = (() => {
   return { mapSign, mapShop, shopfront, lamp, street, carColor, carMaterial };
 })();
 
+// Both views use the same corner order as the walk surface, clockwise on the mesh.
+const battlefield = (() => {
+  const sides = [[-1,0],[0,1],[1,0],[0,-1]];
+  const waterLine = -.7, stepsPerTile = 4;
+
+  // Trace half-tile contours across the same triangles used for hills in 3D.
+  function contour(g,points) {
+    for (let h=.25; h<Math.max(...points.map(p=>p[1])); h+=.5) {
+      let first = true;
+      points.forEach(([x,a,y],i)=>{
+        const [u,b,v]=points[(i+1)%3];
+        if ((a<h)===(b<h)) return;
+        const t=(h-a)/(b-a);
+        g[first?'moveTo':'lineTo'](x+(u-x)*t,y+(v-y)*t);
+        first=false;
+      });
+    }
+  }
+
+  function map(g,town,S) {
+    const palette = militaryTerrain.styles[town.terrain]?.map || ['#8d995d','#929f62','#97a566','#9baa69','#a1af6f'];
+    const box = (c,x,y,w,h) => { g.fillStyle=c; g.fillRect(x,y,w,h); };
+    g.save();
+    g.scale(S,S);
+    g.beginPath();
+    town.tiles.forEach((row,y)=>row.forEach((t,x)=>{
+      const [a,b,c,d] = terrainCorners(town,x,y);
+      const shade = militaryTerrain.shade(town.terrain,town.seed,x,y);
+      box(palette[Math.floor(shade*palette.length)],x,y,1,1);
+      const relief = (a[1]-c[1])*.45+(a[1]+c[1])*.055;
+      if (t===T.GRASS || t===T.CRATER) {
+        box(relief>0 ? `rgba(255,236,160,${relief})` : `rgba(43,40,22,${-relief})`,x,y,1,1);
+        contour(g,[a,b,c]); contour(g,[a,c,d]);
+      } else if (t===T.PATH) {
+        const wet=flooded(town,x,y);
+        box(wet?'#336579':'#483423',x,y,1,1);
+        const along=row[x-1]===T.PATH || row[x+1]===T.PATH;
+        const ramp = a[1]!==c[1];
+        for (let i=0;i<4;i++) {
+          const u=.06+i*.25;
+          box(wet?'#68b1bf':ramp?'#e3c384':'#927150',x+(along?u:.17),y+(along?.17:u),along ? .16 : .66,along ? .66 : .16);
+        }
+        sides.forEach(([dx,dy])=>{
+          if (town.tiles[y+dy][x+dx]===T.PATH || (ramp && (along ? dx : dy))) return;
+          box('#35271e',x+.5+dx*.48-(dx ? .08 : .5),y+.5+dy*.48-(dy ? .08 : .5),dx ? .16 : 1,dy ? .16 : 1);
+        });
+      } else if (t===T.WATER || t===T.BRIDGE) {
+        box(t===T.WATER?'#43839e':'#ae8053',x,y,1,1);
+        if (t===T.BRIDGE) for (let j=0;j<4;j++) box('#61462d',x,y+j*.25,1,.045);
+        else box('#74b5c3',x+.17,y+.32+.18*Math.sin(x*7+y*3),.46,.07);
+      } else if (t===T.PLAZA) {
+        box('#473d2c',x,y,1,1);
+        for (let j=0;j<4;j++) box('#d1a16a',x+.1,y+j*.25,.8,.16);
+      } else if (t===T.WALL || t===T.COVER) {
+        box('#343933',x,y,1,1);
+        box('#606358',x+.06,y+.06,.88,.88);
+        box('#878978',x+.06,y+.06,.88,.13);
+        if (t===T.COVER) {
+          const side = row[x-1]===T.FLOOR || row[x+1]===T.FLOOR;
+          box('#f6da92',x+(side ? .4 : 0),y+(side?0:.4),side ? .2 : 1,side?1:.2);
+        }
+      } else if (t===T.RUBBLE) {
+        box('#a4906a',x,y,1,1);
+        box('#635d4d',x+.2,y+.12,.46,.32);
+        box('#786a50',x+.54,y+.6,.35,.28);
+      } else box(t===T.DOOR?'#ffda79':'#bdb398',x,y,1,1);
+    }));
+    g.lineWidth=.07; g.strokeStyle='#53412a99'; g.stroke();
+    town.tiles.forEach((row,y)=>row.forEach((t,x)=>{
+      if (t!==T.CRATER || row[x-1]===T.CRATER || town.tiles[y-1][x]===T.CRATER) return;
+      for (const [r,c] of [[1,'#b89968'],[.85,'#856742'],[.62,'#57432f']]) {
+        g.fillStyle=c; g.beginPath(); g.arc(x+1,y+1,r,0,Math.PI*2); g.fill();
+      }
+    }));
+    for (const [x,y] of town.battlefield.sandbags) {
+      box('#58472c',x,y,1,1);
+      for (const i of [.06,.52]) for (const j of [.06,.52]) box('#d2b681',x+i,y+j,.41,.4);
+    }
+    for (const {x,y} of town.battlefield.towers) {
+      box('#493b2b',x,y,3,3); box('#a67849',x+.15,y+.15,2.7,2.7);
+      g.fillStyle='#fff3cb'; g.font='bold .82px system-ui'; g.textAlign='center'; g.textBaseline='middle';
+      g.fillText('Tower',x+1.5,y+1.5,2.7);
+    }
+    g.restore();
+  }
+
+  function tower(k,t) {
+    const {x,y,height:h,stairs:s}=t, X=x+1.5, Z=y+1.5;
+    const wood='#90613e', trim='#4b4335', rail='#cba163';
+    // Boarded base, braced on all four faces. The stairs ascend from the rear.
+    k.box('planks','#926341',X,0,Z,2.96,h-.16,2.96);
+    k.box('boards','#c3925a',X,h-.16,Z,3.12,.16,3.12);
+    for (const i of [-1,1]) {
+      for (const j of [-1,1]) {
+        k.box('timber',trim,X+1.43*i,0,Z+1.43*j,.14,h+1.28,.14);
+        k.tube('timber',wood,[X+1.44*i,.13,Z+1.5*j],[X-1.44*i,h-.15,Z+1.5*j],.079,.079);
+        k.tube('timber',wood,[X+1.5*i,.13,Z+1.44*j],[X+1.5*i,h-.15,Z-1.44*j],.079,.079);
+      }
+      for (const v of [.23,.49]) {
+        k.box('timber',rail,X+1.44*i,h+v,Z,.08,.07,2.9);
+        k.box('timber',rail,X+i,h+v,Z-1.44*s.up,1,.07,.08);
+        k.box('timber',rail,X,h+v,Z+1.44*s.up,2.9,.07,.08);
+      }
+    }
+    const end=s.up>0?s.y:s.y+s.h;
+    const steps=s.h*stepsPerTile;
+    for (let i=0;i<steps;i++) {
+      const z=end+s.up*(i+.5)*s.h/steps;
+      k.box('timber',wood,X,0,z,1,h*(i+1)/steps-.05,s.h/steps);
+      k.box('boards',rail,X,h*(i+1)/steps-.05,z,1,.05,s.h/steps);
+    }
+    for (const d of [-1,1]) {
+      const a=X+d*.48;
+      for (let n=0;n<=4;n++) k.box('timber',trim,a,h*n/4,end+s.up*n,.09,.56,.09);
+      k.tube('timber',rail,[a,.56,end],[a,h+.56,end+s.up*s.h],.05,.05);
+    }
+    const corners=[[x-.3,y-.3],[x+3.3,y-.3],[x+3.3,y+3.3],[x-.3,y+3.3]];
+    corners.forEach(([u,v],i)=>{
+      const [a,b]=corners[(i+1)%4];
+      k.tri('corrugated','#64714f',[u,h+1.28,v],[a,h+1.28,b],[X,h+1.91,Z]);
+      k.tube('timber',trim,[u,h+1.27,v],[a,h+1.27,b],.061,.061);
+    });
+    k.tube('metal',trim,[X,h+1.87,Z],[X,h+3.23,Z],.04,.025);
+    k.box('paint',s.up<0?'#498dcc':'#bf4b34',X+.39,h+2.66,Z,.78,.51,.035);
+  }
+
+  const flooded = (town,x,y) => town.battlefield.wet[y*town.width+x];
+
+  // Float the grid above shallow water and the visible stair treads.
+  function gridCorners(town,x,y) {
+    const p=terrainCorners(town,x,y), tile=town.tiles[y][x];
+    if (flooded(town,x,y))
+      for (const v of p) v[1]=Math.max(v[1],waterLine);
+    if (tile===T.PLAZA) {
+      const rise=Math.abs(p[0][1]-p[1][1])/stepsPerTile;
+      for (const v of p) v[1]+=rise;
+    }
+    return p;
+  }
+
+  function water(k,town,x,y,t) {
+    const X=x+.5,Z=y+.5;
+    k.quad('water','#4888a0',[x,-.2,y],[x,-.2,y+1],[x+1,-.2,y+1],[x+1,-.2,y]);
+    for (const [dx,dy] of sides) {
+      const other=town.tiles[y+dy]?.[x+dx];
+      if (other===T.BRIDGE || other===T.WATER || (x===0 && dx<0 && town.water==='coast')) continue;
+      k.box('soil','#897051',X+.5*dx,-.35,Z+.5*dy,dx ? .04 : 1,.35,dy ? .04 : 1);
+    }
+    if (t===T.BRIDGE) {
+      k.box('planks','#b18b5a',X,-.14,Z,1,.16,1);
+      for (const d of [-1,1]) if (town.tiles[y][x+d]===T.WATER)
+        k.box('timber','#705033',X+d*.44,-.3,Z,.1,.56,.1);
+    }
+  }
+
+  function trench(k,town,x,y,p) {
+    const ramp = p[0][1]!==p[2][1];
+    k.quad('boards',ramp?'#ffe0a1':'#b19274',...p);
+    // A shallow water table naturally intersects the rising ramp surface.
+    if (flooded(town,x,y))
+      k.quad('water','#508d99',...p.map(([u,,v])=>[u,waterLine,v]));
+    sides.forEach(([dx,dy],i)=>{
+      if (town.tiles[y+dy][x+dx]===T.PATH) return;
+      const a=p[i], b=p[(i+1)%4];
+      if (!a[1] && !b[1]) return; // level end of a ramp
+      const top = q=>[q[0],0,q[2]];
+      k.quad('planks','#ad9068',a,b,top(b),top(a));
+      // A worn soil shoulder makes the lip legible even from ground level.
+      const lip = q => {
+        const X=q[0]+dx*.28+(x+.5-q[0])*.002, Z=q[2]+dy*.28+(y+.5-q[2])*.002;
+        return [X,groundHeight(town,X,Z)+.012,Z];
+      };
+      k.quad('soil','#997455',top(a),lip(a),lip(b),top(b));
+      const X=x+.5+dx*.47, Z=y+.5+dy*.47;
+      const base=(a[1]+b[1])/2;
+      k.box('timber','#71513a',X,base,Z,.075,.05-base,.075);
+      if (a[1]===b[1]) {
+        k.box('timber','#897050',X,-.09,Z,dx ? .075 : 1,.09,dy ? .075 : 1);
+        // Sandbags on the forward parapet leave all three exits clear.
+        if (dy && (y<town.height/2 ? dy>0 : dy<0) && town.tiles[y+2*dy][x]!==T.PATH)
+          for (const d of [-.24,.24]) k.shape('soil','#e7ca92',k.puff,X+d,.045,Z+dy*.14,.55,.19,.32);
+      }
+    });
+  }
+
+  function pillbox(k,town,b,roofs) {
+    const {x,y,w,h,door:[dx,dy]}=b, X=x+w/2, Z=y+h/2;
+    const face=dy===y?-1:1, rear=dy+.5+face*.5;
+    const cement='#aaa998', iron='#394339';
+    // Boxes omit their underside. Close the ceiling, lintel and firing ports explicitly.
+    function slab(cx,base,cz,width,height,depth) {
+      k.box('concrete',cement,cx,base,cz,width,height,depth);
+      const l=cx-width/2, r=cx+width/2, n=cz-depth/2, s=cz+depth/2;
+      k.quad('concrete','#79796b',[l,base,n],[r,base,n],[r,base,s],[l,base,s]);
+    }
+    for (let j=y;j<y+h;j++) for (let i=x;i<x+w;i++) {
+      const t=town.tiles[j][i];
+      if (t===T.WALL) k.box('concrete',cement,i+.5,0,j+.5,1,1.17,1);
+      if (t===T.COVER) {
+        k.box('concrete',cement,i+.5,0,j+.5,1,.51,1);
+        k.box('metal',iron,i+.5,.51,j+.5,1,.03,1);
+        slab(i+.5,.91,j+.5,1,.26,1);
+      }
+    }
+    slab(X,1.02,dy+.5,1,.15,1);
+    if (roofs) {
+      slab(X,1.17,Z,w+.34,.26,h+.34);
+      k.box('soil','#93905e',X,1.43,Z,w-.12,.11,h-.12);
+      const mast=[X+2.6,1.54,Z+face*1.7];
+      k.tube('metal',iron,mast,[mast[0],3.85,mast[2]],.035,.012);
+      for (const s of [-1,1]) {
+        k.box('metal',iron,X+2*s,1.54,Z,.64,.14,.64);
+        k.box('metal','#666a55',X+2*s,1.68,Z,.75,.06,.75);
+      }
+    }
+    for (const s of [-1,1]) {
+      k.box('metal',iron,X+s*.54,0,rear,.09,1.04,.12);
+      for (let n=0;n<4;n++) k.box('paint','#eabd55',X+s*.54,.13+n*.22,rear+face*.064,.09,.095,.015);
+      // Interior steel ribs and benches are recessed against the solid rear wall.
+      k.box('metal',iron,X+s*1.8,0,dy+.5-face*.54,1.13,.28,.08);
+      k.box('boards','#996a48',X+s*1.8,.28,dy+.5-face*.58,1.2,.045,.17);
+    }
+    // Stencilled team marker on the entrance face.
+    const sign = document.createElement('canvas');
+    sign.width=sign.height=128;
+    const g=sign.getContext('2d');
+    g.fillStyle=face===1?'#2d5366':'#894133'; g.fillRect(0,0,128,128);
+    g.strokeStyle=g.fillStyle='#f6e4b7'; g.lineWidth=5; g.strokeRect(7,7,114,114);
+    g.font='900 98px sans-serif'; g.textAlign='center'; g.fillText(b.name.slice(8),64,99,104); // A, A2, A3
+    k.panel(b.name,sign,(u,v)=>[X+face*(u*.5-1.54),.44+v*.5,rear+face*.01]);
+    for (let i=0;i<5;i++) k.box('metal',iron,X+face*1.42,.52+i*.075,rear,.64,.044,.065);
+    k.box('metal',iron,dx+.5,1.035,rear,.57,.13,.17);
+    k.box('lamp','#fff0b9',X,1.05,rear+face*.09,.45,.08,.045);
+    if (roofs) for (const d of [-1,1]) {
+      k.box('metal',iron,X,1.11,Z+d,1.4,.06,.18);
+      k.box('lamp','#ffedb3',X,1.08,Z+d,1.25,.05,.1);
+      k.quad('lamp','#ffedb3',[X-.62,1.08,Z+d-.05],[X+.62,1.08,Z+d-.05],
+        [X+.62,1.08,Z+d+.05],[X-.62,1.08,Z+d+.05]);
+    }
+  }
+
+  // Follow the depression on each side of the centre, with a broken ring of spoil.
+  function crater(k,town,x,y,rand) {
+    const point = (a,r,h) => {
+      const X=x+Math.cos(a)*r, Z=y+Math.sin(a)*r;
+      return [X,groundHeight(town,X,Z)+h,Z];
+    };
+    const centre = point(0,0,.022);
+    const ring = Array.from({length:24},(_,i)=>{
+      const a=i*Math.PI/12;
+      const rim=point(a,.71+rand()*.13,.07+rand()*.06);
+      if (i%2===0) k.shape('soil','#98704b',k.puff,...rim,.19+rand()*.18,.14,.26);
+      return [point(a,.46,.024),rim,point(a,.91+rand()*.09,.015)];
+    });
+    ring.forEach(([a,b,c],i)=>{
+      const [d,e,f]=ring[(i+1)%ring.length];
+      k.tri('soil','#59422e',centre,d,a);
+      k.quad('soil','#916949',a,d,e,b);
+      k.quad('soil','#ad8758',b,e,f,c);
+    });
+  }
+
+  function tile(k,town,x,y,t,rand) {
+    const p=terrainCorners(town,x,y);
+    if (t===T.PLAZA) return; // tower and stair treads supply this surface
+    if (t===T.WATER || t===T.BRIDGE) return water(k,town,x,y,t);
+    if (t===T.COVER && town.battlefield.sandbags.some(([a,b])=>x===a && y===b)) {
+      k.quad('soil','#927249',...p);
+      for (let j=0;j<3;j++) for (const d of [-.25,.25]) for (const s of [-.2,.2])
+        k.shape('soil',j%2?'#e4c38c':'#dac694',k.puff,x+.5+d+(j%2)*.07,.09+j*.17,y+.5+s,.63,.24,.51);
+      return;
+    }
+    if (t===T.PATH) return trench(k,town,x,y,p);
+    if (t===T.RUBBLE) {
+      k.quad('rubble','#b7a794',...p);
+      for (let n=0;n<6;n++) k.box('stone','#a49582',x+.14+rand()*.72,0,y+.14+rand()*.72,
+        .13+rand()*.19,.08+rand()*.14,.12+rand()*.2);
+      return;
+    }
+    k.quad('concrete','#a5a08e',...p);
+    if (t!==T.WALL) return;
+    const ruin = town.buildings.find(b=>b.ruined && x>=b.x && y>=b.y && x<b.x+b.w && y<b.y+b.h);
+    if (!ruin) return;
+    const tower = x===ruin.x+ruin.w-1 && y===ruin.y;
+    const high = tower ? 3.7 : .91+rand()*1.85;
+    k.box('stone','#b8ab98',x+.5,0,y+.5,1,high,1);
+    for (const i of [.25,.75]) for (const j of [.25,.75]) {
+      const courses=1+Math.floor(rand()*4);
+      for (let n=0;n<courses;n++)
+        k.box('brick',n%2?'#b78771':'#c4997b',x+i,high+n*.145,y+j,.485,.145,.485);
+    }
+    for (const [dx,dy] of sides) {
+      if (town.tiles[y+dy][x+dx]===T.WALL) continue;
+      for (let i=0;i<4;i++) {
+        const d=.56+rand()*.26, along=rand()-.5;
+        const X=x+.5+dx*d+dy*along, Z=y+.5+dy*d+dx*along;
+        const size=.14+rand()*.23;
+        k.shape('rubble','#b1967b',k.puff,X,groundHeight(town,X,Z)+.03,Z,size,size*.74,size);
+      }
+    }
+    if (tower) for (const d of [-1,1])
+      k.tube('metal','#573e31',[x+.5+d*.21,high,y+.57],[x+.5+d*.29,high+.85,y+.62],.026,.018);
+  }
+
+  // Walk-only perimeter wire and distant ridgelines beyond the playable field.
+  function backdrop(k,town,rand) {
+    const W=town.width, H=town.height;
+    const mat=town.terrain==='desert'?'dirt':'grass';
+    for (const [x,z,dx,dz,len] of [[0,0,1,0,W],[W,0,0,1,H],[W,H,-1,0,W],[0,H,0,-1,H]]) {
+      if (town.water==='coast' && dz===-1) {
+        k.quad('water','#4888a0',[0,-.2,H],[-240,-.2,H+240],[-240,-.2,-240],[0,-.2,0]);
+        continue;
+      }
+      for (let i=0;i<len;i+=3) k.box('timber','#594737',x+dx*i,0,z+dz*i,.09,.86,.09);
+      for (const h of [.29,.58,.78]) k.box('metal','#4e4942',x+dx*len/2,h,z+dz*len/2,dx*len+.02,.018,dz*len+.02);
+      const edge = (i,d,h)=>[x+dx*(i*len+d*(2*i-1))+dz*d,h,z+dz*(i*len+d*(2*i-1))-dx*d];
+      let a=edge(0,0,0), b=edge(0,45,5), c=edge(0,110,14);
+      for (let i=1;i<=72;i++) {
+        const u=i/72, wave=Math.sin(u*6*Math.PI), p=edge(u,0,0);
+        const q=edge(u,45,5+wave*(2+rand())+Math.sin(u*14*Math.PI));
+        const r=edge(u,110,14-wave*4+Math.sin(u*16*Math.PI)*(2+rand()*2));
+        k.quad(mat,'#aba875',a,p,q,b);
+        k.quad('paint',mat==='dirt'?'#c0a88b':'#869088',b,q,r,c);
+        // Broken tree silhouettes beyond the wire. Interpolate their roots along the slope.
+        if (mat!=='dirt' && rand()<.4) {
+          const d=.1+rand()*.46;
+          const [X,Y,Z]=p.map((v,n)=>v+(q[n]-v)*d);
+          const h=1.4+rand()*3.1;
+          k.tube('timber','#594a3e',[X,Y-.12,Z],[X+.25,Y+h,Z],.17,.055);
+          for (const s of [-1,1]) k.tube('timber','#594a3e',[X+.14,Y+h*.54,Z],
+            [X+s*.69,Y+h*(.74+rand()*.32),Z+s*.44],.09,.025);
+        }
+        a=p; b=q; c=r;
+      }
+    }
+  }
+  return {map,tile,pillbox,tower,crater,backdrop,gridCorners};
+})();
+
+// Woodland and rainforest share the trail network and shelter footprints.
+const wilderness = (() => {
+  function map(g,town,S) {
+    const jungle=town.setting==='jungle';
+    const box=(c,x,y,w,h)=>{ g.fillStyle=c; g.fillRect(x,y,w,h); };
+    const disc=(c,x,y,r)=>{
+      g.fillStyle=c; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+    };
+    const grass=jungle ? ['#537e43','#5d8a46','#669749','#729f4d'] : ['#799556','#889f58','#95ac5f','#a2b969'];
+    g.save();
+    g.scale(S,S);
+    town.tiles.forEach((row,y)=>row.forEach((t,x)=>{
+      const shade=militaryTerrain.shade(town.terrain,town.seed,x,y);
+      box(grass[Math.floor(shade*4)],x,y,1,1);
+      const [a,,c]=fieldCorners(town,x,y);
+      const light=(a-c)*.35+a*.09;
+      if (light) box(light>0 ? `rgba(255,231,135,${light})` : `rgba(15,48,30,${-light})`,x,y,1,1);
+    }));
+    // Stroke the whole trail before filling it, so bends have a continuous border.
+    for (const [r,col] of [[.5,'#86613a'],[.4,'#deb675']]) {
+      town.tiles.forEach((row,y)=>row.forEach((t,x)=>{
+        if (t!==T.PATH) return;
+        if (row[x-1]===T.PATH) box(col,x-.5,y+.5-r,1,r*2);
+        if (town.tiles[y-1][x]===T.PATH) box(col,x+.5-r,y-.5,2*r,1);
+        disc(col,x+.5,y+.5,r);
+      }));
+    }
+    town.tiles.forEach((row,y)=>row.forEach((t,x)=>{
+      if (t===T.TREE) {
+        const X=x+.5,Y=y+.5;
+        disc('#183a2a99',X+.09,Y+.08,.57);
+        if (jungle && militaryTerrain.obstacle('jungle',town.seed,x,y)==='palm') {
+          for (let i=0;i<7;i++) {
+            const a=i*.898+x+y;
+            g.fillStyle=i%2?'#145538':'#2b6c3c';
+            g.beginPath(); g.ellipse(X+.27*Math.cos(a),Y+.27*Math.sin(a),.38,.13,a,0,Math.PI*2); g.fill();
+          }
+          disc('#a4c343',X,Y,.12);
+        } else {
+          disc(jungle?'#144a31':'#214731',X,Y,.51);
+          disc(jungle?'#237940':'#366638',X-.07,Y-.07,.4);
+          disc(jungle?'#54a943':'#619046',X-.15,Y-.16,.24);
+        }
+      } else if (t===T.RAMPART) {
+        disc('#38403a',x+.5,y+.5,.62);
+        disc('#737b69',x+.5,y+.42,.51);
+        disc('#abae91',x+.42,y+.29,.31);
+      }
+    }));
+    for (const b of town.buildings) {
+      const cave=b.kind==='cave';
+      for (let y=b.y;y<b.y+b.h;y++) for (let x=b.x;x<b.x+b.w;x++) {
+        const t=town.tiles[y][x];
+        if (t===T.WALL) {
+          box(cave?'#313934':'#543526',x,y,1,1);
+          box(cave?'#767d70':'#995a31',x+.08,y+.08,.84,.84);
+          box(cave?'#a8ab95':'#d19b56',x+.12,y+.1,.74,.15);
+        } else box(t===T.DOOR?'#ffe398':cave?'#42483f':'#c29869',x,y,1,1);
+      }
+    }
+    g.restore();
+  }
+
+  // A tall trunk leaves the trail legible from below the canopy.
+  function tree(k,town,x,y,rand) {
+    const jungle=town.setting==='jungle', X=x+.5, Z=y+.5, base=groundHeight(town,X,Z);
+    const palm=jungle && militaryTerrain.obstacle('jungle',town.seed,x,y)==='palm';
+    const pine=!jungle && rand()<.58;
+    const h=(pine?4.6:3.2)+rand()*2.1, bark=palm?'#ba966b':'#876246';
+    const tx=X+rand()*.4-.2, tz=Z+rand()*.4-.2;
+    k.tube('timber',bark,[X,base-.22,Z],[tx,base+h,tz],palm ? .18 : .25,.09);
+    if (pine) {
+      for (let i=0;i<4;i++) {
+        const r=1.1-i*.19, low=base+h*(.32+.17*i);
+        const tip=[tx,low+h*.27,tz];
+        const point=a=>[tx+Math.sin(a)*r,low+Math.sin(3*a)*.14,tz+Math.cos(a)*r];
+        for (let j=0;j<8;j++) {
+          const a=j*Math.PI/4+i;
+          k.tri('paint',j%2?'#2b633e':'#346e44',point(a),point(a+Math.PI/4),tip);
+        }
+      }
+    } else if (palm) {
+      militaryTerrain.fronds(k,rand,tx,base+h,tz,1.7+rand()*.6,k.low?8:12);
+    } else {
+      const colors=jungle ? ['#216447','#3b8146','#86bb43'] : ['#507e36','#80a345','#659639'];
+      crown(k,rand,colors,tx,base+h,tz,1.36,1.06,k.low?11:19,k.low?1.85:1.42);
+      for (const s of [-1,1]) {
+        k.tube('timber',bark,[tx,base+h-.96,tz],[tx+.86*s,base+h,tz+.42*s],.11,.05);
+        if (jungle) k.tube('paint','#406125',[tx+.82*s,base+h,tz+.42*s],
+          [tx+.77*s,base+1.6+rand(),tz+.4*s],.027,.019);
+      }
+    }
+    if (jungle || rand()<.36) militaryTerrain.fronds(k,rand,X,base+.18,Z,.49+rand()*.29,k.low?5:8);
+  }
+
+  function rock(k,town,x,y,rand) {
+    const X=x+.5,Z=y+.5,base=groundHeight(town,X,Z);
+    const h=1.05+rand()*1.47;
+    const edge=Array.from({length:7},(_,i)=>{
+      const a=i*.898+rand()*.1, dx=Math.cos(a), dz=Math.sin(a);
+      return [[X+.73*dx,base-.38,Z+.73*dz],[X+.57*dx,base+h*.61,Z+.57*dz],
+        [X+(.25+rand()*.24)*dx,base+h+dz*.17,Z+.39*dz]];
+    });
+    edge.forEach(([a,b,c],i)=>{
+      const [d,e,f]=edge[(i+1)%edge.length];
+      k.quad('rubble','#888a81',a,b,e,d);
+      k.quad('rubble','#b3b0a0',b,c,f,e);
+      k.tri('grass','#849b59',c,[X,base+h+.05,Z],f);
+    });
+  }
+
+  function hut(k,b,jungle,roofs) {
+    const {x,y,w,h,door:[dx,dy]}=b, X=x+w/2, Z=y+h/2, face=dy===y?-1:1;
+    const front=Z+face*h/2, back=Z-face*h/2, wood='#865233', eave=1.39;
+    const wall=jungle?'#f8cd83':'#bd895a';
+    const beam=(a,z,width,depth)=>k.box('timber',wood,a,0,z,width,eave,depth);
+    k.box('boards','#d1a87c',X,-.1,Z,w,.12,h);
+    k.box('planks',wall,X,0,back-face*.5,w,eave,1);
+    for (const s of [-1,1]) {
+      k.box('planks',wall,X+2*s,0,Z,1,eave,3);
+      k.box('planks',wall,X+1.5*s,0,dy+.5,2,eave,1);
+      for (const z of [back,front]) beam(X+2.43*s,z,.22,.22);
+      beam(X+.57*s,front,.16,.18);
+      k.box('timber',wood,X+1.53*s,.32,front,1.8,.1,.09);
+      k.box('timber',wood,X+1.53*s,1.02,front,1.8,.1,.09);
+      // Shutters, a sill, and a pair of pegged supports for the overhang.
+      k.box('timber','#573724',X+1.49*s,.48,front,1.05,.62,.13);
+      for (let i=-2;i<=2;i++) k.box('boards',jungle?'#69885e':'#96512d',
+        X+1.49*s+i*.18,.52,front+face*.08,.17,.53,.055);
+      k.box('timber',wood,X+1.49*s,.46,front,1.16,.07,.31);
+      k.tube('timber',wood,[X+s*2.4,.89,front],[X+s*2.4,1.35,front+face*.43],.065,.065);
+      k.box('timber',wood,X+1.44*s,0,Z,.13,eave,.16);
+      k.box('boards','#b07b49',X+1.39*s,.31,Z-.65*face,.2,.07,1.34);
+    }
+    k.box('timber',wood,dx+.5,1.06,dy+.5,1,.33,1);
+    k.quad('timber',wood,[X-.5,1.06,dy],[X+.5,1.06,dy],[X+.5,1.06,dy+1],[X-.5,1.06,dy+1]);
+    k.box('lamp','#ffd895',X,1.12,front+face*.09,.24,.17,.14);
+    k.box('timber',wood,X,1.29,front,w+.42,.14,.29);
+    // A hanging lantern and a runner mark the open path through the room.
+    k.box('paint',jungle?'#365e51':'#913f29',X,.022,Z,1.06,.008,2.85);
+    k.box('boards',wood,X,.47,back-face*1.09,2.24,.07,.18);
+    for (const d of [-1,1]) {
+      k.box('paint','#d3ab6f',X+d*.44,.031,Z,.045,.006,2.8);
+      k.box('timber',wood,X+d*.78,.03,back-face*1.07,.11,.44,.11);
+    }
+    if (!roofs) return;
+    k.box('timber',wood,X,1.32,Z,3,.11,.13);
+    k.box('metal','#695239',X,1.2,Z,.21,.12,.21);
+    k.box('lamp','#ffd48b',X,1.05,Z,.16,.15,.16);
+    k.box('metal','#695239',X,1.02,Z,.19,.03,.19);
+    const top=jungle?3.15:2.65, ridge=jungle ? .74 : 3;
+    const end=(s,d)=>[X+3*s,eave,Z+3*d], peak=d=>[X,top,Z+d*ridge];
+    for (const s of [-1,1]) {
+      k.quad(jungle?'thatch':'slate',jungle?'#eac17a':'#b67450',end(s,-1),end(s,1),peak(1),peak(-1));
+      k.tri(jungle?'thatch':'planks',jungle?'#e1b474':wall,end(-1,s),peak(s),end(1,s));
+      for (const d of [-1,1]) k.tube('timber',wood,end(s,d),peak(d),.08,.08);
+      k.box('timber',wood,X+3*s,eave-.06,Z,.11,.12,6);
+    }
+    k.box('timber',wood,X,top-.05,Z,.17,.13,2*ridge+.26);
+  }
+
+  function cave(k,town,b,roofs,rand) {
+    const {x,y,w,h}=b, X=x+w/2, Z=y+h/2;
+    // The lower stone shell stays visible in cutaway. The two passages have
+    // separate lintels beneath a continuous, faceted stone canopy.
+    k.box('soil','#8c795e',X,-.1,Z,w,.11,h);
+    for (let j=y;j<y+h;j++) for (let i=x;i<x+w;i++) {
+      const t=town.tiles[j][i];
+      if (t===T.WALL) {
+        k.box('rubble','#938e81',i+.5,0,j+.5,1,1.4,1);
+        k.shape('rubble','#aba692',k.puff,i+.5,.66,j+.5,1.29,1.85,1.28);
+        if (!roofs) k.shape('stone','#9e9c89',k.puff,i+.5,1.4,j+.5,1.2,.4+rand()*.6,1.21);
+      } else if (t===T.DOOR) {
+        k.box('stone','#a19d86',i+.5,1.12,j+.5,1,.28,1);
+        k.shape('stone','#bcb498',k.puff,i+.5,1.32,j+.5,1.65,.53,1.43);
+      }
+    }
+    for (const s of [-1,1]) {
+      const z=Z+s*3.43;
+      for (const d of [-1,1]) {
+        k.shape('stone','#a39e8c',k.puff,X+d*2.34,.69,z,2.1,2.6,1.54);
+        k.shape('grass','#8f9a55',k.puff,X+d*2.34,1.78,z,1.51,.56,1.12);
+      }
+      // Mineral seams glint along the side walls, outside the through route.
+      for (let i=0;i<6;i++) {
+        const a=[X+s*2.39,.02,Z+rand()-.5];
+        k.tube('glow',s===1?'#85cec2':'#efbc74',a,[a[0]-s*.15,.18+rand()*.54,a[2]+.1],.065,.001);
+      }
+    }
+    if (!roofs) return;
+    const p=(u,v,top)=>{
+      const r=Math.hypot(u-w/2,v-h/2), n=Math.sin(u*41+v*17+town.seed);
+      return [x+u,top ? Math.max(1.61,4.1-r*.54+n*.43) : 1.4+Math.max(0,3.5-r)*(.23+n*.08),y+v];
+    };
+    for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+      const a=p(i,j,true), c=p(i+1,j+1,true);
+      k.quad(rand()<.38?'grass':'rubble','#b2b294',a,p(i,j+1,true),c,p(i+1,j,true));
+      k.quad('stone','#746e68',p(i,j,false),p(i+1,j,false),p(i+1,j+1,false),p(i,j+1,false));
+    }
+    function rim(i,j,u,v) {
+      k.quad('rubble','#9d977f',p(i,j,false),p(i,j,true),p(u,v,true),p(u,v,false));
+    }
+    for (const i of [0,w]) for (let j=0;j<h;j++) rim(i,j,i,j+1);
+    for (const j of [0,h]) for (let i=0;i<w;i++) rim(i,j,i+1,j);
+  }
+
+  function draw(k,town,roofs,rng) {
+    const jungle=town.setting==='jungle';
+    for (const b of town.buildings) {
+      if (b.kind==='hut') hut(k,b,jungle,roofs);
+      else cave(k,town,b,roofs,rng(b.x,b.y));
+    }
+  }
+
+  function backdrop(k,town,rand) {
+    const W=town.width, H=town.height;
+    for (const [x,z,dx,dz,len] of [[0,0,1,0,W],[W,0,0,1,H],[W,H,-1,0,W],[0,H,0,-1,H]]) {
+      const edge=(i,d,h)=>[x+dx*(i*len+d*(2*i-1))+dz*d,h,z+dz*(i*len+d*(2*i-1))-dx*d];
+      let a=edge(0,0,0), b=edge(0,9,3), c=edge(0,70,12);
+      for (let i=1;i<=len;i++) {
+        const t=i/len;
+        const p=edge(t,0,0), q=edge(t,9,3+Math.sin(6*t*Math.PI)*1.5);
+        const r=edge(t,70,12+Math.sin(4*t*Math.PI)*4+Math.sin(18*t*Math.PI)*2);
+        k.quad('grass','#65814b',a,p,q,b);
+        k.quad('paint','#5c7864',b,q,r,c);
+        const [X,Y,Z]=edge(t,6,q[1]*2/3);
+        k.shape('paint','#345537',k.puff,X,Y+1.25,Z,4,5+rand()*5,4);
+        a=p; b=q; c=r;
+      }
+    }
+  }
+  return {map,draw,tree,rock,backdrop};
+})();
+
 // What fills an alley: the cover you fight from, the rubbish along the walls, and what hangs overhead.
 // Sizes are in tiles; your eyes are at 0.72. Era is the base era (no "comic" prefix on the variants).
 (() => {
@@ -3626,20 +4301,15 @@ async function setup(el) {
   scene.add(sun, sun.target, hemi);
 
   const loader = new THREE.TextureLoader();
-  const materials = new Map(), maps = {};
+  const materials = new Map(), pictures = {};
   const texture = async (name, file) => {
     const t = await loader.loadAsync(`${art}textures/${name}/${file}.jpg`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = renderer.capabilities.getMaxAnisotropy();
     return t;
   };
-  const scanned = Object.keys(SCALE).filter(name => !/^[cte]_/.test(name)); // drawn tiles load on demand, and have no normal maps
-  await Promise.all(scanned.map(async name => {
-    const map = await texture(name, 'color');
-    map.colorSpace = THREE.SRGBColorSpace;
-    maps[name] = { map };
-    materials.set(name, new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
-  }));
+  const scanned = Object.keys(SCALE).filter(name => !/^[cte]_/.test(name)); // drawn tiles have no normal maps
+  for (const name of scanned) materials.set(name, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })); // dress() brings the pictures
   Object.assign(materials.get('copper'), { metalness: 0.45 });
   Object.assign(materials.get('solar'), { metalness: 0.5 });
   materials.get('metal').color.setScalar(3.2); // the scanned plates are very dark
@@ -3677,19 +4347,33 @@ async function setup(el) {
     models[name] = { ...m, scale: PROPS[name][0] / m.size };
   };
 
+  // A town uses about a third of the pictures, so fetch only those it is drawn with. A failed one is asked for again next time.
+  const picture = (name, file) => pictures[`${name}/${file}`] ||= texture(name, file).catch(e => { delete pictures[`${name}/${file}`]; throw e; });
+  const dress = async group => {
+    const worn = new Set();
+    group.traverse(o => worn.add(o.material));
+    await Promise.all([...materials].filter(([name, m]) => worn.has(m) && (name in SCALE || name === 'water')).map(async ([name, m]) => {
+      const water = name === 'water', fine = level === 'high' && (water || scanned.includes(name));
+      const [map, normal, rough] = await Promise.all([
+        water ? null : picture(name, 'color'),
+        fine ? picture(water ? 'concrete' : name, 'normal') : null,
+        fine && !water && name !== 'grass' ? picture(name, 'rough') : null, // the grass scan glints like wet grass up close
+      ]);
+      if (map) { map.colorSpace = THREE.SRGBColorSpace; m.map = map; }
+      if (level === 'high') { m.normalMap = normal; m.roughnessMap = rough; } // not if Low was picked meanwhile
+      m.needsUpdate = true;
+    }));
+  };
+
   // High: everything. Medium: colour textures only, light models, softer shadows. Low (phones): no shadows either.
   const apply = async next => {
     if (level === next) return;
     level = next; world.fine = next === 'high';
     const plain = level !== 'high';
-    await Promise.all(scanned.map(async name => {
-      const m = materials.get(name), t = maps[name];
-      if (!plain && !t.normalMap) [t.normalMap, t.roughnessMap] = await Promise.all([texture(name, 'normal'), texture(name, 'rough')]);
-      if (plain) { t.normalMap?.dispose(); t.roughnessMap?.dispose(); } // frees graphics memory; re-uploaded if High returns
-      m.normalMap = plain ? null : t.normalMap;
-      m.roughnessMap = plain || name === 'grass' ? null : t.roughnessMap; // the grass scan glints like wet grass up close
-    }));
-    materials.get('water').normalMap = plain ? null : maps.concrete.normalMap;
+    if (plain) for (const m of [...scanned, 'water'].map(name => materials.get(name))) {
+      m.normalMap?.dispose(); m.roughnessMap?.dispose(); // frees graphics memory; re-uploaded if High returns
+      m.normalMap = m.roughnessMap = null;
+    }
     renderer.shadowMap.enabled = sun.castShadow = level !== 'low';
     sun.shadow.mapSize.setScalar(level === 'high' ? 4096 : 2048);
     sun.shadow.map?.dispose(); sun.shadow.map = null; // rebuilt at the new size
@@ -3711,11 +4395,9 @@ async function setup(el) {
   const watch = new ResizeObserver(resize);
   watch.observe(el);
   resize();
-  const world = { unwatch: () => watch.disconnect(), THREE, scene, camera, controls, renderer, sun, hemi, materials, models, load, quality, draw, paint, texture, group: null, comic: false, look: 'comic' };
+  const world = { unwatch: () => watch.disconnect(), THREE, scene, camera, controls, renderer, sun, hemi, materials, models, load, quality, dress, draw, paint, texture, group: null, comic: false, look: 'comic' };
   world.drawnTiles = town => Promise.all(tilesOf(town).filter(n => !materials.has(n)).map(async name => {
-    const map = await texture(name, 'color');
-    map.colorSpace = THREE.SRGBColorSpace;
-    materials.set(name, new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.4 }));
+    materials.set(name, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.4 }));
   }));
   return world;
 }
@@ -3852,7 +4534,7 @@ function builder(THREE, materials, lit = 0, low = false, plants = null, grass = 
       const order = v => Math.sin(v[0] * 12.9898 + v[1] * 78.233) * 43758.5453 % 1;
       list.sort((a, b) => order(a) - order(b));
       list.forEach(([x, z, size, turn, tint], i) => {
-        at.position.set(x, 0, z); at.rotation.y = turn; at.scale.setScalar(size); at.updateMatrix();
+        at.position.set(x, api.ground ? api.ground(x,z) : 0, z); at.rotation.y = turn; at.scale.setScalar(size); at.updateMatrix();
         mesh.setMatrixAt(i, at.matrix);
         mesh.setColorAt(i, color.set(tint));
       });
@@ -4217,10 +4899,12 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   const low = level === 'low';
   const ticket = ++latest;
   world = await (loading ||= setup(el));
-  const traffic = VEHICLES[town.era] || VEHICLES[baseEra(town.era)];
+  const traffic = (VEHICLES[town.era] || VEHICLES[baseEra(town.era)])
+    .filter(n => n !== 'semi' || town.setting !== 'street'); // it reaches into the wall at a bend
   const fort = town.military, terrain = militaryTerrain.styles[town.terrain];
-  const port = town.harbor, works = town.industrial, hall = town.factory;
-  const fleet = port || works || hall ? [] : fort ? military.models(fort)
+  const port = town.harbor, works = town.industrial, hall = town.factory, battle = town.battlefield;
+  const woods = town.wilderness, land = battle || woods;
+  const fleet = port || works || hall || land ? [] : fort ? military.models(fort)
     : [...traffic, ...town.buildings.flatMap(b => b.parking ? SERVICE[b.civic] : []), ...(town.condition === 'wartorn' && MOTORED.test(baseEra(town.era)) ? MILITARY : [])];
   world.storm?.setActive(false);
   world.look = printOf(town); world.comic = !!world.look;
@@ -4229,10 +4913,6 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   await Promise.all(fleet.map(world.load));
   if (ticket !== latest) return; // a newer town was asked for while models loaded
   const { THREE, scene, materials } = world;
-  if (world.group) {
-    world.group.children.forEach(m => m.isInstancedMesh ? m.dispose() : m.userData.shared || m.geometry.dispose()); // models and signs are reused
-    scene.remove(world.group);
-  }
   if (grass === 'lush' && !world.plants) {
     const [map, normalMap, roughnessMap] = await Promise.all(['color', 'normal', 'rough'].map(f => world.texture('foliage', f)));
     map.colorSpace = THREE.SRGBColorSpace;
@@ -4241,9 +4921,9 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   const era = baseEra(town.era), t = TEMPLATES[town.era] || TEMPLATES[era];
   const dark = light === 'night' || light === 'storm';
   const k = builder(THREE, materials, dark ? (town.condition === 'wartorn' ? 0.08 : 0.55) : 0, low, grass === 'lush' ? world.plants : null, grass, swapsOf(town));
-  const main = town.era === 'mainstreet' && !fort && !port && !works && !hall;
+  const main = town.era === 'mainstreet' && !fort && !port && !works && !hall && !land;
   const grassEra = town.terrain === 'desert' ? 'west' : town.terrain === 'jungle' ? 'modern'
-    : (fort || port || works) && era === 'west' ? 'medieval' : era;
+    : (land || fort || port || works) && era === 'west' ? 'medieval' : era;
   const groundTint = terrain ? terrain.tint : grassEra === 'west' ? ['#c89c68', '#f4d8a0']
     : grassEra === 'future' ? ['#80c0a8', '#c0f0d8'] : ['#a8c480', '#f4f8c8'];
   const geo = {
@@ -4255,6 +4935,7 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
     dome: new THREE.SphereGeometry(0.5, low ? 10 : 18, low ? 4 : 8, 0, Math.PI * 2, 0, Math.PI / 2),
   };
   k.puff = geo.leaves;
+  if (land) k.ground = (x,z)=>groundHeight(town,x,z);
   const at = (x, y) => town.tiles[y]?.[x];
   const noise = (x, y, n = 0) => { const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7 + town.seed) * 43758.5453; return v - Math.floor(v); };
   const built = ['downtown', 'city', 'alley'].includes(town.setting); // full height: fire escapes hang on it
@@ -4269,16 +4950,36 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   if (port || works) industry.draw(k,geo,town,roofsOn);
   if (fort) military.draw(k, geo, town, parked, parkBodies);
   for (const p of town.parks || []) sports.draw(k, p, town.era, parkBodies);
+  if (woods) wilderness.draw(k,town,roofsOn,rng);
+  if (land) {
+    for (const tower of battle?.towers || []) battlefield.tower(k,tower);
+    if (battle) for (const b of town.buildings) if (b.kind==='pillbox') battlefield.pillbox(k,town,b,roofsOn);
+    for (const x of [0,town.width]) k.box('dirt','#7a6248',x,-1.5,town.height/2,.01,1.5,town.height);
+    for (const z of [0,town.height]) k.box('dirt','#7a6248',town.width/2,-1.5,z,town.width,1.5,.01);
+  }
   if (!hall) k.box('dirt', '#7a6248', town.width / 2, -2, town.height / 2, town.width, 1, town.height);
+  const openHalls = town.buildings.filter(b=>b.hall);
   if (!hall) town.tiles.forEach((row, y) => row.forEach((tile, x) => {
+    if (woods) {
+      if (tile===T.WALL || tile===T.DOOR || tile===T.FLOOR) return;
+      if (tile===T.PATH) return k.quad('dirt','#c59c6a',...terrainCorners(town,x,y));
+      if (tile===T.RAMPART) wilderness.rock(k,town,x,y,rng(x,y));
+      if (tile===T.TREE) wilderness.tree(k,town,x,y,rng(x,y));
+    }
+    if (battle && tile!==T.GRASS && tile!==T.CRATER) return battlefield.tile(k,town,x,y,tile,rng(x,y));
     if (port && y >= port.shore) return; // dockyard.draw builds the basin and piers as a unit
     const X = x + 0.5, Z = y + 0.5;
     const top = (mat, tint, h = 0) => k.quad(mat, tint, [x, h, y], [x, h, y + 1], [x + 1, h, y + 1], [x + 1, h, y]);
     const nextTo = id => [at(x + 1, y), at(x - 1, y), at(x, y + 1), at(x, y - 1)].includes(id);
     // Cover sits on the surface it was placed on.
     let surface = tile;
+    if (battle && tile===T.CRATER) {
+      if (at(x-1,y)!==T.CRATER && at(x,y-1)!==T.CRATER) battlefield.crater(k,town,x+1,y+1,rng(x,y));
+      surface = T.GRASS;
+    }
     const L = town.lot, inLot = L && x >= L.x && x < L.x + L.w && y >= L.y && y < L.y + L.h && (tile === T.PLAZA || tile === T.COVER);
     const on = p => x >= p.x && y >= p.y && x < p.x+p.w && y < p.y+p.h;
+    if (openHalls.some(on)) return; // the hall supplies its own concrete floor and walls
     const sandbags = fort && tile === T.COVER && !on(fort.range) && !on(fort.yard);
     const wall = works && tile === T.RAMPART && Math.min(x,y,town.width-1-x,town.height-1-y)===2;
     if (wall) surface = T.GRASS;
@@ -4335,14 +5036,22 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
       const shade = (i, j) => {
         const m = terrain ? militaryTerrain.shade(town.terrain, town.seed, i, j) : 0.5 + 0.25 * (Math.sin((i + town.seed) * 0.31) + Math.sin(j * 0.23 + i * 0.11)) + (noise(i, j, 9) - 0.5) * 0.3;
         const [lo, hi] = groundTint;
-        return '#' + new THREE.Color(lo).lerp(new THREE.Color(hi), Math.max(0, Math.min(1, m))).getHexString();
+        const color = new THREE.Color(lo).lerp(new THREE.Color(hi), Math.max(0, Math.min(1, m)));
+        if (land) {
+          const h = land.heights[j][i];
+          const light = .23*(h-land.heights[Math.min(j+1,town.height)][Math.min(i+1,town.width)]) + h*.09;
+          color.multiplyScalar(1+light);
+        }
+        return '#' + color.getHexString();
       };
       const c = [shade(x, y), shade(x, y + 1), shade(x + 1, y + 1), shade(x + 1, y)];
       const mat = terrain ? terrain.ground : grassEra === 'west' ? 'dirt' : 'grass';
-      k.tri(mat, [c[0], c[1], c[2]], [x, 0, y], [x, 0, y + 1], [x + 1, 0, y + 1]);
-      k.tri(mat, [c[0], c[2], c[3]], [x, 0, y], [x + 1, 0, y + 1], [x + 1, 0, y]);
-      if (surface === T.GRASS && tile !== T.TREE && tile !== T.RAMPART && !town.parks?.some(p => x >= p.x && x < p.x+p.w && y >= p.y && y < p.y+p.h)) tufts(k, grassEra, rng(x, y), x, y);
+      const p = land ? terrainCorners(town,x,y) : [[x,0,y],[x,0,y+1],[x+1,0,y+1],[x+1,0,y]];
+      k.tri(mat, [c[0], c[1], c[2]], p[0],p[1],p[2]);
+      k.tri(mat, [c[0], c[2], c[3]], p[0],p[2],p[3]);
+      if (surface === T.GRASS && tile !== T.CRATER && tile !== T.TREE && tile !== T.RAMPART && !town.parks?.some(p => x >= p.x && x < p.x+p.w && y >= p.y && y < p.y+p.h)) tufts(k, grassEra, rng(x, y), x, y);
     }
+    if (woods) return;
     // Banks under anything bordering water.
     if (surface !== T.WATER && surface !== T.BRIDGE && nextTo(T.WATER)) k.box('stone', '#8a8478', X, -0.6, Z, 1, 0.59, 1);
 
@@ -4441,7 +5150,8 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
     const name = traffic[Math.floor(noise(x, z, 5) * traffic.length)];
     if (parked.some(p => traffic.includes(p.name))) parked.push({ name, x, z, y: 0.06, turn });
   };
-  if (roofsOn) town.buildings.forEach((b, i) => {
+  if (roofsOn && !land) town.buildings.forEach((b, i) => {
+    if (b.hall) return;
     if (town.open?.has(b)) return;
     if (b.ruined) return ruin(k, town, b, i);
     if (b.kind === 'factory') return industry.factory(k,geo,town,b,i,bendy);
@@ -4454,24 +5164,35 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
 
   const starts = town.players.slice(0, players);
   starts.forEach(([x, y], i) => { // a pad and a post in the player's colour
-    k.box('paint', PLAYER_COLOURS[i], x + 0.5, 0.01, y + 0.5, 0.85, 0.07, 0.85);
-    k.box('paint', PLAYER_COLOURS[i], x + 0.5, 0.05, y + 0.5, 0.08, 2.4, 0.08);
+    const h = groundHeight(town,x+.5,y+.5);
+    k.box('paint', PLAYER_COLOURS[i], x + 0.5, h+0.01, y + 0.5, 0.85, 0.07, 0.85);
+    k.box('paint', PLAYER_COLOURS[i], x + 0.5, h+0.05, y + 0.5, 0.08, 2.4, 0.08);
   });
-  world.group = k.build();
-  world.backdrop = [];
-  if (works || port || hall) {
+  const group = k.build();
+  let backdrop = [];
+  if (works || port || hall || land) {
     const background = builder(THREE,materials,0,true);
-    industry.backdrop(background,geo,town);
+    background.puff = geo.leaves;
+    if (woods) wilderness.backdrop(background,town,rng(2,4));
+    else if (battle) battlefield.backdrop(background,town,rng(2,4));
+    else industry.backdrop(background,geo,town);
     if (hall) factoryHall.interior(background,town,roofsOn);
-    world.backdrop = [...background.build().children];
-    for (const mesh of world.backdrop) {
+    backdrop = [...background.build().children];
+    for (const mesh of backdrop) {
       mesh.castShadow = false;
-      world.group.add(mesh);
+      group.add(mesh);
     }
   }
+  await world.dress(group);
+  if (ticket !== latest) return; // the old town stays up until the newest one is ready
+  if (world.group) {
+    world.group.children.forEach(m => m.isInstancedMesh ? m.dispose() : m.userData.shared || m.geometry.dispose()); // models and signs are reused
+    scene.remove(world.group);
+  }
+  Object.assign(world, { group, backdrop });
   starts.forEach(([x, y], i) => {
     const sign = new THREE.Sprite(badge(THREE, i));
-    sign.position.set(x + 0.5, 3.1, y + 0.5);
+    sign.position.set(x + 0.5, 3.1+groundHeight(town,x+.5,y+.5), y + 0.5);
     sign.scale.setScalar(1.5);
     sign.userData.shared = true;
     world.group.add(sign);
@@ -6444,7 +7165,9 @@ function getSurface(name) {
     lampLit(made);
   } else {
     if (!materials.has(name)) throw new Error(`no surface called ${name}`);
-    made = materials.get(name).clone();
+    const street = materials.get(name);
+    made = street.clone();
+    pending.push(world.dress({ traverse: each => each({ material: street }) }).then(() => { made.map = street.map; made.normalMap = street.normalMap; made.roughnessMap = street.roughnessMap; made.needsUpdate = true; }));
     if (made.isMeshStandardMaterial) lampLit(made);
   }
   made.name = name;

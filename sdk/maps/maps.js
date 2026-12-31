@@ -10,11 +10,15 @@ const WORDS = { mainstreet: 'Main Street' }, title = text => WORDS[text] ?? text
 const CHOICES = {
   era: places.ERAS, setting: places.TOWN_SHAPES.settings, size: places.TOWN_SHAPES.sizes, type: ['any', ...places.TOWN_SHAPES.types],
   terrain: ['any', ...places.TOWN_SHAPES.terrains], water: places.TOWN_SHAPES.waters, condition: ['intact', 'wartorn'], vehicles: ['1', '0.5', '0.1', '0'],
+  density: ['low', 'medium', 'high'], halls: ['closed', 'open'], flooding: places.TOWN_SHAPES.floodings,
 }
 // These change the picture, not the map.
 const VIEWS = { light: ['day', 'sunset', 'night', 'storm', 'lightning'], quality: ['', 'high', 'medium', 'low'], plants: ['', 'lush', 'simple', 'off'] }
-const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }, LIGHT = { lightning: 'Storm with lightning' }
-const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
+const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', density: 'Houses, trees or ruins', halls: 'Large halls', flooding: 'Trenches', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }, LIGHT = { lightning: 'Storm with lightning' }
+const NAMED = { vehicles: VEHICLES, density: { low: 'Few', medium: 'Some', high: 'Many' }, halls: { open: 'Open, to walk through' }, flooding: { mixed: 'South flooded', wet: 'Both flooded' } }
+// Only these places have halls or trenches.
+const ONLY = { halls: 'industrial', flooding: 'battlefield' }
+const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', density: 'medium', halls: 'closed', flooding: 'dry', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
 for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
   if ((CHOICES[key] ?? VIEWS[key])?.includes(value)) asked[key] = value
   else if ((key === 'seed' || key === 'dig') && /^\d{1,9}$/.test(value)) asked[key] = Number(value)
@@ -37,33 +41,36 @@ try {
 } catch { /* Nonsense in a link is left out. */ }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), styleName = () => Object.keys(STYLES).find(n => same(STYLES[n], style)) ?? (same(style, {}) ? '' : 'mine')
 const options = () => ({ seed: asked.seed, era: asked.era, setting: asked.setting, size: asked.size, ...(asked.type !== 'any' && { type: asked.type }), ...(asked.terrain !== 'any' && { terrain: asked.terrain }), ...(asked.water !== 'none' && { water: asked.water }),
-  ...(asked.condition !== 'intact' && { condition: asked.condition }), ...(asked.vehicles !== '1' && { vehicles: Number(asked.vehicles) }) })
+  ...(asked.condition !== 'intact' && { condition: asked.condition }), ...(asked.vehicles !== '1' && { vehicles: Number(asked.vehicles) }), ...(asked.density !== 'medium' && { density: asked.density }),
+  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }) })
 const light = () => asked.light === 'lightning' ? 'storm' : asked.light, noir = () => typeof style.noir === 'string' ? { ink: style.noir } : style.noir
 const own = () => ({ id: 'my-place', name: title(asked.kind), place: { kind: asked.kind, size: asked.room, seed: asked.dig, ...(asked.look && { look: asked.look }), ...(asked.lamps && { light: asked.lamps }) } })
 
 // ---- The map on the screen ----
-let region = null, here = null, view = null, drawn = '', busy = Promise.resolve(), walking = false, waiting = 0, free = false, roof = false, near = null
+let region = null, here = null, view = null, drawn = '', busy = Promise.resolve(), walking = false, waiting = 0, free = false, roof = false, near = null, leap = null
 const eye = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, bird = { x: 0, y: 0, high: 60 }
 const say = text => { $('said').textContent = text }
 const map = () => places.mapAt(region, here)
+/** Whether there are roofs over what you walk into, which would hide it from above. */
+const covered = r => !!(r.town.factory || r.map.land || r.town.buildings.some(b => b.hall))
 
 /** One change at a time: a second click waits for the first map to stand. */
 const change = work => busy = busy.then(work).catch(error => { console.error(error); $('where').textContent = error.message })
 async function show(spot) {
   // Nothing is drawn while a map is half built.
-  free = false; near = null; $('use').hidden = true
+  free = false; near = leap = null; $('use').hidden = true
   here = spot
   $('where').textContent = 'Building…'
   await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
   const quality = asked.quality || (coarse ? 'low' : 'medium'), want = [asked.light, quality, asked.plants].join()
   if (!view || drawn !== want) {
     view?.dispose()
-    view = await placesview.createPlaceView($('view'), { THREE, GLTFLoader: THREE.GLTFLoader, quality, light: light(), lightning: asked.light === 'lightning', style, open: (_, r) => !!r.town.factory && !(roof = walking), ...(asked.plants && { plants: asked.plants }) })
+    view = await placesview.createPlaceView($('view'), { THREE, GLTFLoader: THREE.GLTFLoader, quality, light: light(), lightning: asked.light === 'lightning', style, open: (b, r) => covered(r) && !(roof = walking) && (!r.town.buildings.includes(b) || !!r.map.land || !!b.hall), ...(asked.plants && { plants: asked.plants }) })
     drawn = want
     fit()
   }
   await view.show(region, here)
-  Object.assign(eye, { x: here.x, y: here.y, z: 0, yaw: places.TURN_YAW[here.turn], pitch: 0 })
+  Object.assign(eye, { x: here.x, y: here.y, z: places.groundAt(map(), here.x, here.y), yaw: places.TURN_YAW[here.turn], pitch: 0 })
   const { width, height } = map()
   Object.assign(bird, here.door === null ? { x: (here.x + width / 2) / 2, y: (here.y + height / 2) / 2, high: 46 } : { x: width / 2, y: height / 2 + 4, high: Math.max(12, Math.min(60, Math.max(width, height) * 0.8)) })
   // Rooms have a ceiling, so inside the page always walks.
@@ -92,7 +99,7 @@ function mode(walk) {
   walking = walk
   $('walk').setAttribute('aria-pressed', walk); $('above').setAttribute('aria-pressed', !walk)
   $('above').disabled = here.door !== null
-  if (region.town.factory && here.door === null && roof !== walking) restyle() // from above its roof would hide everything
+  if (covered(region) && here.door === null && roof !== walking) restyle()
 }
 
 // ---- The panel ----
@@ -105,7 +112,7 @@ function choice(key, list, name, change, words = {}) {
   label.append(select)
   return label
 }
-$('town').append(...Object.entries(CHOICES).map(([key, list]) => choice(key, list, key, town, key === 'vehicles' ? VEHICLES : {})))
+$('town').append(...Object.entries(CHOICES).map(([key, list]) => choice(key, list, key, town, NAMED[key] ?? {})))
 const redraw = () => change(() => here && show(here))
 $('town').append(...Object.entries(VIEWS).map(([key, list]) => choice(key, list, key, redraw, { ...LIGHT, '': key === 'quality' ? 'Fits this device' : 'Fits the quality' })))
 $('place').append(choice('kind', places.PLACE_KINDS, 'kind', panel), choice('room', ['small', 'medium', 'large'], 'size', panel),
@@ -114,7 +121,7 @@ $('seed').onchange = () => { asked.seed = Math.min(999999999, Math.max(0, Math.f
 $('dice').onclick = () => { asked.seed = Math.floor(Math.random() * 1e6); town() }
 $('open').onclick = alone
 $('reroll').onclick = () => { asked.dig = Math.floor(Math.random() * 1e6); alone() }
-$('walk').onclick = () => mode(true)
+$('walk').onclick = () => { mode(true); $('walk').blur() } // so the space bar jumps, and does not press it again
 $('above').onclick = () => mode(false)
 $('out').onclick = () => exit('out')
 $('fold').onclick = () => {
@@ -133,6 +140,7 @@ function panel() {
   if (styleName()) params.set('style', styleName() === 'mine' ? JSON.stringify(style) : styleName())
   history.replaceState(null, '', '#' + params)
   $('seed').value = asked.seed
+  for (const [key, setting] of Object.entries(ONLY)) document.querySelector(`[data-key="${key}"]`).parentElement.hidden = asked.setting !== setting
   $('code').textContent = code()
   if (!region || !here) return
   const inside = here.door !== null, now = map(), door = inside && places.doorOf(region, here.door)
@@ -268,7 +276,7 @@ for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) field.a
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0] }, TURNS = { ArrowLeft: -1, ArrowRight: 1 }
 addEventListener('keydown', e => {
   if (e.target.closest('input, select, textarea') || e.ctrlKey || e.metaKey) return
-  if (e.code === 'KeyE' && near) { e.preventDefault(); return use() }
+  if (near && (e.code === 'KeyE' || e.code === 'Space' && map().land && !e.target.closest('button'))) { e.preventDefault(); return use() }
   if (KEYS[e.code] || TURNS[e.code]) { e.preventDefault(); held.add(e.code) }
 })
 addEventListener('keyup', e => held.delete(e.code))
@@ -278,6 +286,8 @@ function reach() {
   if (!walking) return null
   if (here.door === null) {
     const door = region.doors.find(d => d.place && Math.hypot(d.spot.x - eye.x, d.spot.y - eye.y) < 1.4)
+    const over = !door && places.vault(map(), eye, Math.cos(eye.yaw), Math.sin(eye.yaw))
+    if (over) return { text: over.z < eye.z ? 'Jump down' : 'Climb out', go: () => { leap = { from: { ...eye }, to: over, at: 0 } } }
     return door && { text: 'Go in: ' + (door.name === 'House' ? 'a home' : door.name), go: () => enter(door.id) }
   }
   const way = eye.z < 1 && map().exits.find(e => Math.hypot(e.x + 0.5 - eye.x, e.y + 0.5 - eye.y) < 1.5)
@@ -306,8 +316,14 @@ function frame(now) {
     const n = Math.max(1, Math.hypot(x, y)), speed = 4.2 * dt / n, c = Math.cos(eye.yaw), s = Math.sin(eye.yaw), ground = map()
     // A walker with a width of half a square that slides along walls, and climbs the stairs of a factory.
     const go = (px, py) => { const z = places.floorAt(ground, px, py, eye.z, 0.24); if (z !== null) Object.assign(eye, { x: px, y: py, z }) }
-    go(eye.x + (c * y - s * x) * speed, eye.y)
-    go(eye.x, eye.y + (s * y + c * x) * speed)
+    if (leap) { // over the bank of a trench
+      const t = leap.at = Math.min(1, leap.at + dt / 0.45), { from, to } = leap
+      Object.assign(eye, { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, z: from.z + (to.z - from.z) * t + 2.4 * t * (1 - t) })
+      if (t === 1) { eye.z = to.z; leap = null }
+    } else {
+      go(eye.x + (c * y - s * x) * speed, eye.y)
+      go(eye.x, eye.y + (s * y + c * x) * speed)
+    }
     view.look({ ...eye, z: eye.z + 1.4 })
   } else view.look({ x: bird.x, y: bird.y + bird.high * 0.55, z: bird.high, yaw: -Math.PI / 2, pitch: -1.05 })
   if (now - waiting > 120) {

@@ -1,7 +1,7 @@
 // Towns you can walk, and what is behind each door. Rules only: nothing here draws.
 // A square is about 1.2 m everywhere, the scale of the interiors. The town generator works in squares twice that size,
 // so `region.map` is its town with every square split in four. Every position below is in small squares.
-import { CIVIC, ERAS as TOWN_ERAS, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, generate, lineOfSight } from './town.js'
+import { CIVIC, ERAS as TOWN_ERAS, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, fieldCorners, generate, groundHeight, lineOfSight } from './town.js'
 import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior, sees } from './interior.js'
 import { MILITARY, MOTORED, PROPS, SERVICE, SHAPE, VEHICLES } from './vehicles.js'
 
@@ -35,7 +35,14 @@ export type Turn = 0 | 1 | 2 | 3
 export const TURN_YAW = [Math.PI / 2, 0, -Math.PI / 2, Math.PI]
 /** Where someone stands: the street when `door` is null, or a floor of the place behind that door. Plain values, made to be saved. */
 export type Spot = { door: string | null; level: number; x: number; y: number; turn: Turn }
-export type Building = { name: string; landmark: boolean; civic?: string; kind?: string; x: number; y: number; w: number; h: number; floors: number; door: [number, number]; ruined?: boolean; yard?: boolean; parking?: [number, number] }
+export type Building = { name: string; landmark: boolean; civic?: string; kind?: string; x: number; y: number; w: number; h: number; floors: number; door: [number, number]; ruined?: boolean; yard?: boolean; parking?: [number, number]
+  /** The second way out of a cave in a forest. */
+  exit?: [number, number]
+  /** A factory hall or warehouse that stands open, from the option `warehouses`: its machines, and a catwalk when it is large enough. */
+  hall?: Catwalk & { bay: { x: number; w: number }; [more: string]: unknown } }
+type Box = { x: number; y: number; w: number; h: number }
+/** How the town generator lists a catwalk, in large squares. */
+type Catwalk = { height: number; walkways: Box[]; stairs: (Box & { up: 1 | -1 })[] }
 /** What the town generator gives, in its own large squares. The 3D view draws this. */
 export type Town = { seed: number; era: Era; setting: string; size: string; condition: string; width: number; height: number; tiles: number[][]; buildings: Building[]; spawns: { A: [number, number][]; B: [number, number][] }; players: [number, number][]; lot: { x: number; y: number; w: number; h: number } | null
   terrain?: string
@@ -45,10 +52,19 @@ export type Town = { seed: number; era: Era; setting: string; size: string; cond
   military?: { gate: [number, number]; motor: boolean; vehicles: { name: string; x: number; y: number }[]; [more: string]: unknown }
   industrial?: { modern: boolean; vehicles: { name: string; x: number; y: number }[]; [more: string]: unknown }
   harbor?: { shore: number; road: number; modern: boolean; piers: { x: number; y: number; w: number; h: number }[]; [more: string]: unknown }
-  /** One large hall with a loading bay at each end, for the setting `factory`. The catwalk in it is only there to be seen. */
-  factory?: { left: number; right: number; front: number; back: number; bay: number; opening: number; [more: string]: unknown } }
+  /** One large hall with a loading bay at each end, for the setting `factory`. It has a catwalk. */
+  factory?: Catwalk & { left: number; right: number; front: number; back: number; bay: number; opening: number; [more: string]: unknown }
+  /** What a battlefield is made of. Heights are in large squares. `groundAt` reads them for you. */
+  battlefield?: { flooding: string; wet: Record<number, number>; heights: number[][]; hills: { x: number; y: number; rx: number; ry: number; peak: number }[]; towers: { x: number; y: number; w: number; h: number; height: number }[]; sandbags: [number, number][]; [more: string]: unknown }
+  /** The ground of a forest or a jungle, and its rocks. */
+  wilderness?: { heights: number[][]; outcrops: { x: number; y: number; r: number }[] } }
 /** Any map a player walks on. `tiles[y][x]` is one of `TILE`. */
-export type PlayMap = { width: number; height: number; tiles: number[][] }
+export type PlayMap = { width: number; height: number; tiles: number[][]
+  /** Only when the ground has hills: the town it belongs to, which knows how high they are. `groundAt`, `floorAt`, `canSee` and `shooterMap` read it. */
+  land?: Town
+  /** The catwalk of a factory: a second floor over `tiles`, `height` squares up. A game that only knows one floor can leave it out,
+   *  because the ground is a whole map without it. `floorAt` and `canSee` know both. */
+  deck?: { height: number; tiles: number[][]; stairs: { x: number; y: number; w: number; h: number; turn: Turn; foot: { x: number; y: number }; head: { x: number; y: number } }[]; props: { piece: string; x: number; y: number; w: number; h: number; turn: Turn }[]; spots: { type: string; x: number; y: number }[] } }
 /** The inside of a place, one floor of it. */
 export type PlaceMap = PlayMap & {
   seed: number; era: PlaceEra; kind: PlaceKind; size: PlaceSize; name: string; level: number; levels: number; underground: boolean
@@ -60,9 +76,6 @@ export type PlaceMap = PlayMap & {
   start: { x: number; y: number; turn: Turn }
   /** Where players start, the first on `start`. `playerStarts` gives them as spots. */
   players: [number, number][]
-  /** The catwalk of a factory: a second floor over `tiles`, `height` squares up. A game that only knows one floor can leave it out,
-   *  because the ground is a whole map without it. `floorAt` and `canSee` know both. */
-  deck?: { height: number; tiles: number[][]; stairs: { x: number; y: number; w: number; h: number; turn: Turn }[]; props: { piece: string; x: number; y: number; w: number; h: number; turn: Turn }[]; spots: { type: string; x: number; y: number }[] }
 }
 export type Door = {
   id: string; name: string
@@ -86,7 +99,15 @@ export type RegionOptions = {
     | 'harbor' | 'industrial' | 'camp' | 'base'
     /** The hall of a factory as a map of its own, with two open loading bays to come in by. It has no doors. For the FACTORY_ERAS. */
     | 'factory'
-  /** The ground around a harbor, a factory district, a camp or a base. It changes the picture and how thick the trees stand. */
+    /** Two trench lines with pillboxes and lookout towers, and hills, ruins and shell holes between them. It is always in ruins, and has no doors: everything is walked into. */
+    | 'battlefield'
+    /** Trails over uneven ground between three open huts and two caves you walk through. No doors here either. `density` is how thick the trees stand. */
+    | 'forest' | 'jungle'
+  /** Shallow water in the trenches of a battlefield: in none, in the southern line, or in both. You can wade through it. */
+  flooding?: 'dry' | 'mixed' | 'wet'
+  /** Opens the large halls of a factory district, so you walk through them from yard to yard. They have no door then. */
+  warehouses?: boolean
+  /** The ground around a harbor, a factory district, a camp, a base or a battlefield. It changes the picture and how thick the trees stand. */
   terrain?: 'woodland' | 'desert' | 'jungle'
   size?: 'small' | 'standard' | 'large' | 'huge'
   type?: 'village' | 'crossroads' | 'walled'; density?: 'low' | 'medium' | 'high'
@@ -96,7 +117,7 @@ export type RegionOptions = {
   neighborhoods?: boolean
   /** The share of parked vehicles, carts and barrels to keep, 0 to 1. Fewer is faster to draw. */
   vehicles?: number
-  /** The ways underground. By default a dungeon and a cave, and a sewer in the eras that have them. */
+  /** The ways underground. By default a dungeon and a cave, and a sewer in the eras that have them. None on a battlefield or in a forest. */
   under?: PlaceKind[]
   /** Changes what is behind a door. Return the ask to use, or null to lock it. */
   inside?: (building: Building, ask: PlaceAsk | null) => PlaceAsk | null
@@ -120,7 +141,7 @@ export const PLACE_LOOKS = ['lava', 'stone', 'sandstone', 'canyon', 'marble', 'o
 /** What can light a place instead of its era's lamps: `light` in a PlaceAsk. */
 export const PLACE_LIGHTS = ['torch', 'candle', 'lantern', 'paper', 'gas', 'bulb', 'fluorescent', 'worklight', 'daylight', 'moonlight', 'neon', 'lava', 'crystal', 'toxic', 'arcane', 'alarm']
 /** Every choice of the town options, for a menu or a test that tries them all. */
-export const TOWN_SHAPES = { settings: Object.keys(TOWN_SETTINGS), sizes: Object.keys(SIZE_AREA), types: TYPES as string[], terrains: TERRAINS as string[], waters: TOWN_WATERS as string[], civic: Object.keys(CIVIC) }
+export const TOWN_SHAPES = { settings: Object.keys(TOWN_SETTINGS), sizes: Object.keys(SIZE_AREA), types: TYPES as string[], terrains: TERRAINS as string[], waters: TOWN_WATERS as string[], floodings: ['dry', 'mixed', 'wet'], civic: Object.keys(CIVIC) }
 
 const NAMES = PLACE_NAMES as Partial<Record<PlaceKind, Partial<Record<PlaceEra, string[]>>>>
 const build = interior as unknown as (ask: PlaceAsk & { era: Era; level: number }) => PlaceMap, lay = generate as unknown as (ask: object) => Town
@@ -137,14 +158,39 @@ export const walkable = (map: PlayMap, x: number, y: number): boolean => WALKABL
 /** True when nothing between two squares blocks the view. It reads the same both ways. A shut door blocks it. `z` is how high somebody
  *  stands, for a map with a catwalk. */
 export const canSee = (map: PlayMap, a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }): boolean => {
-  const [p, q] = [a, b].map(({ x, y, z = 0 }) => [Math.floor(x), Math.floor(y), 'deck' in map && !!map.deck && z > 1] as const)
+  const [p, q] = [a, b].map(({ x, y, z = 0 }) => [Math.floor(x), Math.floor(y), !!map.deck && z > 1] as const)
+  if (map.land) return lineOfSight(map.land, p[0] >> 1, p[1] >> 1, q[0] >> 1, q[1] >> 1)
   return p[2] || q[2] ? sees(map, p, q) : lineOfSight(map, p[0], p[1], q[0], q[1])
+}
+/** How high the ground is at a point, in squares. It is 0 everywhere but on a battlefield and in a forest or jungle. Put whoever stands there on it. */
+export const groundAt = (map: PlayMap, x: number, y: number): number => map.land ? groundHeight(map.land, clamp(x, 0, map.width - 1e-6) / 2, clamp(y, 0, map.height - 1e-6) / 2) * 2 : 0
+/** How deep the water in a trench is at a point, in squares, and 0 where it is dry. Slow down whoever wades. */
+export const waterAt = (map: PlayMap, x: number, y: number): number => (map.land?.battlefield?.wet[(y >> 1) * map.land.width + (x >> 1)] ?? 0) * 2
+const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v))
+/** The heights at the corners of one square, going round from the lowest x and y by the highest y. A large square is two halves, tilted
+ *  each its own way, and both run through the middle of its four quarters or along their edges, so nothing is lost. */
+function cornersOf(map: PlayMap, x: number, y: number): number[] {
+  const [a, b, c, d] = fieldCorners(map.land, x >> 1, y >> 1) as number[], i = (x & 1) / 2, j = (y & 1) / 2
+  return [[i, j], [i, j + 0.5], [i + 0.5, j + 0.5], [i + 0.5, j]].map(([u, v]) => 2 * (a * (1 - Math.max(u, v)) + c * Math.min(u, v) + (u > v ? d * (u - v) : b * (v - u))))
+}
+/** What somebody on foot takes in one step up or down. More than that is a bank. */
+const BANK = 0.64
+/** Whether you can walk from a square to the one beside it, a step of a, b away, as far as the ground goes. */
+function level(map: PlayMap, x: number, y: number, a: number, b: number): boolean {
+  if (!map.land) return true
+  const p = cornersOf(map, x, y), q = cornersOf(map, x + a, y + b), [i, j, k, l] = a > 0 ? [3, 0, 2, 1] : a ? [0, 3, 1, 2] : b > 0 ? [1, 0, 2, 3] : [0, 1, 3, 2]
+  return Math.abs(p[i] - q[j]) <= BANK && Math.abs(p[k] - q[l]) <= BANK
 }
 /** How high the floor is for somebody at x, y who stands at height z now: the ground, a step of the stairs to a catwalk, or the catwalk.
  *  Null when they do not fit there. Everything is in squares, and `radius` is how wide they are. Try a step with it, and keep the height:
- *  `const next = floorAt(map, x, y, me.z); if (next !== null) Object.assign(me, { x, y, z: next })`. */
+ *  `const next = floorAt(map, x, y, me.z); if (next !== null) Object.assign(me, { x, y, z: next })`. On ground with hills it follows
+ *  the ground, and is null across the bank of a trench: see `vault`. */
 export function floorAt(map: PlayMap, x: number, y: number, z = 0, radius = 0.27): number | null {
-  const { deck } = map as PlaceMap
+  const { deck } = map
+  if (map.land) {
+    const here = groundAt(map, x, y)
+    return [-radius, radius].every(i => [-radius, radius].every(j => walkable(map, x + i, y + j) && Math.abs(groundAt(map, x + i, y + j) - here) <= BANK)) ? here : null
+  }
   const at = (px: number, py: number) => {
     const s = deck?.stairs.find(s => px >= s.x && px < s.x + s.w && py >= s.y && py < s.y + s.h)
     if (!deck || !s) return deck && z >= 1 ? z > deck.height - 1 && walkable({ ...map, tiles: deck.tiles }, px, py) ? deck.height : null : walkable(map, px, py) ? 0 : null
@@ -156,6 +202,21 @@ export function floorAt(map: PlayMap, x: number, y: number, z = 0, radius = 0.27
   return [-radius, radius].every(i => [-radius, radius].every(j => at(x + i, y + j) !== null)) ? at(x, y) : null
 }
 
+/** Where somebody lands who jumps down into a trench or climbs out of it, going the way dx, dy. Null when there is no bank in front of them. */
+export function vault(map: PlayMap, from: { x: number; y: number }, dx: number, dy: number): { x: number; y: number; z: number } | null {
+  if (!map.land) return null
+  const [a, b] = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)], here = groundAt(map, from.x, from.y)
+  let bank = false
+  for (let far = 0.1; far <= 1.6; far += 0.1) {
+    const x = from.x + a * far, y = from.y + b * far, z = floorAt(map, x, y)
+    if (!walkable(map, x, y)) return null
+    // A steep hill is not a bank: nothing stops you there. And nobody jumps up a tower or off it.
+    if (z === null) bank = true
+    else if (bank) return Math.abs(z - here) > BANK && Math.abs(z - here) < 2.7 ? { x, y, z } : null
+  }
+  return null
+}
+
 /** Every square that can be walked to from x, y, as `y * width + x`. With `inside` it keeps off the outermost squares, which `shooterMap` closes. */
 export function reachable(map: PlayMap, x: number, y: number, inside = false): Set<number> {
   const seen = new Set<number>()
@@ -165,7 +226,7 @@ export function reachable(map: PlayMap, x: number, y: number, inside = false): S
   for (let i = 0; i < line.length; i++) for (const [a, b] of DIRS) {
     const nx = line[i] % map.width + a, ny = Math.floor(line[i] / map.width) + b, next = ny * map.width + nx
     if (inside && (nx < 1 || ny < 1 || nx > map.width - 2 || ny > map.height - 2)) continue
-    if (nx >= 0 && nx < map.width && !seen.has(next) && walkable(map, nx, ny)) { seen.add(next); line.push(next) }
+    if (nx >= 0 && nx < map.width && !seen.has(next) && walkable(map, nx, ny) && level(map, line[i] % map.width, Math.floor(line[i] / map.width), a, b)) { seen.add(next); line.push(next) }
   }
   return seen
 }
@@ -175,19 +236,20 @@ type Point = { x: number; y: number }
 export function walkWay(map: PlayMap, from: Point, to: Point): Point[] {
   const at = (p: Point) => Math.floor(p.y) * map.width + Math.floor(p.x), start = at(from), end = at(to), came = new Map<number, number>([[end, end]]), line = [end]
   if (!walkable(map, from.x, from.y) || !walkable(map, to.x, to.y)) return []
+  const way = (x: number, y: number, a: number, b: number): boolean => a && b ? way(x, y, a, 0) && way(x, y, 0, b) && way(x + a, y, 0, b) && way(x, y + b, a, 0) : level(map, x, y, a, b)
   for (let i = 0; i < line.length && !came.has(start); i++) {
     const x = line[i] % map.width, y = Math.floor(line[i] / map.width)
     // Straight steps first, so a way only cuts a corner when both squares beside it are free.
     for (const [a, b] of [...DIRS, [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const next = (y + b) * map.width + x + a
-      if (came.has(next) || !walkable(map, x + a, y + b) || a && b && !(walkable(map, x + a, y) && walkable(map, x, y + b))) continue
+      if (came.has(next) || !walkable(map, x + a, y + b) || a && b && !(walkable(map, x + a, y) && walkable(map, x, y + b)) || !way(x, y, a, b)) continue
       came.set(next, line[i]); line.push(next)
     }
   }
   if (!came.has(start)) return []
-  const way: Point[] = [{ x: from.x, y: from.y }]
-  for (let c = start; c !== end;) { c = came.get(c)!; way.push(c === end ? { x: to.x, y: to.y } : { x: c % map.width + 0.5, y: Math.floor(c / map.width) + 0.5 }) }
-  return way
+  const points: Point[] = [{ x: from.x, y: from.y }]
+  for (let c = start; c !== end;) { c = came.get(c)!; points.push(c === end ? { x: to.x, y: to.y } : { x: c % map.width + 0.5, y: Math.floor(c / map.width) + 0.5 }) }
+  return points
 }
 /** A walk that repeats: go to each stop, stand there `wait` seconds facing `look`, go on, and start again. */
 export type Round = { long: number; legs: { from: number; to: number; way: Point[]; far: number[]; stop: number; yaw: number | null }[] }
@@ -238,7 +300,7 @@ export function vehicleAt(town: Town, x: number, y: number): Vehicle | null {
     const own = OWN[parked.name], [length, , width] = own ?? (SHAPE as Record<string, number[]>)[parked.name], times = own ? 2 : (PROPS as Record<string, number[]>)[parked.name][0] / (SHAPE as Record<string, number[]>)[parked.name][1] * 2
     return { name: parked.name, tile: [x, y], x: x * 2 + 1, y: y * 2 + 1, long: length * times, wide: width * times, turn: -Math.PI / 2 }
   }
-  if (at(x, y) !== T.COVER || town.military || town.industrial || town.harbor || town.factory) return null // the rest there is crates, sandbags and stairs
+  if (at(x, y) !== T.COVER || town.military || town.industrial || town.harbor || town.factory || town.battlefield) return null // the rest there is crates, sandbags and stairs
   const noise = (n: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7 + town.seed) * 43758.5453; return v - Math.floor(v) }
   const station = town.buildings.find(b => b.parking?.[0] === x && b.parking[1] === y)
   if (!station && (town.setting === 'alley' || !motors && noise(3) >= 0.45)) return null // an alley has bins and crates
@@ -270,23 +332,38 @@ function guess(town: Town, b: Building, seed: number): PlaceAsk | null {
   return { kind, size: b.w * b.h < 36 ? 'small' : 'medium', seed, ...(b.name === 'House' ? {} : { name: b.name }) }
 }
 
+/** The catwalks of the halls of a town as one second floor: walls where the town has them, air you can see through, and the walkways. */
+function deckOf(town: Town, shut: number[][]): Pick<PlayMap, 'deck'> {
+  const halls = [town.factory, ...town.buildings.map(b => b.hall)].filter(h => h?.walkways.length) as Catwalk[]
+  if (!halls.length) return {}
+  const tiles = shut.map(row => row.map(t => t === T.WALL ? T.WALL : T.FENCE))
+  for (const w of halls.flatMap(h => h.walkways)) for (let y = w.y; y < w.y + w.h; y++) tiles[y].fill(T.FLOOR, w.x, w.x + w.w)
+  const stairs = halls.flatMap(h => h.stairs).map(s => {
+    const x = s.x * 2, y = s.y * 2, h = s.h * 2, ends = [{ x, y: y + h }, { x, y: y - 1 }], [foot, head] = s.up < 0 ? ends : ends.reverse()
+    return { x, y, w: s.w * 2, h, turn: (s.up < 0 ? 0 : 2) as Turn, foot, head }
+  })
+  return { deck: { height: halls[0].height * 2, tiles: tiles.flatMap(row => { const wide = row.flatMap(t => [t, t]); return [wide, [...wide]] }), stairs, props: [], spots: [] } }
+}
+
 /** Builds a town, the doors in it, and the ways underground. The same options always give the same region. */
 export function makeRegion(options: RegionOptions = {}): Region {
   const { under, inside, ...ask } = options
-  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', TOWN_SHAPES.sizes], ['terrain', TOWN_SHAPES.terrains]] as [keyof RegionOptions, string[]][])
+  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', TOWN_SHAPES.sizes], ['terrain', TOWN_SHAPES.terrains], ['flooding', TOWN_SHAPES.floodings]] as [keyof RegionOptions, string[]][])
     if (options[name] !== undefined && !list.includes(options[name] as string)) throw Error(`Unknown ${name}: ${options[name]}. Pick one of ${list.join(', ')}`)
   const town = lay({ civic: 'auto', ...ask })
   if (options.setting === 'factory') needsFactories(town.era)
+  // Ruins, open halls, and all that stands on a battlefield or in a forest are walked into from outside. The rest is closed, and has a door.
+  const land = !!(town.battlefield || town.wilderness), walkIn = (b: Building) => land || !!b.ruined || !!b.hall
   const shut = town.tiles.map(row => [...row])
-  for (const b of town.buildings) if (!b.ruined) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) shut[y][x] = town.era === 'mainstreet' && OPEN_LOTS.has(b.name) ? T.FENCE : T.WALL
+  for (const b of town.buildings) if (!walkIn(b)) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) shut[y][x] = town.era === 'mainstreet' && OPEN_LOTS.has(b.name) ? T.FENCE : T.WALL
   const coarse = { width: town.width, height: town.height, tiles: shut }
-  const map = { width: town.width * 2, height: town.height * 2, tiles: shut.flatMap(row => { const wide = row.flatMap(t => [t, t]); return [wide, [...wide]] }) }
+  const map = { width: town.width * 2, height: town.height * 2, tiles: shut.flatMap(row => { const wide = row.flatMap(t => [t, t]); return [wide, [...wide]] }), ...(land && { land: town }), ...deckOf(town, shut) }
   const [sx, sy] = town.spawns.A[0], open = reachable(coarse, sx, sy)
   const street = (x: number, y: number, turn: Turn): Spot => ({ door: null, level: 0, x: x * 2 + 1, y: y * 2 + 1, turn })
   const doors: Door[] = [], seedOf = (n: number) => (Math.imul(town.seed + 1, 7919) + n * 104729) >>> 0
 
   town.buildings.forEach((b, i) => {
-    if (b.ruined) return // an open shell: walk in from the street
+    if (walkIn(b)) return
     const [x, y] = b.door, turn = DIRS.findIndex(([a, c]) => { const nx = x + a, ny = y + c; return nx < b.x || ny < b.y || nx >= b.x + b.w || ny >= b.y + b.h }) as Turn
     const [a, c] = DIRS[turn], place = guess(town, b, seedOf(i))
     if (!open.has((y + c) * town.width + x + a)) return
@@ -297,7 +374,7 @@ export function makeRegion(options: RegionOptions = {}): Region {
   const cx = town.width / 2, cy = town.height / 2, taken: [number, number][] = [...doors.map(d => d.tile), [sx, sy]]
   const roomy = (x: number, y: number, by: number) => [-1, 0, 1].every(j => [-1, 0, 1].every(i => open.has((y + j) * town.width + x + i) && x + i > 0 && x + i < town.width - 1))
     && taken.every(([a, b]) => Math.max(Math.abs(a - x), Math.abs(b - y)) > by)
-  ;(under ?? ['dungeon', 'cave', ...(SEWERS.includes(roomEra(town.era)) ? ['sewer' as const] : [])]).forEach((kind, i) => {
+  ;(under ?? (land ? [] : ['dungeon', 'cave', ...(SEWERS.includes(roomEra(town.era)) ? ['sewer' as const] : [])])).forEach((kind, i) => {
     let best: { x: number; y: number; score: number } | undefined
     for (const by of [2, 1]) if (!best) shut.forEach((row, y) => row.forEach((tile, x) => {
       const paved = tile === T.ROAD || tile === T.PLAZA
@@ -496,18 +573,23 @@ export function checkRegion(region: Region): string[] {
 
 /** Low things and drops you cannot walk over, but can see and shoot over. Higher than the 0.3 step of the `fps` module. */
 const LOW = 0.6
-/** The same map for the `fps` module. Furniture, fences and water are floor too high to climb, so shots pass over them.
+/** The same map for the `fps` module. Furniture, fences and water are floor too high to climb, so shots pass over them. Hills and trenches come along,
+ *  and what stands on them has open doorways.
  *  `things` must hold one `start`. Use the people sizes of `PERSON`, because these squares are 1.2 m. */
 export function shooterMap(map: PlayMap, things: { kind: string; x: number; y: number }[]) {
-  const walls: string[] = [], floors: number[] = [], doors: { cell: number; kind: string; key: string }[] = []
+  const walls: string[] = [], floors: number[] = [], slopes: number[] = [], doors: { cell: number; kind: string; key: string }[] = []
   map.tiles.forEach((row, y) => row.forEach((tile, x) => {
     const edge = !x || !y || x === map.width - 1 || y === map.height - 1
     const solid = tile === T.WALL || tile === T.TREE || tile === T.RAMPART
     walls.push(solid ? 'wall' : edge ? 'edge' : '')
-    floors.push(!solid && !WALKABLE.has(tile) ? LOW : 0)
-    if (tile === T.DOOR && !edge) doors.push({ cell: y * map.width + x, kind: 'door', key: '' })
+    const low = !solid && !WALKABLE.has(tile) ? LOW : 0
+    if (map.land) {
+      const c = cornersOf(map, x, y).map(h => h + low)
+      slopes.push(...c); floors.push((c[0] + c[2]) / 2)
+    } else floors.push(low)
+    if (tile === T.DOOR && !edge && !map.land) doors.push({ cell: y * map.width + x, kind: 'door', key: '' })
   }))
-  return { width: map.width, height: map.height, walls, floors, doors, things: things.map(t => ({ kind: t.kind, x: t.x, y: t.y })) }
+  return { width: map.width, height: map.height, walls, floors, ...(map.land && { slopes }), doors, things: things.map(t => ({ kind: t.kind, x: t.x, y: t.y })) }
 }
 /** Player sizes for the `fps` module at this scale: about 1.8 m tall, walking at a quick 4 m a second. */
 export const PERSON = { radius: 0.27, tall: 1.5, eye: 1.44, step: 0.3, speed: 0.056 }

@@ -10,7 +10,7 @@ const HALF = Math.PI / 2, mix = (a, b, t) => a + (b - a) * t
 const LOOKS = {
   knife: { who: { look: 'west-bandit', weapon: 'knife' } }, gunman: { who: { look: 'west-outlaw', weapon: 'revolver' } },
   bomber: { who: { look: 'west-prospector', weapon: 'dynamite', dye: [0.55, 0.7] } }, bruiser: { who: { look: 'victorian-bruiser', weapon: 'wood-axe' }, size: 1.14 },
-  leader: { who: { look: 'victorian-inspector', weapon: 'winchester' }, size: 1.04 }, harrow: { who: { ready: 'ringmaster', weapon: 'magnum-revolver' }, size: 1.1 },
+  leader: { who: { look: 'victorian-inspector', weapon: 'winchester' }, size: 1.04 }, harrow: { who: { ready: 'ringmaster', weapon: 'magnum-revolver', quality: 'lead' }, size: 1.1 },
 }
 const MOVES = ['dagger-stab', 'overhead', 'knockback'], NAMED = { 'west-deputy': 'nineties-office-woman' }
 const HELD = { revolver: 'revolver', shotgun: 'shotgun', rifle: 'winchester', dynamite: 'dynamite' }
@@ -22,9 +22,10 @@ export async function painter(host, sight, rim, look, quality) {
     placesview.createPlaceView(host, { THREE, GLTFLoader: THREE.GLTFLoader, quality, style: STYLES[look][1] }), fetch('./art/models/goods.json').then(r => r.json()),
   ])
   const { renderer, camera, actors } = view, pen = sight.getContext('2d')
-  // Everybody comes from the SDK's people library, drawn the way the town is. Theirs is a lighter High, as nobody stands that close.
+  // Everybody comes from the SDK's people library, drawn the way the town is. The crowd has a lighter High, and `lead`, which is your own hands
+  // and Harrow, is a step finer than the crowd in every setting.
   const STICK = [['#c0341d', new THREE.CylinderGeometry(0.03, 0.03, 0.24, 8)], ['#e8dcc0', new THREE.CylinderGeometry(0.031, 0.031, 0.05, 8)], ['#3a3028', new THREE.BoxGeometry(0.01, 0.09, 0.01).translate(0, 0.16, 0)]]
-  const drawn = look => library.styleOf('west', STYLES[look][1].art), detail = quality => quality === 'high' ? 'medium' : quality
+  const drawn = look => library.styleOf('west', STYLES[look][1].art), detail = quality => ({ all: quality === 'high' ? 'medium' : quality, lead: { low: 'medium', medium: 'high', high: 'ultra' }[quality] })
   const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer: view.renderer, art: './art/townspeople/', style: drawn(look), quality: detail(quality), weapons: { dynamite: held(STICK, 'one', [0, -0.05]) } })
   /** Those without a name, for the street, the shops and the houses. */
   const townsfolk = folk.dealt({ era: 'west', role: 'civilian', count: 18, seed: 12 })
@@ -104,12 +105,12 @@ export async function painter(host, sight, rim, look, quality) {
   /** Where the end of the barrel is, seen from the eye: to the right, up, ahead. */
   const SIGHTS = { revolver: [0.1, -0.15, 0.56], shotgun: [0.1, -0.14, 0.8], rifle: [0.1, -0.13, 0.86], dynamite: [0.2, -1.33, 0.12] }
   for (const id of GUN_LIST) {
-    const g = hand[id] = new THREE.Group(), me = folk.make({ look: 'west-sheriff', weapon: HELD[id] }, { headless: true, moves: id === 'dynamite' ? ['overhead'] : [] })
+    const g = hand[id] = new THREE.Group(), me = folk.make({ look: 'west-sheriff', weapon: HELD[id], quality: 'lead' }, { headless: true, moves: id === 'dynamite' ? ['overhead'] : [] })
     me.root.rotation.y = Math.PI; g.add(me.root); g.visible = false; g.me = me
     grip.add(g)
   }
   /** The sheriff's own legs, for a kick. */
-  const leg = folk.make({ look: 'west-sheriff' }, { headless: 'legs', moves: ['kick'] })
+  const leg = folk.make({ look: 'west-sheriff', quality: 'lead' }, { headless: 'legs', moves: ['kick'] })
   leg.root.visible = false; actors.add(leg.root)
   const settle = () => Promise.all([leg.ready, ...GUN_LIST.map(async id => {
     const { me } = hand[id], [x, y, z] = SIGHTS[id]
@@ -446,7 +447,7 @@ export async function painter(host, sight, rim, look, quality) {
       const at = library.portrait({ THREE, renderer, canvas, back: '#3b2c20' }), all = new Map()
       return {
         draw(gun, now) {
-          if (!all.has(gun)) all.set(gun, folk.make({ look: 'west-sheriff', seed: 7, weapon: HELD[gun] }, { moves: [] }))
+          if (!all.has(gun)) all.set(gun, folk.make({ look: 'west-sheriff', seed: 7, weapon: HELD[gun], quality: 'lead' }, { moves: [] }))
           const me = all.get(gun)
           me.move({ time: now / 1000, aim: gun === 'shotgun' || gun === 'rifle' ? 0.34 : 0, glance: Math.sin(now / 1900) * 0.3 })
           at.draw(me, 0.45 + Math.sin(now / 2600) * 0.16)

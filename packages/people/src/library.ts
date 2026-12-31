@@ -511,11 +511,11 @@ var library = (() => {
       const o = new Float32Array(N2);
       for (let i = 0; i < N2; i++) o[i] = 110 * (d[i * 4 + c] - Y[i]) / (Y[i] + 28);
       return o;
-    }), cross = (step2) => {
+    }), cross = (step3) => {
       const o = new Float32Array(N2);
-      for (let i = step2; i < N2; i++) {
-        const h = Math.abs(hue[0][i] - hue[0][i - step2]) + Math.abs(hue[1][i] - hue[1][i - step2]);
-        o[i] = 1 + 1.1 * Math.max(0, Math.abs(Y[i] - Y[i - step2]) - 7) + 5 * Math.max(0, h - 1.6);
+      for (let i = step3; i < N2; i++) {
+        const h = Math.abs(hue[0][i] - hue[0][i - step3]) + Math.abs(hue[1][i] - hue[1][i - step3]);
+        o[i] = 1 + 1.1 * Math.max(0, Math.abs(Y[i] - Y[i - step3]) - 7) + 5 * Math.max(0, h - 1.6);
       }
       return o;
     }, across = cross(1), down = cross(W);
@@ -558,7 +558,7 @@ var library = (() => {
       }
       return o;
     };
-    const fine = u > 0.4 ? blur(Y, 1) : Y, soft = blur(blur(Y, Math.max(1, Math.round(2 * u))), Math.max(1, Math.round(2 * u))), wide2 = blur(blur(Y, Math.round(5 * u) || 1), Math.round(5 * u) || 1), pen = new Float32Array(N2), out = new Uint8Array(N2 * 4), ramp = (v, a, b) => {
+    const fine = u > 0.4 ? blur(Y, 1) : Y, soft = blur(blur(Y, Math.max(1, Math.round(2 * u))), Math.max(1, Math.round(2 * u))), wide2 = blur(blur(Y, Math.round(5 * u) || 1), Math.round(5 * u) || 1), pen = new Float32Array(N2), out = new Uint8Array(N2 * 4), ramp2 = (v, a, b) => {
       v = Math.min(1, Math.max(0, (v - a) / (b - a)));
       return v * v * (3 - 2 * v);
     };
@@ -574,7 +574,7 @@ var library = (() => {
       if (S.length < least) for (const j of S) pen[j] = 1;
     }
     for (let i = 0; i < N2; i++) {
-      const w = C[3][i], f = [C[0][i] / w, C[1][i] / w, C[2][i] / w], y = 0.3 * f[0] + 0.59 * f[1] + 0.11 * f[2], tone = Math.log2(y + 14) * 2.1, flat2 = (2 ** ((Math.floor(tone) + ramp(tone % 1, 0.44, 0.56) + 0.1) / 2.1) - 14) / (y + 0.01), dark = 1 - ramp((soft[i] + 8) / (y + 8), 0.6, 0.68);
+      const w = C[3][i], f = [C[0][i] / w, C[1][i] / w, C[2][i] / w], y = 0.3 * f[0] + 0.59 * f[1] + 0.11 * f[2], tone = Math.log2(y + 14) * 2.1, flat2 = (2 ** ((Math.floor(tone) + ramp2(tone % 1, 0.44, 0.56) + 0.1) / 2.1) - 14) / (y + 0.01), dark = 1 - ramp2((soft[i] + 8) / (y + 8), 0.6, 0.68);
       for (let j = 0; j < 3; j++) out[i * 4 + j] = Math.min(255, Math.max(0, f[j] * flat2) * (1 - dark * [0.42, 0.46, 0.36][j]));
       out[i * 4 + 3] = holes ? d[i * 4 + 3] : 255 * Math.min(1, Math.max(0, 0.5 + (pen[i] - 0.77) * 1.6));
     }
@@ -675,12 +675,12 @@ var library = (() => {
     const pen = blur(line2, 1);
     const U = 2 * W, V8 = 2 * H, out = new Uint8Array(U * V8 * 4), kind = new Uint8Array(U * V8), paint2 = tint.map((t) => t.slice(0, 3).map((v) => v / (t[3] || 1)));
     for (let y = 0; y < V8; y++) for (let x2 = 0; x2 < U; x2++) {
-      const a = Math.min(W - 1, Math.max(0, x2 - 1) >> 1), b = Math.min(H - 1, Math.max(0, y - 1) >> 1), a1 = Math.min(W - 1, a + 1), b1 = Math.min(H - 1, b + 1), u = x2 & 1 ? 0.25 : 0.75, v = y & 1 ? 0.25 : 0.75, i = b * W + a, j = b * W + a1, m = b1 * W + a, n = b1 * W + a1, mix = (z) => (z[i] * (1 - u) + z[j] * u) * (1 - v) + (z[m] * (1 - u) + z[n] * u) * v;
+      const a = Math.min(W - 1, Math.max(0, x2 - 1) >> 1), b = Math.min(H - 1, Math.max(0, y - 1) >> 1), a1 = Math.min(W - 1, a + 1), b1 = Math.min(H - 1, b + 1), u = x2 & 1 ? 0.25 : 0.75, v = y & 1 ? 0.25 : 0.75, i = b * W + a, j = b * W + a1, m = b1 * W + a, n = b1 * W + a1, mix2 = (z) => (z[i] * (1 - u) + z[j] * u) * (1 - v) + (z[m] * (1 - u) + z[n] * u) * v;
       let best2 = 0, top = -1;
       for (let c = 0; c < P.length; c++) {
         const z = share2[c];
         if (z[i] + z[n] + z[j] + z[m] <= top) continue;
-        const e = mix(z);
+        const e = mix2(z);
         if (e > top) {
           top = e;
           best2 = c;
@@ -689,7 +689,7 @@ var library = (() => {
       const o = (y * U + x2) * 4;
       kind[y * U + x2] = best2;
       for (let q = 0; q < 3; q++) out[o + q] = paint2[best2][q];
-      out[o + 3] = holes ? d[i * 4 + 3] : 255 * Math.min(1, Math.max(0, 0.5 - (mix(pen) - 0.42) * 1.4));
+      out[o + 3] = holes ? d[i * 4 + 3] : 255 * Math.min(1, Math.max(0, 0.5 - (mix2(pen) - 0.42) * 1.4));
     }
     if (face2) {
       const m = new OffscreenCanvas(U, V8).getContext("2d", { willReadFrequently: true });
@@ -728,21 +728,28 @@ var library = (() => {
         c.drawImage(im, x0 / U * im.width, y0 / V8 * im.height, w / U * im.width, h / V8 * im.height, 0, 0, w, h);
         const e = c.getImageData(0, 0, w, h).data, L = new Float32Array(w * h);
         for (let i = 0; i < w * h; i++) L[i] = 0.3 * e[i * 4] + 0.59 * e[i * 4 + 1] + 0.11 * e[i * 4 + 2];
-        const mean = (x2, y, R, f2) => {
+        const all = Math.min(26, Math.max(9, Math.round(0.5 * (face2.per || 0.02) * U))), hop = Math.max(2, all / 6 | 0), mean = (x2, y, R, f2) => {
           let a = 0, n = 0;
-          for (let v = Math.max(0, y - R); v <= Math.min(h - 1, y + R); v += R > 3 ? 2 : 1) for (let u = Math.max(0, x2 - R); u <= Math.min(w - 1, x2 + R); u += R > 3 ? 2 : 1) if (R < 4 || M7[((v + y0) * U + u + x0) * 4] > 99) {
+          for (let v = Math.max(0, y - R); v <= Math.min(h - 1, y + R); v += R > 3 ? hop : 1) for (let u = Math.max(0, x2 - R); u <= Math.min(w - 1, x2 + R); u += R > 3 ? hop : 1) if (R < 4 || M7[((v + y0) * U + u + x0) * 4] > 99) {
             a += f2(v * w + u);
             n++;
           }
           return a / (n || 1);
         };
+        const base_ = (o) => other[kind[o]] ? kind[o] : skin, depths = [];
+        for (let y = 0; y < h; y += 2) for (let x2 = 0; x2 < w; x2 += 2) {
+          const o = (y + y0) * U + x2 + x0;
+          if (M7[o * 4] > 99 && base_(o) === skin) depths.push((mean(x2, y, 1, (i) => L[i]) + 9) / (mean(x2, y, all, (i) => L[i]) + 9));
+        }
+        depths.sort((a, b) => a - b);
+        const ink = Math.min(0.86, Math.max(0.72, depths[depths.length * 0.06 | 0] || 0));
         for (let y = 0; y < h; y++) for (let x2 = 0; x2 < w; x2++) {
           const o = ((y + y0) * U + x2 + x0) * 4;
           if (M7[o] < 100) continue;
-          const l = mean(x2, y, 1, (i) => L[i]), wide3 = mean(x2, y, 11, (i) => L[i]), q = [0, 1, 2].map((j) => mean(x2, y, 1, (i) => e[i * 4 + j])), red = 110 * (q[0] - l) / (l + 28), blue = 110 * (q[2] - l) / (l + 28), lips = M7[o + 1] > 99 && red > P[skin][0] + 9 && l > 32, base = other[kind[(y + y0) * U + x2 + x0]] ? kind[(y + y0) * U + x2 + x0] : skin, sure = base === skin && far([red, blue, 0], [P[skin][0], P[skin][1], 0]) > 420, white = base === skin && l > wide3 * 1.16 && red < P[skin][0] * 0.55;
+          const l = mean(x2, y, 1, (i) => L[i]), wide3 = mean(x2, y, all, (i) => L[i]), q = [0, 1, 2].map((j) => mean(x2, y, 1, (i) => e[i * 4 + j])), red = 110 * (q[0] - l) / (l + 28), blue = 110 * (q[2] - l) / (l + 28), lips = M7[o + 1] > 99 && red > P[skin][0] + 9 && l > 32, base = base_(o / 4), sure = base === skin && far([red, blue, 0], [P[skin][0], P[skin][1], 0]) > 420, white = base === skin && l > wide3 * 1.16 && red < P[skin][0] * 0.55;
           const from = white ? q.map((v) => Math.min(255, v * 1.25 + 20)) : lips && base === skin ? paint2[skin].map((v, j) => v * [0.86, 0.5, 0.5][j]) : sure ? q : paint2[base];
           for (let j = 0; j < 3; j++) out[o + j] = from[j];
-          out[o + 3] = 255 * Math.min(1, Math.max(0, 0.5 + ((l + 9) / (wide3 + 9) - (lips ? 0.5 : base === skin ? 0.72 : 0.58)) * 2));
+          out[o + 3] = 255 * Math.min(1, Math.max(0, 0.5 + ((l + 9) / (wide3 + 9) - (lips ? 0.5 : base === skin ? ink : 0.58)) * 2));
         }
       }
     }
@@ -818,6 +825,10 @@ var library = (() => {
   function noseOn(g, eyes) {
     const p = g.attributes.position, n = g.attributes.normal, N2 = p.count, out = new Float32Array(N2 * 3);
     g.setAttribute("nose", new T.BufferAttribute(out, 3));
+    if (g.userData.plain) {
+      for (let i = 0; i < N2; i++) out[i * 3 + 2] = g.userData.plain[i];
+      return null;
+    }
     if (!eyes?.nose || !eyes.wide) return null;
     const [X, Y, Z] = eyes.nose, w = eyes.wide, u = (i) => (p.getX(i) - X) / w, v = (i) => (p.getY(i) - Y) / w, q = (i) => (p.getZ(i) - Z) / w;
     if (eyes.guess) {
@@ -898,7 +909,7 @@ var library = (() => {
       sides.set(k, (sides.get(k) || 0) + 1);
     }
     const dents = /* @__PURE__ */ new Map(), clamp01 = (v) => Math.max(0, Math.min(1, v)), hem = new Uint8Array(W), join = new Uint8Array(W);
-    if (g.userData.drawn) sides.clear();
+    if (g.userData.drawn || g.userData.pen) sides.clear();
     if (g.userData.join) for (let i = 0; i < N2; i++) join[who[i]] = g.attributes.kind.getX(i) < 0.5 && Math.abs(p.getY(i) - g.userData.join) < 0.07;
     for (const [k, n2] of sides) if (n2 === 1 && !(join[k % W] && join[k / W | 0])) hem[k % W] = hem[k / W | 0] = 1;
     for (let i = 0; i < N2; i++) {
@@ -908,6 +919,7 @@ var library = (() => {
     }
     even(out);
     for (const [i, d] of dents) for (let j = 0; j < 3; j++) out[i * 3 + j] *= d;
+    if (g.userData.pen) out.forEach((v, i) => out[i] = v * g.userData.pen);
     const rimmed = new Float32Array(N2);
     for (let i = 0; i < N2; i++) rimmed[i] = hem[who[i]];
     if (g.userData.brim) rimmed.set(g.userData.brim[1], g.userData.brim[0]);
@@ -918,6 +930,19 @@ var library = (() => {
     }
     if (eyes?.l) {
       for (let i = 0; i < N2; i++) for (const c of [eyes.l, eyes.r]) if (Math.hypot(p.getX(i) - c[0], p.getY(i) - c[1], p.getZ(i) - c[2]) < eyes.wide * 0.95) for (let j = 0; j < 3; j++) out[i * 3 + j] *= 0.35;
+    }
+    if (g.userData.plain) {
+      const { from, all } = g.userData.pens;
+      for (let i = 0; i < N2; i++) {
+        const k = i < from ? g.userData.plain[i] ? 0 : 1 : all[i - from];
+        if (i >= from) {
+          out[i * 3] = n.getX(i);
+          out[i * 3 + 1] = n.getY(i);
+          out[i * 3 + 2] = n.getZ(i);
+        }
+        for (let j = 0; j < 3; j++) out[i * 3 + j] *= k;
+        if (i >= from || g.userData.plain[i]) rimmed[i] = 0;
+      }
     }
     for (let r = Math.min(7, Math.round(Math.sqrt(N2 / 900))); r > 0; r--) {
       const b = a.slice();
@@ -974,7 +999,7 @@ var library = (() => {
     if (eyes?.nose && eyes.wide) {
       const w = eyes.wide, [x0, y0, z0] = eyes.nose, C = [x0, y0 + 0.5 * w, z0 - 3.4 * w];
       for (let i = 0; i < W; i++) {
-        const d = [0, 1, 2].map((j) => X[i * 3 + j] - C[j]), l = Math.hypot(...d), k = 0.9 * Math.min(1, Math.max(0, (5 - l / w) / 0.9)) * Math.min(1, Math.max(0, d[2] / w + 0.8)) * Math.min(1, Math.max(0, (d[1] / w + 3.4) / 0.8));
+        const d = [0, 1, 2].map((j) => X[i * 3 + j] - C[j]), l = Math.hypot(...d), k = 0.9 * Math.min(1, Math.max(0, (5 - l / w) / 0.9)) * Math.min(1, Math.max(0, d[2] / w + 0.8)) * Math.min(1, Math.max(0, (d[1] / w + (g.userData.plain ? 5 : 3.4)) / 0.8));
         if (k) for (let j = 0; j < 3; j++) a[i * 3 + j] += (d[j] * (j === 1 ? 0.6 : 1) / l - a[i * 3 + j]) * k;
       }
       even(a);
@@ -1020,11 +1045,19 @@ var library = (() => {
   }
   function faceOn(g, { nose: nose2, wide: wide2 } = {}, map) {
     const p = g.attributes.position, uv = g.attributes.uv, ix = g.index, out = [];
+    let U = 0, A = 0;
     if (!uv || !nose2) return null;
+    const area = ([a, b, c]) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
     for (let t = 0; t < (ix || p).count; t += 3) {
       const v = [0, 1, 2].map((q) => ix ? ix.getX(t + q) : t + q), x = (i) => Math.abs(p.getX(i) - nose2[0]) / wide2, y = (i) => (p.getY(i) - nose2[1]) / wide2;
-      if (v.every((i) => x(i) < 2.6 && Math.abs(y(i)) < 2.6 && p.getZ(i) > nose2[2] - 3 * wide2)) out.push([...v.map((i) => [uv.getX(i) * map.repeat.x + map.offset.x, uv.getY(i) * map.repeat.y + map.offset.y]), v.every((i) => x(i) < 1.5 && y(i) < -0.2 && y(i) > -2)]);
+      const mid = (f) => (f(v[0]) + f(v[1]) + f(v[2])) / 3;
+      if (mid(x) > 2.6 || Math.abs(mid(y)) > 2.6 || !v.every((i) => x(i) < 3.6 && Math.abs(y(i)) < 3.6 && p.getZ(i) > nose2[2] - 3 * wide2)) continue;
+      const to = v.map((i) => [uv.getX(i) * map.repeat.x + map.offset.x, uv.getY(i) * map.repeat.y + map.offset.y]);
+      U += area(to);
+      A += area(v.map((i) => [(p.getX(i) - nose2[0]) / wide2, y(i)]));
+      out.push([...to, v.every((i) => x(i) < 1.5 && y(i) < -0.2 && y(i) > -2)]);
     }
+    out.per = Math.sqrt(U / (A || 1));
     return out;
   }
   function skinOf(g, { nose: nose2, wide: wide2 } = {}, map) {
@@ -1067,6 +1100,7 @@ var library = (() => {
       delete m.onBeforeShadow;
       delete m.onAfterShadow;
       if (!on) continue;
+      if (object.userData.pen) g.userData.pen = object.userData.pen;
       ready(g, face2);
       if (art !== "comic") rounded(g, face2);
       const each = (b) => b.isMeshStandardMaterial ? styled(b, art, art !== "comic" && object.userData.bones && b.map ? () => faceOn(g, face2 || void 0, b.map) : null, object.userData.drawn, noir, noir && b.map && skinOf(g, face2 || void 0, b.map)) : b;
@@ -1106,14 +1140,19 @@ var library = (() => {
       a.needsUpdate = true;
     }
   }
-  function shape(root, bones, art) {
+  function shape(root, bones, art, head) {
     if (root.userData.cartoon) return;
     const big = art === "toon" || art === "mainstreet";
-    features(root, big);
+    if (!head) features(root, big);
     for (const [k, n] of Object.entries(TOON)) if (bones[k]) {
       bones[k].userData.size ??= bones[k].scale.clone();
-      bones[k].scale.copy(bones[k].userData.size).multiplyScalar(big ? n : 1);
+      bones[k].scale.copy(bones[k].userData.size).multiplyScalar(big ? k === "head" && head || n : 1);
     }
+  }
+  function put(m, geometry) {
+    const b = was.get(m);
+    if (b) b.geometry = geometry;
+    m.geometry = geometry;
   }
   var T, ARTS, line, LOOK, NOIR, PRINT, TOOLS, FLAT, simplify, drawings, crew, jobs, busy, last, drawn, made, was, remember, LIGHT, FAR, wide, styled, twins, twice, one, two, skins, TOON;
   var init_art = __esm({
@@ -1154,8 +1193,8 @@ var library = (() => {
   vec3 vivid(vec3 c) { float l = bright(c); float h = (c.g - c.b) / max(c.r - c.b, .001), tan_ = smoothstep(.08, .2, h) * (1. - smoothstep(.44, .54, h)) * step(c.g, c.r) * step(c.b, c.g); c = max(mix(vec3(l), c, 1. + mix(BOLD, TAN, tan_) * smoothstep(.08, .3, rich(c))), 0.); return c * min(GAIN, 1. / max(max(c.r, max(c.g, c.b)), .001)); }
   vec3 shadow(vec3 c) { return c * mix(mix(vec3(.48, .5, .82), vec3(.42, .5, .66), smoothstep(.05, .5, rich(c))), vec3(.64, .4, .5), smoothstep(.06, .32, (c.r - c.g) / max(c.r, .001))); } // greys, greens and blues go cool, skin and leather go deep and warm`;
       FLAT = [
-        ["texture(weave, vec3(vU, floor(vKind.x + .5)))", "drawnCloth()", `vec4 drawnCloth() { vec3 p = vec3(vU, floor(vKind.x + .5)); float fine = max(length(dFdx(vU)), length(dFdy(vU))), k = clamp(.04 + fine * 30., .04, .5); vec4 w = texture(weave, p, 1.5 * (1. - smoothstep(.002, .005, fine))); return vec4(mix(.62, .9, smoothstep(.7 - k * .4, .7 + k * .4, w.r)), smoothstep(.5 - k, .5 + k, w.g), .5, .5); }`],
-        ["texture2D(tone, at)", "drawnSkin(at)", `vec4 drawnSkin(vec2 at) { vec3 flat_ = min(textureLod(tone, vec2(.3, .6), 4.).rgb * 1.12, 1.), w = texture2D(tone, at, 2.5).rgb; vec2 m = (at - vec2(.4028, .4965)) / vec2(.0195, .031); float dark = cut(.36 - bright(w) / bright(flat_)); // brow to mouth sits in the same place on every skin
+        ["texture(weave, vec3(vU, floor(vKind.x + .5)))", "drawnCloth()", `vec4 drawnCloth() { if (vWhat > 2.5) { eye = 1.; return vec4(1. / 1.12, 0., .5, .5); } vec3 p = vec3(vU, floor(vKind.x + .5)); float fine = max(length(dFdx(vU)), length(dFdy(vU))), k = clamp(.04 + fine * 30., .04, .5); vec4 w = texture(weave, p, 1.5 * (1. - smoothstep(.002, .005, fine))); return vec4(mix(.62, .9, smoothstep(.7 - k * .4, .7 + k * .4, w.r)), smoothstep(.5 - k, .5 + k, w.g), .5, .5); }`],
+        ["texture2D(tone, at)", "drawnSkin(at)", `vec4 drawnSkin(vec2 at) { vec3 flat_ = min(textureLod(tone, vec2(.3, .6), 4.).rgb * 1.12, 1.), w = texture2D(tone, at, 2.5).rgb; if (vNose.z > .5 && vNose.z < 1.5) return vec4(flat_, 1.); vec2 m = (at - vec2(.4028, .4965)) / vec2(.0195, .031); float dark = cut(.36 - bright(w) / bright(flat_)); // brow to mouth sits in the same place on every skin
     vec3 c = mix(flat_, flat_ * .22, dark); c = mix(c, flat_ * LIPS, cut(1. - length(m))); return vec4(mix(c, flat_ * vec3(.2, .08, .1), cut(.075 - abs(m.x + .08 + m.y * m.y * .25)) * step(abs(m.y), 1.05)), 1.); }`],
         ["texture2D(stub, at).r", "drawnStub(at)", `float drawnStub(vec2 at) { return .5 * cut(texture2D(stub, at, 4.).r - .22); }`],
         ["texture(bits, vec3(vU, floor(vKind.x + .5)))", "drawnPart()", `vec4 drawnPart() { vec3 p = vec3(vU, floor(vKind.x + .5)); if (vC2.x < .5) { vec4 w = texture(bits, p); float m = max(w.r, max(w.g, w.b)), s = (m - min(w.r, min(w.g, w.b))) / max(m, .01); eye = 1.; return vec4(m < .22 ? vec3(.03) : mix(vec3(.98), min(w.rgb * 1.5, 1.), cut(s - .3)), w.a); }
@@ -1268,6 +1307,406 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
   });
 
+  // faces.js
+  function traits(l, chance, t = {}) {
+    if (typeof t === "string") t = { face: t };
+    if (!FACES.includes(t.face)) throw new Error(`toon must be one of ${FACES.join(", ")}, or { face: 'sitcom', ... }`);
+    const girl = l.sex === "f", old = (l.age ?? 0.5) > 0.62, r = (k, a, b) => +mix(a, b, chance(k)).toFixed(3), one2 = (k, list) => list[Math.floor(chance(k) * list.length)];
+    const all = t.face === "sitcom" ? {
+      tall: r("tall", 0.96, 1.12),
+      jaw: girl ? r("jaw", 0.8, 0.98) : r("jaw", 0.92, 1.3),
+      cheeks: r("cheeks", 0.96, 1.14),
+      brow: r("brow", 0.94, 1.06),
+      top: r("top", 0.95, 1.06),
+      chin: girl ? r("chin", 0, 0.2) : r("chin", 0, 0.55),
+      nose: one2("nose", girl ? ["button", "small", "wedge", "bulb"] : ["bulb", "long", "hook", "wedge", "broad"]),
+      noseSize: girl ? r("noseSize", 0.7, 0.95) : r("noseSize", 0.85, 1.25),
+      eyes: girl ? r("eyes", 0.98, 1.15) : r("eyes", 0.82, 1.04),
+      lids: r("lids", 0.3, 0.72),
+      bags: old || chance("bags") < 0.4,
+      mouth: one2("mouth", ["flat", "smirk", "frown", "smile", "smile"]),
+      lines: old || !girl && chance("lines") < 0.3,
+      brows: girl ? r("brows", 0.5, 0.8) : r("brows", 0.9, 1.7),
+      tilt: r("tilt", -0.16, 0.2)
+    } : { tall: r("tall", 1.12, 1.42), jaw: r("jaw", 0.74, 1.04), cheeks: r("cheeks", 0.84, 1.02), brow: r("brow", 0.92, 1.1), top: r("top", 0.86, 1.12), chin: r("chin", 0, 0.3), nose: one2("nose", ["small", "button", "small", "long", "bulb"]), noseSize: r("noseSize", 0.7, 1), eyes: r("eyes", 0.86, 1.06), lids: chance("sleepy") < 0.35 ? r("lids", 0.35, 0.6) : 1, bags: chance("bags") < 0.75, mouth: one2("mouth", ["wavy", "wavy", "flat", "teeth", "frown"]), lines: old || chance("lines") < 0.3, brows: girl ? r("brows", 0.5, 0.9) : r("brows", 0.9, 1.6), tilt: r("tilt", -0.22, 0.22), oneBrow: !girl && chance("oneBrow") < 0.3 };
+    for (const k of Object.keys(t)) if (!(k in all) && !["face", "girl", "oneBrow"].includes(k)) throw new Error(`A toon face has no "${k}". It has ${Object.keys(all).join(", ")}`);
+    if (t.nose && !NOSES[t.nose]) throw new Error(`nose must be one of ${Object.keys(NOSES).join(", ")}`);
+    return { girl, ...all, ...t };
+  }
+  function redraw2(g, eyes, t, { bone, own, hair = "3a2a1e", detail = 2 }) {
+    const A = g.attributes, N2 = A.position.count, was2 = g.userData.rest || A.position.array, p = Float32Array.from(was2), n = new Float32Array(N2 * 3), w = eyes.wide, kind = (i) => A.kind.getX(i), skin = (i) => kind(i) < 1, E = new Float32Array(N2);
+    for (let i = 0; i < N2; i++) {
+      for (let j = 0; j < 3; j++) n[i * 3 + j] = A.normal.getComponent(i, j);
+      for (let j = 0; j < 4; j++) if (A.skinIndex.getComponent(i, j) === bone) E[i] += A.skinWeight.getComponent(i, j);
+    }
+    const eyeY = (eyes.l[1] + eyes.r[1]) / 2, front = eyes.l[2];
+    let chin = eyeY;
+    for (let i = 0; i < N2; i++) if (skin(i) && E[i] > 0.5 && Math.abs(p[i * 3]) < 0.4 * w && p[i * 3 + 2] > front - 0.3 * w) chin = Math.min(chin, p[i * 3 + 1]);
+    const crown = eyeY + 3.7 * w, high = crown - chin, mid = front - 2.7 * w;
+    const bend = (x, y, z, e = 1) => {
+      const s = (y - chin) / high, up2 = step(-0.35, 0.02, s) * e, W = along([t.jaw, t.jaw, t.cheeks, t.cheeks, t.brow, mix(t.brow, t.top, 0.5), t.top], s), low2 = step(0.3, 0.02, s) * step(-0.3, 0, s) * step(mid, front, z);
+      return [x * mix(1, W, up2), y + Math.max(0, y - chin) * (t.tall - 1) * e - low2 * t.chin * 0.55 * w * e, z + (z - mid) * (mix(1, W, 0.35) - 1) * up2 + low2 * t.chin * 0.35 * w * e];
+    };
+    for (let i = 0; i < N2; i++) if (E[i] > 0) {
+      const q = bend(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], E[i]);
+      p[i * 3] = q[0];
+      p[i * 3 + 1] = q[1];
+      p[i * 3 + 2] = q[2];
+    }
+    const at2 = bend(...eyes.l), Y0 = at2[1], tip2 = (bend(...eyes.nose)[1] - Y0) / w, foot = (bend(0, chin, front)[1] - Y0) / w, lip = mix(tip2, foot, 0.4);
+    const usual = [front / w + 0.77, -0.03, -0.01, 0, -0.13, 0.01, -0.03, -0.02].map((v) => v * w);
+    const basis = (X2, Y) => [1, Y, Y * Y, Y * Y * Y, X2 * X2, X2 * X2 * Y, X2 * X2 * Y * Y, X2 ** 4], K = 8, M7 = Array.from({ length: K }, () => new Float64Array(K + 1));
+    let bare = 0;
+    for (let i = 0; i < N2; i++) {
+      if (E[i] < 0.5 || own(kind(i))) continue;
+      const X2 = p[i * 3] / w, Y = (p[i * 3 + 1] - Y0) / w, a = Math.abs(X2), k = skin(i) ? 1 : kind(i) >= 200 && Y > 0.5 && Math.abs(p[i * 3 + 2] - front - 0.7 * w) < 0.6 * w ? 0.1 : 0;
+      if (!k) continue;
+      if (k === 1 && a < 0.9 && Y > 0.35 && Y < 0.9) bare++;
+      const l = Math.hypot(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]) || 1;
+      if (n[i * 3 + 2] < 0.3 * l || a > 2.3 || Y > 2.2 || Y < foot + 0.25 || p[i * 3 + 2] < front - 2 * w || a < 0.85 && Y < 0.5 && Y > tip2 - 0.5 || Math.hypot((a - 1) / 0.85, Y / 0.65) < 1 || a < 1.05 && Math.abs(Y - lip) < 0.62) continue;
+      const b = basis(X2, Y), z = p[i * 3 + 2] - usual.reduce((s, v, j) => s + v * b[j], 0);
+      for (let r = 0; r < K; r++) {
+        for (let c = 0; c < K; c++) M7[r][c] += k * b[r] * b[c];
+        M7[r][K] += k * b[r] * z;
+      }
+    }
+    [2, 4, 10, 22, 22, 50, 110, 220].forEach((v, r) => M7[r][r] += v);
+    for (let c = 0; c < K; c++) {
+      let b = c;
+      for (let r = c; r < K; r++) if (Math.abs(M7[r][c]) > Math.abs(M7[b][c])) b = r;
+      [M7[c], M7[b]] = [M7[b], M7[c]];
+      for (let r = 0; r < K; r++) if (r !== c) {
+        const f = M7[r][c] / M7[c][c];
+        for (let q = c; q <= K; q++) M7[r][q] -= f * M7[c][q];
+      }
+    }
+    const F = M7.map((r, i) => usual[i] + r[K] / r[i]);
+    const deep = (X2, Y) => {
+      const b = basis(X2, Y);
+      let z = 0;
+      for (let i = 0; i < K; i++) z += F[i] * b[i];
+      return z;
+    }, facing = (X2, Y) => {
+      const e = 0.05, x = -(deep(X2 + e, Y) - deep(X2 - e, Y)) / (2 * e * w), y = -(deep(X2, Y + e) - deep(X2, Y - e)) / (2 * e * w), l = Math.hypot(x, y, 1);
+      return [x / l, y / l, 1 / l];
+    };
+    const wild = t.face === "wacky", plain2 = new Float32Array(N2), gone = new Uint8Array(N2);
+    let cheek = -1, best2 = 9, veil = 0, hairy = 0;
+    const worn = [];
+    for (let i = 0; i < N2; i++) {
+      const X2 = p[i * 3] / w, Y = (p[i * 3 + 1] - Y0) / w, a = Math.abs(X2), z = p[i * 3 + 2];
+      if (E[i] < 0.5 || a > 2.5 || Y > 2.3 || Y < foot) continue;
+      const k = (1 - step(1.75, 2.3, a)) * step(foot + 0.2, foot + 0.75, Y) * (1 - step(1.5, 2.1, Y));
+      if (skin(i) && z > deep(X2, Y) - 1.5 * w) {
+        plain2[i] = +(k > 0.02);
+        gone[i] = +(k > 0.999);
+        if (k) {
+          p[i * 3 + 2] = mix(z, deep(X2, Y), k);
+          const f = facing(X2, Y);
+          for (let j = 0; j < 3; j++) n[i * 3 + j] = mix(n[i * 3 + j], f[j], k);
+        }
+        const d = Math.hypot(a - 1.1, Y + 1.2);
+        if (d < best2) {
+          best2 = d;
+          cheek = i;
+        }
+      } else if (!skin(i) && kind(i) >= 200 && z > deep(X2, Y) - 0.4 * w) {
+        if (a < 0.4 && Math.abs(Y - tip2) < 0.4) veil++;
+        worn.push([i, X2, Y, a]);
+      } else if (!skin(i) && kind(i) < 200 && a < 1.7 && Y < tip2 + 0.5 && z > deep(X2, Y) - 0.5 * w) {
+        p[i * 3 + 2] += 0.16 * w;
+        if (a < 0.5 && Y > lip - 0.1) hairy++;
+      }
+    }
+    const cowl = !bare;
+    for (const [i, X2, Y, a] of worn) {
+      if (!cowl && Math.abs(Y) < 1.2) {
+        if (wild) {
+          const k = 1 + 0.4 * (1 - step(0.8, 1.2, Math.abs(Y))) * (1 - step(1.7, 2.4, a));
+          if (a > 0.95) p[i * 3] = Math.sign(X2) * (0.95 + (a - 0.95) * k) * w;
+          p[i * 3 + 1] = Y0 + Y * k * w;
+        }
+        p[i * 3 + 2] += t.eyes * w * (wild ? 0.5 : 0.12);
+      }
+      if (a < 2 && Y > foot + 0.3 && Y < 1.75) p[i * 3 + 2] = Math.max(p[i * 3 + 2], deep(X2, Y) + 0.12 * w);
+    }
+    if (cheek < 0) return null;
+    const P = [], Nn = [], C = [], pens = [], from = [], ix = [];
+    const put3 = (q, f, c, pen = 0, like = cheek) => {
+      P.push(...q);
+      Nn.push(...f);
+      C.push(c);
+      pens.push(pen);
+      from.push(like);
+      return N2 + pens.length - 1;
+    };
+    const on = (X2, Y, lift = 0.03) => {
+      const f = facing(X2, Y), z = deep(X2, Y);
+      return [[X2 * w + f[0] * lift * w, Y0 + Y * w + f[1] * lift * w, z + f[2] * lift * w], f];
+    };
+    const smooth = (l, k = 3 + detail) => {
+      if (l.length < 3) return l;
+      const o = [];
+      for (let i = 0; i < l.length - 1; i++) {
+        const [a, b, c, d] = [l[Math.max(0, i - 1)], l[i], l[i + 1], l[Math.min(l.length - 1, i + 2)]];
+        for (let j = 0; j < k; j++) {
+          const s = j / k;
+          o.push(b.map((_, q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * s + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * s * s + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * s * s * s)));
+        }
+      }
+      o.push(l.at(-1));
+      return o;
+    };
+    const stroke = (l, wide2, c = INK, place = on, lift = 0.045) => {
+      l = smooth(l);
+      let old;
+      l.forEach((q, i) => {
+        const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s = i / (l.length - 1), W = (Array.isArray(wide2) ? along(wide2, s) : wide2 * (0.35 + 0.65 * Math.sin(Math.PI * clamp(s, 0.06, 0.94)))) / 2, x = -(b[1] - a[1]) / d * W, y = (b[0] - a[0]) / d * W, now = [put3(...place(q[0] + x, q[1] + y, lift), c), put3(...place(q[0] - x, q[1] - y, lift), c)];
+        if (old) ix.push(old[0], old[1], now[0], now[0], old[1], now[1]);
+        old = now;
+      });
+    };
+    const patch = (l, c, lift = 0.035, place = on) => {
+      l = smooth([...l, l[0]]).slice(0, -1);
+      const m2 = [0, 1].map((j) => l.reduce((s, q) => s + q[j], 0) / l.length), mid_ = put3(...place(...m2, lift), c);
+      let old;
+      for (const k of [0.4, 0.75, 1]) {
+        const now = l.map((q) => put3(...place(mix(m2[0], q[0], k), mix(m2[1], q[1], k), lift), c));
+        now.forEach((a, i) => {
+          const b = now[(i + 1) % l.length];
+          if (!old) ix.push(mid_, b, a);
+          else ix.push(old[i], old[(i + 1) % l.length], a, a, old[(i + 1) % l.length], b);
+        });
+        old = now;
+      }
+    };
+    const brown = hex(hair).map((v) => v * 0.75), low = t.girl ? [0.42, 0.05, 0.06] : null, seam = 0.055, both = (f) => {
+      f(1);
+      f(-1);
+    };
+    {
+      const near = [];
+      for (let i = 0; i < N2; i++) if (plain2[i]) near.push([p[i * 3] / w, (p[i * 3 + 1] - Y0) / w, i]);
+      const cols = 8 + 4 * detail, rows = 9 + 4 * detail, y0 = foot + 0.66, y1 = cowl ? -0.2 : 1.58;
+      let old;
+      for (let r = 0; r <= rows; r++) {
+        const Y = mix(y0, y1, r / rows), now = [];
+        for (let c = 0; c <= cols; c++) {
+          const X2 = mix(-1.84, 1.84, c / cols);
+          let b = cheek, d = 9;
+          for (const q of near) {
+            const e = (q[0] - X2) ** 2 + (q[1] - Y) ** 2;
+            if (e < d) {
+              d = e;
+              b = q[2];
+            }
+          }
+          now.push(put3(...on(X2, Y, 0), null, 0, b));
+        }
+        if (old) for (let c = 0; c < cols; c++) ix.push(old[c], old[c + 1], now[c], now[c], old[c + 1], now[c + 1]);
+        old = now;
+      }
+    }
+    const S = wild ? { x: 0.95, rx: 0.93 * t.eyes, ry: 0.97 * t.eyes, rz: 0.62 * t.eyes, sunk: 0.1, pupil: 0.12 } : { x: 0.92, rx: 0.6 * t.eyes, ry: (t.girl ? 0.47 : 0.43) * t.eyes, rz: 0.3, sunk: 0.07, pupil: 0.15 };
+    const outside = (cx, S2) => {
+      let z = deep(cx, 0);
+      const I = g.index.array;
+      for (let i = 0; i < I.length; i += 3) {
+        const q = [I[i], I[i + 1], I[i + 2]];
+        if (kind(q[0]) < 200 || own(kind(q[0])) || q.some((j) => E[j] < 0.5)) continue;
+        const [a, b, c] = q.map((j) => [p[j * 3] / w, (p[j * 3 + 1] - Y0) / w, p[j * 3 + 2]]), d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        if (d < 1e-6) continue;
+        for (const [u, v] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]]) {
+          const X2 = cx + u * S2.rx, Y = v * S2.ry, e = ((X2 - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (Y - a[1])) / d, f = ((b[0] - a[0]) * (Y - a[1]) - (X2 - a[0]) * (b[1] - a[1])) / d, t2 = a[2] + e * (b[2] - a[2]) + f * (c[2] - a[2]);
+          if (e >= 0 && f >= 0 && e + f <= 1 && t2 < deep(X2, Y) + 0.9 * w) z = Math.max(z, t2 - S2.rz * w * Math.sqrt(1 - u * u - v * v) + 0.06 * w);
+        }
+      }
+      return z;
+    };
+    both((s) => {
+      const cx = s * S.x, base = cowl ? outside(cx, S) : deep(cx, 0) - S.sunk * w, ball = (u, v, k = 1) => {
+        const q = Math.sqrt(Math.max(0, 1 - u * u - v * v)), f = [u / S.rx, v / S.ry, q / S.rz], l = Math.hypot(...f);
+        return [[(cx + u * S.rx * k) * w, Y0 + v * S.ry * k * w, base + q * S.rz * k * w], f.map((c) => c / l)];
+      }, over = (k) => (u, v, lift = 0) => {
+        const l = Math.max(1, Math.hypot(u, v));
+        return ball(u / l, v / l, k + lift);
+      };
+      const edge = (u) => mix(-0.15, 0.82, t.lids) + s * u * -0.12 * Math.sign(t.tilt || 1);
+      const R = 3 + detail, G = 12 + 4 * detail, top = put3(...ball(0, 0), WHITE, 1);
+      let old;
+      for (let r = 1; r <= R; r++) {
+        const a = Math.sin(r / R * Math.PI / 2), now = Array.from({ length: G }, (_, i) => put3(...ball(a * Math.cos(i / G * 2 * Math.PI), a * Math.sin(i / G * 2 * Math.PI)), WHITE, 1));
+        now.forEach((q, i) => {
+          const j = (i + 1) % G;
+          if (!old) ix.push(top, q, now[j]);
+          else ix.push(old[i], q, old[j], old[j], q, now[j]);
+        });
+        old = now;
+      }
+      for (let i = 0; i < G; i++) {
+        const [a, b, m2] = [i, i + 1, i + 0.5].map((q2) => q2 / G * 2 * Math.PI), c = t.lids < 1 && !cowl && Math.sin(m2) > edge(Math.cos(m2)) ? null : WHITE, q = [a, b].flatMap((a2) => {
+          const u = Math.cos(a2), v = Math.sin(a2), X2 = cx + u * S.rx, Y = v * S.ry;
+          return [base, Math.min(base, deep(X2, Y) - 0.05 * w)].map((z) => put3([X2 * w, Y0 + Y * w, z], [u, v, 0], c, c ? 1 : 0.9));
+        });
+        ix.push(q[0], q[1], q[2], q[2], q[1], q[3]);
+      }
+      if (cowl) stroke(Array.from({ length: G + 1 }, (_, i) => [Math.cos(-i / G * 2 * Math.PI), Math.sin(-i / G * 2 * Math.PI)]), [seam / S.rx, seam / S.rx], INK, over(1), 0.02);
+      else {
+        const n2 = 14 + 6 * detail, rim = Array.from({ length: n2 + 1 }, (_, i) => {
+          const a = -i / n2 * 2 * Math.PI, c = Math.cos(a), q = Math.sin(a);
+          let lo = 0.5, hi = 1;
+          for (let j = 0; j < 9; j++) {
+            const k = (lo + hi) / 2, X2 = cx + c * k * S.rx, Y = q * k * S.ry;
+            if (base + Math.sqrt(1 - k * k) * S.rz * w > deep(X2, Y) + 0.03 * w) lo = k;
+            else hi = k;
+          }
+          return [cx + c * lo * S.rx * 1.02, q * lo * S.ry * 1.02];
+        });
+        stroke(rim, [seam, seam], INK, on, 0.05);
+      }
+      const look = wild ? [-s * 0.16, 0.02] : [-s * 0.08, 0], pr = S.pupil, dot = Array.from({ length: 10 }, (_, i) => {
+        const a = -i / 10 * 2 * Math.PI;
+        return [look[0] + Math.cos(a) * pr / S.rx, look[1] + Math.sin(a) * pr / S.ry];
+      });
+      patch(dot, INK, 0.02, over(1));
+      if (cowl) return;
+      if (t.lids < 1) {
+        const k = 1.05, cols = 8 + 2 * detail, rows = 3, L = [];
+        for (let i = 0; i <= cols; i++) {
+          const u = mix(-0.995, 0.995, i / cols), top_ = Math.sqrt(Math.max(0, 1 - u * u)), from2 = Math.min(edge(u), top_);
+          L.push(Array.from({ length: rows + 1 }, (_, j) => put3(...ball(u, mix(from2, top_, j / rows), k), null, 0.9)));
+        }
+        for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) ix.push(L[i][j], L[i + 1][j], L[i][j + 1], L[i][j + 1], L[i + 1][j], L[i + 1][j + 1]);
+        stroke([-0.98, -0.5, 0, 0.5, 0.98].map((u) => [u, Math.min(edge(u), Math.sqrt(1 - u * u))]), wild ? 0.09 : t.girl ? 0.3 : 0.2, INK, over(k), 0.03);
+      }
+      if (t.girl) for (const [a, l] of wild ? [[0.95, 0.3], [0.65, 0.32], [0.35, 0.3]] : [[0.75, 0.26], [0.35, 0.28]]) {
+        const u = Math.cos(a), v = Math.sin(a), c = [cx + s * u * S.rx, v * S.ry];
+        stroke([c, [c[0] + s * l * 0.6, c[1] + l * 0.25], [c[0] + s * l, c[1] + l * 0.75]], [0.09, 0.07, 0.02]);
+      }
+      if (t.bags) stroke([[cx - s * S.rx * 0.7, -S.ry * 1.02 - 0.1], [cx, -S.ry * 1.22 - 0.12], [cx + s * S.rx * 0.75, -S.ry * 0.95 - 0.1]], seam * (wild ? 1 : 0.9));
+      const y = S.ry + (wild ? 0.2 : 0.3), th = 0.13 * t.brows, wide2 = wild ? 0.72 : 0.68;
+      if (!t.oneBrow) stroke([[cx - s * wide2 * 0.95, y - t.tilt * 1.1], [cx - s * 0.1, y + 0.12], [cx + s * wide2, y + t.tilt * 0.6 - 0.02]], [th * 0.8, th * 1.15, th * 0.45], brown, on, 0.07);
+    });
+    if (t.oneBrow && !cowl) {
+      const y = S.ry + 0.12, th = 0.15 * t.brows;
+      stroke([[-1.6, y - 0.05], [-0.8, y + 0.12], [0, y - 0.1 - Math.abs(t.tilt)], [0.8, y + 0.12], [1.6, y - 0.05]], [th * 0.5, th, th * 0.8, th, th * 0.5], brown, on, 0.07);
+    }
+    if (veil < 2) {
+      const O = NOSES[t.nose], z = t.noseSize * (wild ? 0.85 : 1), y0 = -0.05, y1 = tip2 + 0.12 - (O.drop || 0) * z, rows = 6 + detail, caps = 3 + detail, G = 8 + 2 * detail, ring = (Y, W2, D2, down) => Array.from({ length: G + 1 }, (_, i) => {
+        const a = Math.PI * (1 - i / G), c = Math.cos(a), q = Math.sin(a), k = down === void 0 ? step(0.3, 0.85, (Y - y0) / (y1 - y0)) : 1;
+        return put3([W2 * c * w, Y0 + Y * w, deep(W2 * c, Y) + (D2 * q - 0.04) * w], ((f) => {
+          const l = Math.hypot(...f) || 1;
+          return f.map((v) => v / l);
+        })([c / Math.max(W2, 0.05), down === void 0 ? 0.15 : -down * 2, q / Math.max(D2, 0.05)]), null, k * (hairy && down !== void 0 ? 0.15 : 1.5));
+      });
+      let old;
+      const join_ = (now) => {
+        if (old) for (let i = 0; i < G; i++) ix.push(old[i], now[i], old[i + 1], old[i + 1], now[i], now[i + 1]);
+        old = now;
+      };
+      for (let r = 0; r <= rows; r++) {
+        const s = r / rows;
+        join_(ring(mix(y0, y1, s), along(O.wide, s) * z, along(O.out, s) * z));
+      }
+      const W = O.wide[2] * z, D = O.out[2] * z, h = Math.min(W, D) * 0.8;
+      for (let r = 1; r <= caps; r++) {
+        const a = r / caps * Math.PI / 2;
+        join_(ring(y1 - h * Math.sin(a), W * Math.max(0.02, Math.cos(a)), D * Math.max(0.02, Math.cos(a)), Math.sin(a)));
+      }
+    }
+    const wideM = wild ? 1.25 : t.girl ? 0.72 : 0.92, m = lip + (wild ? 0.05 : 0), ends = (y, k = 0.12) => both((s) => stroke([[s * (wideM - 0.02), y + 0.1], [s * (wideM + 0.08), y], [s * (wideM + 0.02), y - 0.1]], seam * 0.8));
+    let under3 = m - 0.36;
+    if (t.mouth === "teeth") {
+      const top = [[-wideM, m + 0.12], [-wideM * 0.5, m + 0.03], [0, m + 0.01], [wideM * 0.5, m + 0.03], [wideM, m + 0.12]], bot = [[wideM * 0.8, m - 0.18], [wideM * 0.35, m - 0.3], [-wideM * 0.35, m - 0.3], [-wideM * 0.8, m - 0.18]];
+      patch([...top, ...bot], WHITE, 0.04);
+      stroke([...top, ...bot, top[0]], [seam, seam], INK, on, 0.06);
+      for (let i = -3; i <= 3; i++) stroke([[i * wideM * 0.24, m + 0.02], [i * wideM * 0.24, m - 0.27 + Math.abs(i) * 0.03]], [0.022, 0.022], INK, on, 0.055);
+      stroke([[-wideM * 0.8, m - 0.12], [0, m - 0.13], [wideM * 0.8, m - 0.12]], [0.022, 0.022], INK, on, 0.055);
+      under3 = m - 0.5;
+    } else {
+      const K_ = { flat: [0, 0, 0, 0, 0], smile: [0.13, 0.01, -0.05, 0.01, 0.13], frown: [-0.12, 0.02, 0.06, 0.02, -0.12], smirk: [-0.04, -0.03, -0.01, 0.05, 0.16], wavy: [0.02, -0.09, 0.06, -0.07, 0.07] }[t.mouth], l = K_.map((y, i) => [mix(-wideM, wideM, i / 4), m + y]);
+      if (!l) throw 0;
+      if (low && !wild) {
+        patch([[-wideM * 0.92, l[0][1]], [-wideM * 0.4, m + 0.15], [0, m + 0.09], [wideM * 0.4, m + 0.15], [wideM * 0.92, l[4][1]], [wideM * 0.45, m - 0.19], [0, m - 0.23], [-wideM * 0.45, m - 0.19]], [0.5, 0.09, 0.1], 0.036);
+        under3 = m - 0.46;
+      }
+      stroke(l, [seam * 0.7, seam * 1.25, seam * 1.25, seam * 0.7], INK, on, 0.055);
+      if (t.mouth === "smile" || t.mouth === "smirk") stroke([[wideM + 0.02, l[4][1] + 0.08], [wideM + 0.1, l[4][1] - 0.02], [wideM + 0.05, l[4][1] - 0.12]], seam * 0.8);
+      if (t.mouth === "smile") stroke([[-wideM - 0.02, l[0][1] + 0.08], [-wideM - 0.1, l[0][1] - 0.02], [-wideM - 0.05, l[0][1] - 0.12]], seam * 0.8);
+    }
+    if (!t.girl || wild) stroke([[-0.26, under3 + 0.03], [0, under3 - 0.03], [0.26, under3 + 0.03]], seam * 0.8);
+    if (t.lines) {
+      both((s) => stroke([[s * 0.62, tip2 + 0.22], [s * 0.98, tip2 - 0.2], [s * 1.12, m + 0.28]], seam * 0.85));
+      if (!cowl) for (const y of wild ? [1.75, 2] : [1.2, 1.42]) stroke([[-0.62, y], [0, y + 0.06], [0.62, y - 0.02]], seam * 0.7);
+    }
+    const n_ = pens.length, out = new T2.BufferGeometry(), all = N2 + n_;
+    for (const [k, a] of Object.entries(A)) {
+      if (/^(calm|rim|hem|nose|cel)$/.test(k)) continue;
+      const z = a.itemSize, v = new a.array.constructor(all * z);
+      v.set(k === "position" ? p : k === "normal" && a.array instanceof Float32Array ? n : a.array);
+      for (let i = 0; i < n_; i++) {
+        const o = (N2 + i) * z, c = C[i];
+        if (k === "position") v.set(P.slice(i * 3, i * 3 + 3), o);
+        else if (k === "normal") v.set(Nn.slice(i * 3, i * 3 + 3), o);
+        else if (k === "skinIndex") v[o] = bone;
+        else if (k === "skinWeight") v[o] = 1;
+        else if (k === "work") v.set([32767, 0, 0, 32767], o);
+        else if (c && k === "kind") v.set([300, 1, 0, 0], o);
+        else if (c && (k === "c1" || k === "c2")) v.set(c, o);
+        else if (!c || k === "uv") for (let j = 0; j < z; j++) v[o + j] = a.array[from[i] * z + j];
+      }
+      out.setAttribute(k, new T2.BufferAttribute(v, z, a.normalized));
+    }
+    const keep = [], X = g.index.array;
+    for (let i = 0; i < X.length; i += 3) {
+      const [a, b, c] = [X[i], X[i + 1], X[i + 2]];
+      if (own(kind(a))) continue;
+      if (gone[a] && gone[b] && gone[c]) continue;
+      if (plain2[a] && plain2[b] && plain2[c]) {
+        const v = (i2, j) => p[i2 * 3 + j], z = (v(b, 0) - v(a, 0)) * (v(c, 1) - v(a, 1)) - (v(b, 1) - v(a, 1)) * (v(c, 0) - v(a, 0));
+        if (z <= 1e-9) continue;
+      }
+      keep.push(a, b, c);
+    }
+    out.setIndex([...keep, ...ix]);
+    const mask = new Float32Array(all);
+    mask.set(plain2);
+    for (let i = 0; i < n_; i++) mask[N2 + i] = C[i] ? 0 : 1;
+    out.userData = { join: g.userData.join, plain: mask, pens: { from: N2, all: Float32Array.from(pens) } };
+    return { geometry: out, eyes: { ...eyes, l: [at2[0], Y0, at2[2]], r: [-at2[0], Y0, at2[2]], nose: [0, Y0 + tip2 * w, deep(0, tip2)], plain: true } };
+  }
+  var T2, FACES, HEAD, NOSES, mix, clamp, step, along, INK, WHITE, hex;
+  var init_faces = __esm({
+    "faces.js"() {
+      T2 = __toESM(require_three());
+      FACES = ["sitcom", "wacky"];
+      HEAD = { sitcom: 1.3, wacky: 1.42 };
+      NOSES = {
+        // from between the eyes to the tip: how wide, how far out, both in half eye distances. drop: how far below the usual place the tip is
+        bulb: { wide: [0.15, 0.2, 0.46], out: [0, 0.36, 0.86] },
+        long: { wide: [0.15, 0.2, 0.27], out: [0, 0.62, 1.2], drop: 0.28 },
+        hook: { wide: [0.16, 0.24, 0.27], out: [0, 0.86, 0.92], drop: 0.3 },
+        wedge: { wide: [0.16, 0.32, 0.44], out: [0, 0.5, 1.02] },
+        broad: { wide: [0.2, 0.34, 0.62], out: [0, 0.34, 0.66] },
+        button: { wide: [0.1, 0.16, 0.3], out: [0, 0.14, 0.55], drop: -0.12 },
+        small: { wide: [0.08, 0.13, 0.22], out: [0, 0.16, 0.5] }
+      };
+      mix = (a, b, t) => a + (b - a) * t;
+      clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      step = (a, b, v) => {
+        v = clamp((v - a) / (b - a), 0, 1);
+        return v * v * (3 - 2 * v);
+      };
+      along = (l, t) => {
+        const x = clamp(t, 0, 1) * (l.length - 1), i = Math.min(l.length - 2, x | 0);
+        return mix(l[i], l[i + 1], step(0, 1, x - i));
+      };
+      INK = [0.018, 0.011, 0.012];
+      WHITE = [0.95, 0.95, 0.92];
+      hex = (h) => new T2.Color(h[0] === "#" ? h : "#" + h).toArray();
+    }
+  });
+
   // wear.js
   function seats(p) {
     const who = p.from || p;
@@ -1332,7 +1771,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         if (!Z.length || !r) break;
         w = 2 * r;
         z = share(Z, 0.02);
-        d = clamp(share(Z, 0.98) - z, 0.8 * w, 1.35 * w);
+        d = clamp2(share(Z, 0.98) - z, 0.8 * w, 1.35 * w);
         sink = 0.4 * sink + 0.216 * Math.min(w, d);
       }
       w ||= 0.12 * tall;
@@ -1359,7 +1798,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         if (x - r > 0.03 * tall) break;
         r = x;
       }
-      const w = 2 * (r || 0.1 * tall), a = Z[0] === void 0 ? -0.08 * tall : share(Z, 0.04), b = share(Z, 0.98) ?? 0.08 * tall, d = clamp(b - a, 0.7 * w, 1.4 * w);
+      const w = 2 * (r || 0.1 * tall), a = Z[0] === void 0 ? -0.08 * tall : share(Z, 0.04), b = share(Z, 0.98) ?? 0.08 * tall, d = clamp2(b - a, 0.7 * w, 1.4 * w);
       S.at.waist = { bone: "pelvis", p: [0, mid, b - d / 2], k: [w, (w + d) / 2, d] };
     }
     if (B.upperarm_r) {
@@ -1388,19 +1827,19 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     known.set(who, S);
     return S;
   }
-  function put(p, name, g, make) {
+  function put2(p, name, g, make) {
     const S = seats(p), at2 = [S.at[g.on]].flat(), f = p.config.gearFit?.[g.on] || {};
     if (!at2[0]) return [];
     let k = [1, 1, 1];
-    if (g.on === "arm" && g.open) k = [1, ...Array(2).fill(clamp(S.girth * 1.12 / (g.open * (g.size || 1) * (f.size || 1)), 1, 1.7))];
+    if (g.on === "arm" && g.open) k = [1, ...Array(2).fill(clamp2(S.girth * 1.12 / (g.open * (g.size || 1) * (f.size || 1)), 1, 1.7))];
     return at2.map(({ bone, p: spot, q = Q(), k: unit }) => {
-      const h = new T2.Group(), turning = new T2.Group(), thing = make();
+      const h = new T3.Group(), turning = new T3.Group(), thing = make();
       let n = f.size || 1;
       if (g.on === "back") {
-        const b = new T2.Box3().setFromObject(thing), drop = -((g.at?.[1] || 0) + b.min.y * (g.size || 1)) * unit * n, room = spot[1] - 0.04 * S.tall;
+        const b = new T3.Box3().setFromObject(thing), drop = -((g.at?.[1] || 0) + b.min.y * (g.size || 1)) * unit * n, room = spot[1] - 0.04 * S.tall;
         if (drop > room) n *= room / drop;
       }
-      h.matrix.copy(S.bone[bone]).invert().multiply(M().compose(V(...spot).add(V(...f.at || [0, 0, 0])), q, typeof unit === "number" ? V(unit, unit, unit) : V(...unit))).multiply(M().makeScale(n, n, n)).multiply(M().compose(V(...g.at || [0, 0, 0]), Q().setFromEuler(new T2.Euler(...(g.turn || [0, 0, 0]).map((d) => d * Math.PI / 180))), V(...k).multiplyScalar(g.size || 1)));
+      h.matrix.copy(S.bone[bone]).invert().multiply(M().compose(V(...spot).add(V(...f.at || [0, 0, 0])), q, typeof unit === "number" ? V(unit, unit, unit) : V(...unit))).multiply(M().makeScale(n, n, n)).multiply(M().compose(V(...g.at || [0, 0, 0]), Q().setFromEuler(new T3.Euler(...(g.turn || [0, 0, 0]).map((d) => d * Math.PI / 180))), V(...k).multiplyScalar(g.size || 1)));
       h.matrixAutoUpdate = false;
       h.userData = { gear: name, on: g.on, spec: g, angle: 0, home: h.matrix.clone() };
       turning.add(thing);
@@ -1439,7 +1878,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       for (const b of s.bones) if (b.name.endsWith("_away")) b.removeFromParent();
       s.bones = on ? B.map((b) => {
         if (!gone.has(b)) return b;
-        const x = new T2.Bone();
+        const x = new T3.Bone();
         x.name = b.name + "_away";
         e.add(x);
         return x;
@@ -1447,16 +1886,16 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       s.boneInverses = on ? I.map((v, i) => gone.has(B[i]) ? point : v) : I;
     });
   }
-  var T2, V, Q, M, up, share, clamp, PLACES, known, stand;
+  var T3, V, Q, M, up, share, clamp2, PLACES, known, stand;
   var init_wear = __esm({
     "wear.js"() {
-      T2 = __toESM(require_three());
-      V = (x = 0, y = 0, z = 0) => new T2.Vector3(x, y, z);
-      Q = () => new T2.Quaternion();
-      M = () => new T2.Matrix4();
+      T3 = __toESM(require_three());
+      V = (x = 0, y = 0, z = 0) => new T3.Vector3(x, y, z);
+      Q = () => new T3.Quaternion();
+      M = () => new T3.Matrix4();
       up = (a) => a.sort((x, y) => x - y);
       share = (a, f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
-      clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+      clamp2 = (v, low, high) => Math.min(high, Math.max(low, v));
       PLACES = { head: "the top of the head, in head widths", back: "the middle of the back", chest: "the front of the belly", waist: "round the waist, in waist widths", shoulder: "the top of the right shoulder", arm: "instead of the left forearm, in forearms, pointing along x", hand: "hanging from the left hand", feet: "one beside each foot", float: "in the air behind the left shoulder" };
       known = /* @__PURE__ */ new WeakMap();
       stand = (root) => {
@@ -1493,11 +1932,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     let half = 0;
     for (const s of slice(tris, best2.at, axis)) for (const p of s) if (p.distanceTo(best2.at) < 0.05) half = Math.max(half, Math.abs(p.z));
     half ||= 0.014;
-    let under = w.fore?.[1];
+    let under3 = w.fore?.[1];
     if (w.fore) {
-      for (const s of slice(tris, V2(w.fore[0], 0, 0), V2(1, 0, 0))) for (const p of s) if (Math.abs(p.z) < 0.035 && p.y > w.fore[1] - 0.035 && (under === w.fore[1] || p.y < under)) under = p.y;
+      for (const s of slice(tris, V2(w.fore[0], 0, 0), V2(1, 0, 0))) for (const p of s) if (Math.abs(p.z) < 0.035 && p.y > w.fore[1] - 0.035 && (under3 === w.fore[1] || p.y < under3)) under3 = p.y;
     }
-    return w.handle = { at: [best2.at.x, best2.at.y], lean: w.lean ?? best2.lean, wide: best2.wide, half: Math.min(half, 0.03), under };
+    return w.handle = { at: [best2.at.x, best2.at.y], lean: w.lean ?? best2.lean, wide: best2.wide, half: Math.min(half, 0.03), under: under3 };
   }
   function seat(thing, w, { F, U, back }, s, size, k, [left, up2, ahead] = [0, 0, 0]) {
     const h = handle(thing, w), X = isGun(w) || w.hold === "bow" ? F.clone().negate() : F.clone(), Z = X.clone().cross(U), P = U.clone().cross(F).multiplyScalar(s === "l" ? -1 : 1), out = (PALM * k + h.half * size - 0.03 * k) * Math.sign(P.dot(Z));
@@ -1565,13 +2004,13 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     return { turns: out, gap, bends };
   }
-  var T3, V2, Q2, M2, DEG, turn, PALM, isGun, triangles, slice, tilt, MOST, bar;
+  var T4, V2, Q2, M2, DEG, turn, PALM, isGun, triangles, slice, tilt, MOST, bar;
   var init_grasp = __esm({
     "grasp.js"() {
-      T3 = __toESM(require_three());
-      V2 = (x = 0, y = 0, z = 0) => new T3.Vector3(x, y, z);
-      Q2 = () => new T3.Quaternion();
-      M2 = () => new T3.Matrix4();
+      T4 = __toESM(require_three());
+      V2 = (x = 0, y = 0, z = 0) => new T4.Vector3(x, y, z);
+      Q2 = () => new T4.Quaternion();
+      M2 = () => new T4.Matrix4();
       DEG = Math.PI / 180;
       turn = (axis, d) => Q2().setFromAxisAngle(axis, d * DEG);
       PALM = 0.014;
@@ -1643,7 +2082,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     w.butt = [x, (Math.min(...y) + Math.max(...y)) / 2];
     return V3(...w.butt, 0);
   }
-  function walk(person, clip, names, step2, every = 1) {
+  function walk(person, clip, names, step3, every = 1) {
     let nth = 0;
     const B = person.bones, byName = {};
     person.root.traverse((o) => {
@@ -1659,7 +2098,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       if (nth++ % every) continue;
       for (const [o, i] of read2) o.fromArray(i.evaluate(t));
       person.root.updateMatrixWorld(true);
-      turns = step2(t, arms) || turns;
+      turns = step3(t, arms) || turns;
       arms.forEach((b, i) => {
         const a = out[i], q = b.quaternion, p = a.length - 4;
         if (p >= 0 && a[p] * q.x + a[p + 1] * q.y + a[p + 2] * q.z + a[p + 3] * q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
@@ -1671,8 +2110,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       b.quaternion.copy(q);
     }
     person.root.updateMatrixWorld(true);
-    const new_ = [...arms.map((b, i) => new T4.QuaternionKeyframeTrack(b.name + ".quaternion", times, out[i])), ...Object.entries(turns).map(([k, q]) => new T4.QuaternionKeyframeTrack(k + ".quaternion", [0], q.toArray()))], mine = new Set(new_.map((t) => t.name));
-    return new T4.AnimationClip(clip.name, clip.duration, [...clip.tracks.filter((t) => !mine.has(t.name)), ...new_]);
+    const new_ = [...arms.map((b, i) => new T5.QuaternionKeyframeTrack(b.name + ".quaternion", times, out[i])), ...Object.entries(turns).map(([k, q]) => new T5.QuaternionKeyframeTrack(k + ".quaternion", [0], q.toArray()))], mine = new Set(new_.map((t) => t.name));
+    return new T5.AnimationClip(clip.name, clip.duration, [...clip.tracks.filter((t) => !mine.has(t.name)), ...new_]);
   }
   function land(person, clip) {
     const B = person.bones, track = clip.tracks.find((t) => t.name === B.pelvis?.name + ".position"), tall = person.root.userData.pose?.pelvis.p.y;
@@ -1720,7 +2159,34 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       out.values[i * 3 + 1] += dir.y * l;
       out.values[i * 3 + 2] += dir.z * l;
     }
-    return new T4.AnimationClip(clip.name, clip.duration, clip.tracks.map((t) => t === track ? out : t));
+    return new T5.AnimationClip(clip.name, clip.duration, clip.tracks.map((t) => t === track ? out : t));
+  }
+  function sprawl(person, clip) {
+    const B = person.bones, P = person.root.userData.pose, tall = P?.pelvis?.p.y;
+    if (!person.root.userData.hocks || !tall || !B.calf_l || !B.ball_l || !B.spine_03) return clip;
+    const home = M3(), y = (o) => at(o).applyMatrix4(home).y, step3 = (v, a, b) => {
+      const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    }, track = clip.tracks.find((t) => t.name === B.pelvis.name + ".position");
+    if (!track) return clip;
+    person.root.updateWorldMatrix(true, true);
+    home.copy(person.root.matrixWorld).invert();
+    let any = false;
+    const flat2 = () => step3(y(B.pelvis) / tall, 0.55, 0.35) * step3(Math.abs(y(B.spine_03) - y(B.pelvis)) / tall, 0.4, 0.22), lay = (b, next, high, k) => {
+      const from = at(b).applyMatrix4(home), to = at(next).applyMatrix4(home), long = to.distanceTo(from), rise = Math.max(-0.95, Math.min(0.95, (high - from.y) / long)), way = to.sub(from).setY(0).normalize().multiplyScalar(Math.sqrt(1 - rise * rise)).setY(rise);
+      aim(b, next, at(next).sub(at(b)).normalize().lerp(way.transformDirection(person.root.matrixWorld), k));
+    };
+    const out = walk(person, clip, ["thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"], () => {
+      const k = flat2();
+      if (!k) return;
+      any = true;
+      for (const s of "lr") {
+        lay(B["thigh_" + s], B["calf_" + s], 0.11 * tall, k);
+        lay(B["calf_" + s], B["foot_" + s], 0.075 * tall, k);
+        lay(B["foot_" + s], B["ball_" + s], 0.03 * tall, k);
+      }
+    });
+    return any ? out : clip;
   }
   function tail(person, clip) {
     const hips = person.bones.pelvis, ours = new Set(Object.values(person.bones)), { root } = person, home = M3(), v = V3(), found = [];
@@ -1839,13 +2305,13 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     const shots = [], every = Math.max(1, Math.ceil(clip.duration * 30) / (loop ? 9 : 14) | 0);
     walk(person, clip, [], (t) => {
       const wrist = at(H), way = rot(g).multiply(g.userData.back), F = g.userData.F.clone().applyQuaternion(way), U = g.userData.U.clone().applyQuaternion(way), to = held.matrixWorld, turns = /* @__PURE__ */ new Map(), low = at(B.pelvis).sub(wrist), spine = at(B.head || B.neck_01).sub(wrist).sub(low).normalize();
-      shots.push({ t, out: V3(0, 0, -1).transformDirection(root.matrixWorld), arm: at(B.upperarm_r).sub(wrist), y: home.elements[13] + wrist.y * home.elements[5], up: home.elements[5], fore: wrist.clone().sub(at(E)).normalize(), U, P: F.clone().cross(U), wrist, pts: w.reach.map((p) => p.clone().applyMatrix4(to).sub(wrist)), skin: person.flesh.map(([m, i, b, loose]) => {
+      shots.push({ t, out: V3(0, 0, -1).transformDirection(root.matrixWorld), arm: at(B.upperarm_r).sub(wrist), y: home.elements[13] + wrist.y * home.elements[5], up: home.elements[5], fore: wrist.clone().sub(at(E)).normalize(), U, P: F.clone().cross(U), wrist, pts: w.reach.map((p) => p.clone().applyMatrix4(to).sub(wrist)), skin: flat(person.flesh.map(([m, i, b, loose]) => {
         let N2 = turns.get(m) || turns.set(m, /* @__PURE__ */ new Map()).get(m), r = N2.get(b);
         if (!r) N2.set(b, r = M3().multiplyMatrices(m.skeleton.bones[b].matrixWorld, m.skeleton.boneInverses[b]).multiply(m.bindMatrix));
         const p = m.getVertexPosition(i, V3()).applyMatrix4(m.matrixWorld).sub(wrist), N_ = V3().fromBufferAttribute(m.geometry.attributes.normal, i).transformDirection(r), from = p.clone().sub(low);
         from.addScaledVector(spine, -from.dot(spine)).normalize();
         return [p, loose !== 2 && (loose || N_.dot(from) < 0) ? from : N_, loose];
-      }) });
+      })) });
     }, every);
     const turned = (s, [twist, bend, tip2, away = 0]) => turn_(s.out, away).multiply(turn_(s.fore, twist)).multiply(turn_(s.P, tip2)).multiply(turn_(s.U, bend)), cost = (c, list = shots, limit = Infinity) => {
       let sum = 0;
@@ -1858,11 +2324,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
           v.copy(p).applyQuaternion(q).add(o);
           const y = s.y + v.y * s.up;
           if (y < 0.01) sum += Math.min(0.3, 0.01 - y) * 2;
-          if (sum > most) return Infinity;
           if (still) u.copy(v).sub(o).applyQuaternion(still);
           else u.copy(v);
-          const [body, cloth, arm] = s.flat ??= flat(s.skin);
-          sum += Math.min(0.15, -Math.min(0, inside(u, arm, inside(v, body, FAR2)).deep, inside(v, cloth, FAR2).deep));
+          if (sum > most) return Infinity;
+          const [skin, cloth, arm] = s.skin;
+          sum += Math.min(0.15, -Math.min(0, under(u, arm, under(v, skin, FAR2)).deep, under(v, cloth, FAR2).deep));
         }
       }
       return sum / list.length / w.reach.length;
@@ -1971,10 +2437,10 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
   }
   function string(bow, w) {
     const M7 = bits(), part = (g, c) => {
-      const m = new T4.Mesh(g, c);
+      const m = new T5.Mesh(g, c);
       m.castShadow = true;
       return m;
-    }, u = bow.userData.bow = { a: part(M7.string, M7.pale), b: part(M7.string, M7.pale), arrow: new T4.Group(), ends: w.string.map((p) => V3(...p, 0)) }, shaft = part(M7.shaft, M7.wood), tip2 = part(M7.tip, M7.steel);
+    }, u = bow.userData.bow = { a: part(M7.string, M7.pale), b: part(M7.string, M7.pale), arrow: new T5.Group(), ends: w.string.map((p) => V3(...p, 0)) }, shaft = part(M7.shaft, M7.wood), tip2 = part(M7.tip, M7.steel);
     shaft.scale.y = 0.74;
     tip2.scale.y = 0.045;
     tip2.position.y = 0.74;
@@ -1998,14 +2464,14 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     arrow.visible = on;
     if (on) span(arrow, mid, V3(gx, gy + REST, 0));
   }
-  var T4, V3, Q3, M3, at, rot, face, aim, frame, SPAN, FAR2, flat, inside, turn_, ARMS, ease, REST, fingers, tube, UP, span, made2, bits;
+  var T5, V3, Q3, M3, at, rot, face, aim, frame, SPAN, FAR2, flat, under, turn_, ARMS, ease, REST, fingers, tube, UP, span, made2, bits;
   var init_hands = __esm({
     "hands.js"() {
-      T4 = __toESM(require_three());
+      T5 = __toESM(require_three());
       init_grasp();
-      V3 = (x = 0, y = 0, z = 0) => new T4.Vector3(x, y, z);
-      Q3 = () => new T4.Quaternion();
-      M3 = () => new T4.Matrix4();
+      V3 = (x = 0, y = 0, z = 0) => new T5.Vector3(x, y, z);
+      Q3 = () => new T5.Quaternion();
+      M3 = () => new T5.Matrix4();
       at = (o) => V3().setFromMatrixPosition(o.matrixWorld);
       rot = (o) => o.getWorldQuaternion(Q3());
       face = (b, q) => {
@@ -2034,7 +2500,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         }
         return blocks;
       });
-      inside = ({ x, y, z }, blocks, found) => {
+      under = ({ x, y, z }, blocks, found) => {
         let near = found.near, from = null, at2 = 0;
         for (const { all, box } of blocks) {
           const X = Math.max(box[0] - x, 0, x - box[3]), Y = Math.max(box[1] - y, 0, y - box[4]), Z = Math.max(box[2] - z, 0, z - box[5]);
@@ -2059,7 +2525,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       REST = 0.045;
       fingers = (g) => at(g).add(g.userData.F.clone().multiplyScalar(0.018 * g.userData.k).applyQuaternion(rot(g).multiply(g.userData.back)));
       tube = (r, a, b) => {
-        const g = new T4.CylinderGeometry(b ?? r, r, 1, 6, 1).translate(0, 0.5, 0);
+        const g = new T5.CylinderGeometry(b ?? r, r, 1, 6, 1).translate(0, 0.5, 0);
         g.deleteAttribute("uv");
         return g;
       };
@@ -2070,7 +2536,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         o.quaternion.setFromUnitVectors(UP, d.divideScalar(l || 1));
         if (o.isMesh) o.scale.set(1, l, 1);
       };
-      bits = () => made2 ??= { string: tube(2e-3), shaft: tube(4e-3), tip: tube(9e-3, 0, 5e-4), feather: new T4.PlaneGeometry(0.022, 0.09).translate(0.013, 0.075, 0), ...Object.fromEntries([["pale", 14209728], ["wood", 11897429], ["steel", 7633021], ["white", 15262938]].map(([k, color]) => [k, new T4.MeshStandardMaterial({ color, roughness: 0.8, side: k === "white" ? T4.DoubleSide : T4.FrontSide })])) };
+      bits = () => made2 ??= { string: tube(2e-3), shaft: tube(4e-3), tip: tube(9e-3, 0, 5e-4), feather: new T5.PlaneGeometry(0.022, 0.09).translate(0.013, 0.075, 0), ...Object.fromEntries([["pale", 14209728], ["wood", 11897429], ["steel", 7633021], ["white", 15262938]].map(([k, color]) => [k, new T5.MeshStandardMaterial({ color, roughness: 0.8, side: k === "white" ? T5.DoubleSide : T5.FrontSide })])) };
     }
   });
 
@@ -2102,7 +2568,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     const p = (k) => rest[k].p, hip = p("pelvis"), back = src.pelvis.q.clone().invert();
     return { H: p("head").y / 0.89, strips: Array.from({ length: N }, (_, k) => V4(Math.sin(k / N * Math.PI * 2), 0, Math.cos(k / N * Math.PI * 2)).applyQuaternion(back)), up: bones.root.quaternion.clone().invert(), down: V4(0, -1, 0).applyQuaternion(back), legs: ["l", "r"].map((s) => ["thigh_", "calf_", "foot_", "ball_"].map((k) => p(k + s).clone().sub(hip).applyQuaternion(back))), still: Object.fromEntries(["pelvis", "thigh_l", "calf_l", "thigh_r", "calf_r"].map((k) => [k, bones[k].quaternion.clone()])) };
   }
-  function dress(list, rest, bones, src, names, skin = []) {
+  function dress(list, rest, bones, src, names, skin = [], { low: floor, legs: stouter = 1 } = {}) {
     const count = names.length;
     const p = (k) => rest[k].p, hip = p("pelvis"), H = p("head").y / 0.89, hem = findHem(list, hip.x, H);
     if (hem === null) return null;
@@ -2114,28 +2580,28 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         if (y > 0.1 * H && y < Math.min(hem - 0.02 * H, knee)) o.push(Math.min(...legs.map((L) => Math.hypot(P.getX(i) - L[1].x - (L[2].x - L[1].x) * (L[1].y - y) / (L[1].y - L[2].y), P.getZ(i) - L[1].z - (L[2].z - L[1].z) * (L[1].y - y) / (L[1].y - L[2].y)))));
       }
       return o;
-    }).sort((a2, b2) => a2 - b2) : [], stout = calf.length > 20 ? clamp2(calf[calf.length * 0.7 | 0] / (0.034 * H), 1, 2.2) : 1;
-    const thick = (y) => stout * H * (y > knee ? 0.036 + 0.016 * clamp2((y - knee) / (top - knee), 0, 1) : 0.024 + 0.012 * clamp2(y / knee, 0, 1)), a = V4(), b = V4(), off = (v2) => {
+    }).sort((a2, b2) => a2 - b2) : [], stout = calf.length > 20 ? clamp3(calf[calf.length * 0.7 | 0] / (0.034 * H), 1, 2.2) : 1;
+    const thick = (y) => stouter * stout * H * (y > knee ? 0.036 + 0.016 * clamp3((y - knee) / (top - knee), 0, 1) : 0.024 + 0.012 * clamp3(y / knee, 0, 1)), a = V4(), b = V4(), off = (v2) => {
       let d = 9;
       for (const L of legs) for (let i = 0; i < 3; i++) {
         a.copy(v2).sub(L[i]);
         b.copy(L[i + 1]).sub(L[i]);
-        const t = clamp2(a.dot(b) / b.lengthSq(), 0, i < 2 ? 1 : 2.2);
+        const t = clamp3(a.dot(b) / b.lengthSq(), 0, i < 2 ? 1 : 2.2);
         d = Math.min(d, a.addScaledVector(b, -t).length());
       }
       return d;
     };
     const armed = (g, i) => {
       let arm = 0;
-      for (let j = 0; j < 4; j++) if (/arm|hand|_0\d_/.test(names[g.attributes.skinIndex.getComponent(i, j)]) && !/^spine|^neck/.test(names[g.attributes.skinIndex.getComponent(i, j)])) arm += g.attributes.skinWeight.getComponent(i, j);
+      for (let j = 0; j < 4; j++) if (/arm|hand|_0\d_|^spine_03$/.test(names[g.attributes.skinIndex.getComponent(i, j)])) arm += g.attributes.skinWeight.getComponent(i, j);
       return arm;
     };
-    const loose = (v2) => v2.y > top + 0.025 * H || v2.y < hem - 0.015 * H ? 0 : step(1.12, 1.5, off(v2) / thick(v2.y)) * (1 - step(top - 0.045 * H, top + 0.02 * H, v2.y)), v = V4(), found = [];
+    const loose = (v2) => v2.y > top + 0.025 * H || v2.y < (floor ?? hem - 0.015 * H) ? 0 : step2(1.12, 1.5, off(v2) / (v2.y < hem - 0.015 * H ? Math.max(0.06 * H, thick(v2.y)) : thick(v2.y))) * (1 - step2(top - 0.045 * H, top + 0.02 * H, v2.y)), v = V4(), found = [];
     for (const g of list) {
       const P = g.attributes.position, L = new Float32Array(P.count);
       for (let i = 0; i < P.count; i++) {
         L[i] = loose(v.fromBufferAttribute(P, i));
-        if (L[i]) L[i] *= 1 - step(0.1, 0.5, armed(g, i));
+        if (L[i]) L[i] *= 1 - step2(0.1, 0.5, armed(g, i));
         if (L[i] > 0.5) {
           const r = Math.hypot(v.x - hip.x, v.z - hip.z);
           far[Math.round(Math.atan2(v.x - hip.x, v.z - hip.z) / Math.PI * 4 + 8) % N].push([v.y, r]);
@@ -2152,7 +2618,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       const P = g.attributes.position;
       for (let i = 0; i < P.count; i++) {
         v.fromBufferAttribute(P, i);
-        const f = 0.45 * step(hem + 0.03 * H, hem + 0.1 * H, v.y) * (1 - step(top - 0.03 * H, top + 0.03 * H, v.y));
+        const f = 0.45 * step2(hem + 0.03 * H, hem + 0.1 * H, v.y) * (1 - step2(top - 0.03 * H, top + 0.03 * H, v.y));
         if (!f || armed(g, i) > 0.05) continue;
         const L = legs[v.x > hip.x === legs[0][0].x > hip.x ? 0 : 1], n = v.y > knee ? 0 : 1, t = (L[n].y - v.y) / (L[n].y - L[n + 1].y);
         P.setXYZ(i, v.x + f * (L[n].x + (L[n + 1].x - L[n].x) * t - v.x), v.y, v.z + f * (L[n].z + (L[n + 1].z - L[n].z) * t - v.z));
@@ -2165,7 +2631,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       let up2 = bones.pelvis;
       const at2 = [];
       for (let i = 0; i < 2; i++) {
-        const n = new T5.Bone();
+        const n = new T6.Bone();
         n.name = `skirt_${k}_${i + 1}`;
         bones[n.name] = n;
         n.position.copy(i ? B.clone().sub(A) : A.clone().sub(hip)).applyQuaternion(back);
@@ -2182,7 +2648,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       for (let i = 0; i < P.count; i++) {
         if (!L[i]) continue;
         v.fromBufferAttribute(P, i);
-        const t = (Math.atan2(v.x - hip.x, v.z - hip.z) / Math.PI * 4 + 8) % N, k = t | 0, f = t - k, low = 1 - step(cut - 0.035 * H, cut + 0.035 * H, v.y), got = [];
+        const t = (Math.atan2(v.x - hip.x, v.z - hip.z) / Math.PI * 4 + 8) % N, k = t | 0, f = t - k, low = 1 - step2(cut - 0.035 * H, cut + 0.035 * H, v.y), got = [];
         for (let j = 0; j < 4; j++) got.push([si.getComponent(i, j), sw.getComponent(i, j) * (1 - L[i])]);
         for (const [c, w] of [[k, 1 - f], [(k + 1) % N, f]]) got.push([count + c * 2, w * (1 - low) * L[i]], [count + c * 2 + 1, w * low * L[i]]);
         got.sort((x, y) => y[1] - x[1]);
@@ -2211,11 +2677,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       };
     }), stand2 = info.legs, out = strips.map(() => [[], []]);
     for (const t of times) {
-      const g = V4(0, -1, 0).applyQuaternion(info.up).applyQuaternion(qp(t).clone().invert()), up2 = step(0.4, 0.8, g.dot(down)), L = legs.map((f) => f(t)), D = strips.map((o, k) => {
+      const g = V4(0, -1, 0).applyQuaternion(info.up).applyQuaternion(qp(t).clone().invert()), up2 = step2(0.4, 0.8, g.dot(down)), L = legs.map((f) => f(t)), D = strips.map((o, k) => {
         const side = down.clone().cross(o), lean = Math.atan2(g.dot(o), Math.max(0.2, g.dot(down))) * up2, ang = (a, b) => Math.atan2(b.dot(o) - a.dot(o), Math.max(0.02 * H, b.dot(down) - a.dot(down))), hang = bones[`skirt_${k}_1`].position;
         let one2 = lean * 0.6, two2 = lean * 0.9;
         L.forEach((l, i) => {
-          const near = 1 - step(0.05 * H, 0.19 * H, Math.abs(l[1].clone().sub(hang).dot(side))), low = 1 - step(0.05 * H, 0.22 * H, Math.abs(l[2].clone().sub(hang).dot(side)));
+          const near = 1 - step2(0.05 * H, 0.19 * H, Math.abs(l[1].clone().sub(hang).dot(side))), low = 1 - step2(0.05 * H, 0.22 * H, Math.abs(l[2].clone().sub(hang).dot(side)));
           const lift = ang(l[0], l[1]) - ang(stand2[i][0], stand2[i][1]);
           one2 = Math.max(one2, near * (lift + (lift > 0 ? 0.4 * (1 - Math.cos(lift)) : 0)));
           const kick = ang(l[1], l[2]) - ang(stand2[i][1], stand2[i][2]);
@@ -2241,20 +2707,20 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }, add = [];
     strips.forEach((o, k) => {
       const axis = down.clone().cross(o).normalize();
-      out[k].forEach((a, j) => add.push(new T5.QuaternionKeyframeTrack(`skirt_${k}_${j + 1}.quaternion`, times, soft(a).flatMap((x) => Q4().setFromAxisAngle(axis, x).toArray()))));
+      out[k].forEach((a, j) => add.push(new T6.QuaternionKeyframeTrack(`skirt_${k}_${j + 1}.quaternion`, times, soft(a).flatMap((x) => Q4().setFromAxisAngle(axis, x).toArray()))));
     });
-    return new T5.AnimationClip(clip.name, clip.duration, [...clip.tracks, ...add]);
+    return new T6.AnimationClip(clip.name, clip.duration, [...clip.tracks, ...add]);
   }
-  var T5, V4, Q4, M4, clamp2, step, N, ease2;
+  var T6, V4, Q4, M4, clamp3, step2, N, ease2;
   var init_skirt = __esm({
     "skirt.js"() {
-      T5 = __toESM(require_three());
-      V4 = (x = 0, y = 0, z = 0) => new T5.Vector3(x, y, z);
-      Q4 = () => new T5.Quaternion();
-      M4 = () => new T5.Matrix4();
-      clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
-      step = (a, b, v) => {
-        v = clamp2((v - a) / (b - a), 0, 1);
+      T6 = __toESM(require_three());
+      V4 = (x = 0, y = 0, z = 0) => new T6.Vector3(x, y, z);
+      Q4 = () => new T6.Quaternion();
+      M4 = () => new T6.Matrix4();
+      clamp3 = (v, a, b) => Math.max(a, Math.min(b, v));
+      step2 = (a, b, v) => {
+        v = clamp3((v - a) / (b - a), 0, 1);
         return v * v * (3 - 2 * v);
       };
       N = 8;
@@ -2292,12 +2758,12 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
 
   // rig.js
   function bounds(o) {
-    const b = new T6.Box3(), v = V5();
+    const b = new T7.Box3(), v = V5();
     o.traverse((m) => {
       if (!m.isMesh) return;
       m.isSkinnedMesh && m.skeleton.update();
-      const n = m.geometry.attributes.position.count, step2 = Math.max(1, n >> 14);
-      for (let i = 0; i < n; i += step2) b.expandByPoint(m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld));
+      const n = m.geometry.attributes.position.count, step3 = Math.max(1, n >> 14);
+      for (let i = 0; i < n; i += step3) b.expandByPoint(m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld));
     });
     if (b.isEmpty()) o.traverse((m) => m.isBone && b.expandByPoint(m.getWorldPosition(v)));
     return b;
@@ -2308,7 +2774,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       if (!a || a.array instanceof Float32Array && !a.isInterleavedBufferAttribute) continue;
       const out = new Float32Array(a.count * a.itemSize);
       for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) out[i * a.itemSize + j] = a.getComponent(i, j);
-      g.setAttribute(k, new T6.BufferAttribute(out, a.itemSize));
+      g.setAttribute(k, new T7.BufferAttribute(out, a.itemSize));
     }
     return g;
   }
@@ -2356,8 +2822,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     return { P, links };
   }
   function hand(G, wrist, elbow, H, s, hint) {
-    const { P, links } = G, a = wrist.clone().sub(elbow).normalize(), D = /* @__PURE__ */ new Map(), d = V5(), along = (p) => d.copy(p).sub(wrist).dot(a), wideOf = (p) => {
-      const t = along(p);
+    const { P, links } = G, a = wrist.clone().sub(elbow).normalize(), D = /* @__PURE__ */ new Map(), d = V5(), along2 = (p) => d.copy(p).sub(wrist).dot(a), wideOf = (p) => {
+      const t = along2(p);
       return d.addScaledVector(a, -t).length();
     }, heap = [], push = (k, i) => {
       heap.push([k, i]);
@@ -2383,7 +2849,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     };
     const ring = /* @__PURE__ */ new Set();
     P.forEach((p, i) => {
-      if (Math.abs(along(p)) < 0.016 * H && wideOf(p) < 0.05 * H) ring.add(i);
+      if (Math.abs(along2(p)) < 0.016 * H && wideOf(p) < 0.05 * H) ring.add(i);
     });
     const loops = [];
     while (ring.size) {
@@ -2395,11 +2861,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     loops.sort((x, y) => x[0] - y[0]);
     for (const [far, loop] of loops) if (far < 0.022 * H || loop === loops[0][1] && far < 0.05 * H) for (const i of loop) {
-      D.set(i, Math.max(0, along(P[i])));
+      D.set(i, Math.max(0, along2(P[i])));
       push(D.get(i), i);
     }
     const ok = (p) => {
-      const t = along(p);
+      const t = along2(p);
       return t > -0.016 * H && t < 0.22 * H && wideOf(p) < Math.min(0.09, 0.036 + 0.9 * Math.max(0, t / H)) * H;
     };
     const grow = () => {
@@ -2420,8 +2886,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     if (D.size < 40 || Math.max(...D.values()) < 0.045 * H) {
       D.clear();
       P.forEach((p, i) => {
-        if (Math.abs(along(p)) < 0.035 * H && wideOf(p) < 0.06 * H) {
-          D.set(i, Math.max(0, along(p)));
+        if (Math.abs(along2(p)) < 0.035 * H && wideOf(p) < 0.06 * H) {
+          D.set(i, Math.max(0, along2(p)));
           push(D.get(i), i);
         }
       });
@@ -2492,7 +2958,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         if (far.dot(U) > 0.25) U.add(far);
       }
     } else {
-      const m = new T6.Matrix3(), e = [0, 0, 0, 0, 0, 0];
+      const m = new T7.Matrix3(), e = [0, 0, 0, 0, 0, 0];
       for (const i of body) {
         d.copy(P[i]).sub(c);
         d.addScaledVector(F, -d.dot(F));
@@ -2511,7 +2977,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     U.addScaledVector(F, -U.dot(F)).normalize();
     const n = V5(-a.y * s, a.x * s, 0).normalize(), lean = Math.atan2(U.dot(n), U.z) * 180 / Math.PI, plain2 = thumb && rest.length > 2 && rest.reduce((q, f) => q + f.web, 0) / rest.length - thumb.web > 0.08 * L;
     if (!hint && Math.abs(lean - 20) > (plain2 ? 125 : 95)) return hand(G, wrist, elbow, H, s, U.negate());
-    const J = {}, put2 = (name, tip2, line2, len) => {
+    const J = {}, put3 = (name, tip2, line2, len) => {
       const pts = [tip2, ...line2.slice().reverse()], go = (q) => {
         let left = q, at2 = pts[0].clone();
         for (let i = 1; i < pts.length; i++) {
@@ -2526,12 +2992,12 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     };
     const LEN = { index: 0.5, middle: 0.53, ring: 0.5, pinky: 0.42 };
     const row = rest.length === 4 && rest.slice().sort((x, y) => y.root.dot(U) - x.root.dot(U)), across = row && row[0].root.clone().sub(row[3].root);
-    if (row && across.addScaledVector(F, -across.dot(F)).normalize().dot(U) > 0.7) rest.sort((x, y) => y.root.dot(U) - x.root.dot(U)).forEach((f, i) => put2(FINGERS[i], f.tip, f.line, Math.max(LEN[FINGERS[i]] * L, (f.top - f.web) * 1.15)));
+    if (row && across.addScaledVector(F, -across.dot(F)).normalize().dot(U) > 0.7) rest.sort((x, y) => y.root.dot(U) - x.root.dot(U)).forEach((f, i) => put3(FINGERS[i], f.tip, f.line, Math.max(LEN[FINGERS[i]] * L, (f.top - f.web) * 1.15)));
     else {
       const palm = body.map((i) => d.copy(P[i]).sub(wrist).dot(U)).sort((x, y) => x - y), lo = palm[palm.length * 0.04 | 0], hi = palm[palm.length * 0.96 | 0], own = new Set(thumb?.own);
       FINGERS.forEach((n2, i) => {
         const x = hi + (lo - hi) * (i + 0.5) / 4, lane = all.filter((j) => !own.has(j) && D.get(j) > 0.5 * L && Math.abs(d.copy(P[j]).sub(wrist).dot(U) - x) < (hi - lo) / 7), tip2 = lane.length ? mean(lane.slice(0, Math.max(1, lane.length >> 4))) : wrist.clone().addScaledVector(F, LEN[n2] * 1.85 * L).addScaledVector(U, x), half = lane.filter((j) => D.get(j) < 0.8 * L), mid = half.length ? mean(half) : lerp(wrist, tip2, 0.7);
-        put2(n2, tip2, [mid], LEN[n2] * L);
+        put3(n2, tip2, [mid], LEN[n2] * L);
       });
     }
     const side = s > 0 ? "l" : "r", span2 = body.map((i) => d.copy(P[i]).sub(c).dot(U)).sort((x, y) => x - y), wide2 = span2[span2.length * 0.95 | 0] - span2[span2.length * 0.05 | 0], row4 = FINGERS.map((n2) => J[`${n2}_01_${side}`]), hubs = row4.reduce((q, p) => q.add(p), V5()).divideScalar(4);
@@ -2539,8 +3005,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       const f = d.copy(p).sub(hubs).dot(F);
       p.copy(hubs).addScaledVector(F, f).addScaledVector(U, wide2 * (0.36 - 0.24 * i));
     });
-    if (thumb) put2("thumb", thumb.tip, thumb.line, Math.max(0.58 * L, (thumb.top - thumb.web) * 1.6));
-    else put2("thumb", wrist.clone().addScaledVector(F, 0.55 * L).addScaledVector(U, 0.34 * L), [wrist.clone().addScaledVector(F, 0.3 * L).addScaledVector(U, 0.2 * L)], 0.55 * L);
+    if (thumb) put3("thumb", thumb.tip, thumb.line, Math.max(0.58 * L, (thumb.top - thumb.web) * 1.6));
+    else put3("thumb", wrist.clone().addScaledVector(F, 0.55 * L).addScaledVector(U, 0.34 * L), [wrist.clone().addScaledVector(F, 0.3 * L).addScaledVector(U, 0.2 * L)], 0.55 * L);
     return { J, U, lean: Math.round(lean) + (plain2 ? "" : "?") + (hint ? "!" : ""), seen: found.length };
   }
   function armpit(P, cx, H, tip2, s) {
@@ -2587,8 +3053,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     return null;
   }
-  function guess(wrap, set = {}, { skirt } = {}) {
-    const P = cloud(wrap), b = bounds(wrap), H = b.max.y, cx = (b.min.x + b.max.x) / 2, each = (f) => {
+  function guess(wrap, set = {}, { skirt, tied } = {}) {
+    const b = bounds(wrap), H = b.max.y, cx = (b.min.x + b.max.x) / 2, P = without(cloud(wrap), boxed(tied, cx, true)), each = (f) => {
       for (let i = 0; i < P.length; i += 3) f(P[i] - cx, P[i + 1], P[i + 2]);
     }, mid = (test) => {
       const lo = V5(9, 9, 9), hi = V5(-9, -9, -9);
@@ -2610,13 +3076,13 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     const shin = Math.min(0.28 * H, 0.6 * crotch);
     const wide2 = Array(100).fill(0);
     each((x, y) => {
-      const i = clamp3(y / H * 100 | 0, 0, 99);
+      const i = clamp4(y / H * 100 | 0, 0, 99);
       wide2[i] = Math.max(wide2[i], Math.abs(x));
     });
     let neck = 86;
     for (let i = 72; i < 93; i++) if (wide2[i] + Math.abs(i - 85) * 6e-4 * H < wide2[neck] + Math.abs(neck - 85) * 6e-4 * H) neck = i;
     neck = neck / 100 * H;
-    const body = mid((x, y) => y > crotch + 0.16 * H && y < crotch + 0.2 * H && Math.abs(x) < 0.16 * H), J = { seen: {} }, pit = clamp3(body ? body.hi.x : 0.1 * H, 0.075 * H, 0.12 * H), G = web(wrap);
+    const body = mid((x, y) => y > crotch + 0.16 * H && y < crotch + 0.2 * H && Math.abs(x) < 0.16 * H), J = { seen: {} }, pit = clamp4(body ? body.hi.x : 0.1 * H, 0.075 * H, 0.12 * H), G = web(wrap);
     for (const s of [1, -1]) {
       const k = s > 0 ? "_l" : "_r", tip2 = V5();
       each((x, y, z) => {
@@ -2701,8 +3167,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         d += (z - c.z) ** 2;
         e += (x - c.x) * (z - c.z);
       }
-      const an = 0.5 * Math.atan2(2 * e, d - a), go = V5(Math.sin(an), 0, Math.cos(an)), pick = (l, f2) => l[(l.length - 1) * f2 | 0], along = sole.map(([x, z]) => (x - c.x) * go.x + (z - c.z) * go.z).sort((x, y) => x - y), over2 = sole.map(([x, z]) => (x - c.x) * go.z - (z - c.z) * go.x).sort((x, y) => x - y), heel = pick(along, 0.01), len = pick(along, 0.99) - heel, wide3 = pick(over2, 0.98) - pick(over2, 0.02), print = sole.length > 30 && len > 0.08 * H && len < 0.24 * H && wide3 < 0.8 * len && go.z > 0.5, side = (p) => V5(p.x * s, p.y, p.z), near = (y, p, r) => mid((x, yy, z) => Math.abs(yy - y) < 0.012 * H && Math.hypot(x - p.x, z - p.z) < r && x * s > 4e-3 * H)?.c || p;
-      const foot = print ? c.clone().addScaledVector(go, heel + 0.27 * len) : side(ank), top = side(hip).setX(clamp3(hip.x, 0.035 * H, 0.085 * H) * s), f = print ? near(0.075 * H, foot, 0.05 * H).clone().lerp(foot, 0.5) : foot, q = lerp(f, top, 0.5), knee = print ? near(shin - 5e-3 * H, q, 0.07 * H) : side(kn);
+      const an = 0.5 * Math.atan2(2 * e, d - a), go = V5(Math.sin(an), 0, Math.cos(an)), pick = (l, f2) => l[(l.length - 1) * f2 | 0], along2 = sole.map(([x, z]) => (x - c.x) * go.x + (z - c.z) * go.z).sort((x, y) => x - y), over2 = sole.map(([x, z]) => (x - c.x) * go.z - (z - c.z) * go.x).sort((x, y) => x - y), heel = pick(along2, 0.01), len = pick(along2, 0.99) - heel, wide3 = pick(over2, 0.98) - pick(over2, 0.02), print = sole.length > 30 && len > 0.08 * H && len < 0.24 * H && wide3 < 0.8 * len && go.z > 0.5, side = (p) => V5(p.x * s, p.y, p.z), near = (y, p, r) => mid((x, yy, z) => Math.abs(yy - y) < 0.012 * H && Math.hypot(x - p.x, z - p.z) < r && x * s > 4e-3 * H)?.c || p;
+      const foot = print ? c.clone().addScaledVector(go, heel + 0.27 * len) : side(ank), top = side(hip).setX(clamp4(hip.x, 0.035 * H, 0.085 * H) * s), f = print ? near(0.075 * H, foot, 0.05 * H).clone().lerp(foot, 0.5) : foot, q = lerp(f, top, 0.5), knee = print ? near(shin - 5e-3 * H, q, 0.07 * H) : side(kn);
       J["thigh" + k] = V5(top.x * 0.95, crotch + 0.045 * H, hip.z);
       J["foot" + k] = V5(f.x, 0.055 * H, f.z - 4e-3 * H);
       J["calf" + k] = V5(knee.x, shin, knee.z + 4e-3 * H);
@@ -2716,12 +3182,15 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       }
     }
     for (const p of Object.values(J)) if (p.isVector3) p.x += cx;
-    for (const [k, p] of Object.entries(set)) {
-      if (!p) continue;
-      const a = p.isVector3 ? p.toArray() : p, z = a[2] ?? mid((x, y) => Math.hypot(x + cx - a[0], y - a[1]) < 0.025 * H)?.c.z ?? J[k]?.z ?? 0, r = k.replace(/_l$/, "_r");
-      J[k] = V5(a[0], a[1], z);
-      if (r !== k && !set[r]) J[r] = V5(2 * cx - a[0], a[1], z);
-    }
+    const put3 = () => {
+      for (const [k, p] of Object.entries(set)) {
+        if (!p) continue;
+        const a = p.isVector3 ? p.toArray() : p, z = a[2] ?? mid((x, y) => Math.hypot(x + cx - a[0], y - a[1]) < 0.025 * H)?.c.z ?? J[k]?.z ?? 0, r = k.replace(/_l$/, "_r");
+        J[k] = V5(a[0], a[1], z);
+        if (r !== k && !set[r]) J[r] = V5(2 * cx - a[0], a[1], z);
+      }
+    };
+    put3();
     const over = (p) => V5(-p.x, p.y, p.z), two2 = [[1, "_l"], [-1, "_r"]].map(([s, k]) => ({ s, k, f: hand(G, J["hand" + k], J["lowerarm" + k], H, s) })), sure = (t) => t.f ? 9 - 2 * Math.abs(5 - t.f.seen) + t.f.U.z * 0.5 : -99, [good, poor] = two2.sort((a, b2) => sure(b2) - sure(a));
     if (good.f && poor.f && over(poor.f.U).dot(good.f.U) < 0.75) poor.f = hand(G, J["hand" + poor.k], J["lowerarm" + poor.k], H, poor.s, over(good.f.U)) || poor.f;
     if (good.f && !poor.f) {
@@ -2733,22 +3202,39 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       J.seen.lean = (J.seen.lean || "") + " " + t.f?.lean;
       if (t.f) Object.assign(J, t.f.J);
     }
+    put3();
     J.middle = cx;
     return J;
   }
-  var T6, V5, clamp3, lerp, FINGERS, ORDER, JOINTS, known2;
+  var T7, V5, clamp4, lerp, FINGERS, ORDER, JOINTS, boxed, without, known2;
   var init_rig = __esm({
     "rig.js"() {
-      T6 = __toESM(require_three());
+      T7 = __toESM(require_three());
       init_people();
       init_skirt();
-      V5 = (x = 0, y = 0, z = 0) => new T6.Vector3(x, y, z);
-      clamp3 = (v, a, b) => Math.max(a, Math.min(b, v));
+      V5 = (x = 0, y = 0, z = 0) => new T7.Vector3(x, y, z);
+      clamp4 = (v, a, b) => Math.max(a, Math.min(b, v));
       lerp = (a, b, t) => a.clone().lerp(b, t);
       FINGERS = ["index", "middle", "ring", "pinky"];
       ORDER = ["root", "pelvis"];
       for (let i = 0; i < ORDER.length; i++) for (const [k, p] of Object.entries(PARENT)) if (p === ORDER[i] && !ORDER.includes(k)) ORDER.push(k);
       JOINTS = ["chin", "neck_01", "pelvis", "upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r", "hand_r", "thigh_l", "calf_l", "foot_l", "ball_l"];
+      boxed = (tied, cx, bulk) => {
+        const all = Object.entries(tied || {}).filter(([k]) => !bulk || /^spine/.test(k)).flatMap(([k, l]) => l.map((b) => [k, b]));
+        return all.length && ((x, y, z) => {
+          const other = 2 * cx - x;
+          for (const [k, [a, b, c, d, e, f]] of all) if (y >= b && y <= e && z >= c && z <= f) {
+            if (x >= a && x <= d) return k;
+            if (other >= a && other <= d) return k.replace(/_l$/, "_r");
+          }
+        });
+      };
+      without = (P, test) => {
+        if (!test) return P;
+        const l = [];
+        for (let i = 0; i < P.length; i += 3) if (!test(P[i], P[i + 1], P[i + 2])) l.push(P[i], P[i + 1], P[i + 2]);
+        return l;
+      };
       known2 = (wrap, text) => {
         const H = bounds(wrap).max.y / 1e4, J = {};
         for (const l of text.split(";")) {
@@ -2837,7 +3323,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       return { scene: g.scene, animations: g.animations };
     }
     if (ext !== "fbx") throw new Error(`Use a .glb or .fbx file, not .${ext}`);
-    const { FBXLoader } = await Promise.resolve().then(() => __toESM(require_FBXLoader())), m = new T7.LoadingManager();
+    const { FBXLoader } = await Promise.resolve().then(() => __toESM(require_FBXLoader())), m = new T8.LoadingManager();
     let busy2 = 0, idle = () => {
     };
     m.itemStart = /* @__PURE__ */ ((f) => (u) => {
@@ -2854,10 +3340,10 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     if (busy2) await new Promise((r) => idle = r);
     const pic = async (re, not) => {
       const f = pictures.find((f2) => /^image/.test(f2.type) && re.test(f2.name) && !(not && not.test(f2.name)));
-      return f && new T7.TextureLoader().loadAsync(beside.get(f.name.toLowerCase()));
+      return f && new T8.TextureLoader().loadAsync(beside.get(f.name.toLowerCase()));
     }, OTHER = /normal|rough|metal|specular|height|occlusion|_ao|emiss/i, extra = { map: await pic(/./, OTHER), normalMap: await pic(/normal/i), roughnessMap: await pic(/rough/i), metalnessMap: await pic(/metal/i) };
-    if (extra.map) extra.map.colorSpace = T7.SRGBColorSpace;
-    const have = (t) => t?.image ? t : null, modern = (o) => new T7.MeshStandardMaterial({ name: o.name, color: have(o.map) || extra.map ? 16777215 : o.color, map: have(o.map) || extra.map || null, normalMap: have(o.normalMap) || extra.normalMap || null, roughnessMap: extra.roughnessMap || null, metalnessMap: extra.metalnessMap || null, metalness: extra.metalnessMap ? 1 : 0, roughness: extra.roughnessMap ? 1 : 0.8, transparent: o.transparent, opacity: o.opacity, side: o.side, vertexColors: o.vertexColors });
+    if (extra.map) extra.map.colorSpace = T8.SRGBColorSpace;
+    const have = (t) => t?.image ? t : null, modern = (o) => new T8.MeshStandardMaterial({ name: o.name, color: have(o.map) || extra.map ? 16777215 : o.color, map: have(o.map) || extra.map || null, normalMap: have(o.normalMap) || extra.normalMap || null, roughnessMap: extra.roughnessMap || null, metalnessMap: extra.metalnessMap || null, metalness: extra.metalnessMap ? 1 : 0, roughness: extra.roughnessMap ? 1 : 0.8, transparent: o.transparent, opacity: o.opacity, side: o.side, vertexColors: o.vertexColors });
     scene.traverse((o) => {
       if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(modern) : modern(o.material);
     });
@@ -2903,8 +3389,8 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     const up2 = got.neck_01 || got.head || got.clavicle_l || got.upperarm_l, line2 = [];
     for (let o = up2?.parent; o && o !== got.pelvis; o = o.parent) line2.unshift(o);
-    const back = line2.filter((o) => o.isBone || spine.includes(o)), put2 = { 1: ["spine_03"], 2: ["spine_01", "spine_03"] }[back.length] || ["spine_01", "spine_02", "spine_03"];
-    if (back.length) put2.forEach((k, i) => got[k] = back[Math.round(i * (back.length - 1) / Math.max(1, put2.length - 1))]);
+    const back = line2.filter((o) => o.isBone || spine.includes(o)), put3 = { 1: ["spine_03"], 2: ["spine_01", "spine_03"] }[back.length] || ["spine_01", "spine_02", "spine_03"];
+    if (back.length) put3.forEach((k, i) => got[k] = back[Math.round(i * (back.length - 1) / Math.max(1, put3.length - 1))]);
     return got;
   }
   function settle(scene, bones, { height, turn: turn2 = 0 }) {
@@ -2921,14 +3407,14 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     if (first && bind.has(first)) {
       const X = first.matrixWorld.clone().multiply(bind.get(first).clone().invert()), s = V6(), p = V6(), q = Q5();
       X.decompose(p, q, s);
-      const e = new T7.Euler().setFromQuaternion(q), snap = (v) => Math.abs(v - Math.round(v / 90 / DEG2) * 90 * DEG2) < 0.12;
+      const e = new T8.Euler().setFromQuaternion(q), snap = (v) => Math.abs(v - Math.round(v / 90 / DEG2) * 90 * DEG2) < 0.12;
       if (snap(e.x) && snap(e.y) && snap(e.z)) scene.traverse((b) => {
         if (!bind.has(b)) return;
         M5().copy(b.parent.matrixWorld).invert().multiply(X).multiply(bind.get(b)).decompose(b.position, b.quaternion, b.scale);
         b.updateMatrixWorld(true);
       });
     }
-    const wrap = new T7.Group();
+    const wrap = new T8.Group();
     wrap.name = "model";
     wrap.add(scene);
     const at2 = (o) => o.getWorldPosition(V6());
@@ -3049,7 +3535,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       const { bones, boneInverses } = m.skeleton, at2 = bones.map((b, i) => b.matrixWorld.clone().multiply(boneInverses[i]));
       if (at2.some((a) => a.elements.some((e, i) => Math.abs(e - at2[0].elements[i]) > 2e-3))) return;
       m.geometry = floats(m.geometry.clone()).applyMatrix4(at2[0].multiply(m.bindMatrix));
-      m.bind(new T7.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert())), M5());
+      m.bind(new T8.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert())), M5());
     });
     wrap.updateMatrixWorld(true);
   }
@@ -3060,13 +3546,13 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     for (const [k, n] of Object.entries(o.bones || {})) bones[k] = scene.getObjectByName(n);
     const t = { users: 0, animations: got.animations, rigged: !skinned, joints: null, skirt: null };
     if (skinned && bones.neck_01 && !bones.head) {
-      bones.head = new T7.Bone();
+      bones.head = new T8.Bone();
       bones.head.name = "head";
       bones.head.position.copy(bones.neck_01.position);
       bones.neck_01.add(bones.head);
     }
     if (skinned && o.rig) {
-      t.wrap = new T7.Group();
+      t.wrap = new T8.Group();
       t.wrap.name = "model";
       t.wrap.add(scene);
       t.wrap.updateMatrixWorld(true);
@@ -3114,7 +3600,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     t = await t;
     t.users++;
-    const { wrap, bones } = kept ? copy(t) : t, root = new T7.Group();
+    const { wrap, bones } = kept ? copy(t) : t, root = new T8.Group();
     root.add(wrap);
     root.updateMatrixWorld(true);
     const u = rigOf(wrap, bones, people.bones, !t.rigged && !o.rig), still = /* @__PURE__ */ new Map();
@@ -3124,9 +3610,10 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     u.above = bones.pelvis.parent.matrixWorld.clone();
     u.eyes = o.drawn ? null : t.eyes && { ...t.eyes };
     u.drawn = o.drawn;
+    u.hocks = o.hocks;
     grips(Object.assign(root.userData, u), people.bones);
     root.updateMatrixWorld(true);
-    const p = Object.assign(new Model(people, root, { model: o.id || o.name || (from.name ?? from), name: o.name, weapon: null, gear: [], quality: o.quality || "mid10", art: "regular", ...o.weaponFit && { weaponFit: o.weaponFit }, ...o.gearFit && { gearFit: o.gearFit }, ...o.noir && { noir: o.noir } }), { from: t, tris: t.tris, joints: t.joints, twist: t.twist, skirt: t.skirt, rigged: t.rigged, own: t.animations, clips: o.clips, only: o.only });
+    const p = Object.assign(new Model(people, root, { model: o.id || o.name || (from.name ?? from), name: o.name, weapon: null, gear: [], quality: o.quality || "mid10", art: "regular", ...o.weaponFit && { weaponFit: o.weaponFit }, ...o.gearFit && { gearFit: o.gearFit }, ...o.noir && { noir: o.noir } }), { from: t, tris: t.tris, joints: t.joints, twist: t.twist, skirt: t.skirt, rigged: t.rigged, own: t.animations, clips: o.clips, only: o.only, ways: o.moves });
     p.art(o.art || "regular");
     await drawn(p);
     await p.hold(o.weapon || null);
@@ -3138,7 +3625,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     if (!a) throw new Error(clip ? `No move called ${clip}. It has: ${animations.map((c) => c.name).join(", ")}` : "There is no movement in this file");
     const bones = findBones(scene), missing = NEED.filter((k) => !bones[k]);
     if (missing.length) throw new Error(`This move's skeleton has no ${missing.join(", ")}. It has: ${scene.getObjectsByProperty("isBone", true).map((b) => b.name).slice(0, 60).join(", ") || "no bones at all"}`);
-    const src = people.bones, mixer = new T7.AnimationMixer(scene), above = [];
+    const src = people.bones, mixer = new T8.AnimationMixer(scene), above = [];
     mixer.clipAction(a).play();
     mixer.setTime(0);
     for (let o = bones.pelvis.parent; o; o = o.parent) above.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
@@ -3172,21 +3659,21 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       hip.forEach((p, i) => p.addScaledVector(d, -i / (n - 1)));
     }
     const down = src.root.q.clone().invert();
-    return new T7.AnimationClip(a.name, a.duration, [new T7.VectorKeyframeTrack("pelvis.position", times, hip.flatMap((p) => p.applyQuaternion(down).toArray())), ...Object.entries(out).map(([k, v]) => new T7.QuaternionKeyframeTrack(`${k}.quaternion`, times, v))]);
+    return new T8.AnimationClip(a.name, a.duration, [new T8.VectorKeyframeTrack("pelvis.position", times, hip.flatMap((p) => p.applyQuaternion(down).toArray())), ...Object.entries(out).map(([k, v]) => new T8.QuaternionKeyframeTrack(`${k}.quaternion`, times, v))]);
   }
   function plain(p) {
-    const out = [], P = p.people, to = (v) => Math.round(255 * clamp4(v <= 31308e-7 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055, 0, 1)), draw2 = (w, h, fn) => {
+    const out = [], P = p.people, to = (v) => Math.round(255 * clamp5(v <= 31308e-7 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055, 0, 1)), draw2 = (w, h, fn) => {
       const c = document.createElement("canvas");
       c.width = w;
       c.height = h;
       const x = c.getContext("2d"), d = x.createImageData(w, h);
       for (let i = 0; i < w * h; i++) fn(d.data, i * 4, i);
       x.putImageData(d, 0, 0);
-      const t = new T7.CanvasTexture(c);
+      const t = new T8.CanvasTexture(c);
       t.flipY = false;
-      t.wrapS = t.wrapT = T7.RepeatWrapping;
+      t.wrapS = t.wrapT = T8.RepeatWrapping;
       return t;
-    }, colour = (t) => (t.colorSpace = T7.SRGBColorSpace, t);
+    }, colour = (t) => (t.colorSpace = T8.SRGBColorSpace, t);
     for (const m of p.root.children) {
       if (!m.isSkinnedMesh) continue;
       const g = m.geometry, A = g.attributes, ix = g.index.array, sets = /* @__PURE__ */ new Map();
@@ -3197,19 +3684,19 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       }
       for (const { k: [what, rough, z, w, ...c], list } of sets.values()) {
         const name = ["skin", "parts", "cloth"][what / 100 | 0], layer = what % 100;
-        const G = new T7.BufferGeometry(), used = [...new Set(list)], at_ = new Map(used.map((v, i) => [v, i]));
+        const G = new T8.BufferGeometry(), used = [...new Set(list)], at_ = new Map(used.map((v, i) => [v, i]));
         for (const n of ["position", "normal", "uv", "skinIndex", "skinWeight"]) {
           const a = A[n], s2 = a.itemSize, l = new a.array.constructor(used.length * s2);
           used.forEach((v, i) => {
             for (let j = 0; j < s2; j++) l[i * s2 + j] = a.array[v * s2 + j];
           });
-          G.setAttribute(n, new T7.BufferAttribute(l, s2, a.normalized));
+          G.setAttribute(n, new T8.BufferAttribute(l, s2, a.normalized));
         }
         G.setIndex(list.map((v) => at_.get(v)));
-        const M_ = new T7.MeshStandardMaterial({ name: `${name} ${layer}`, roughness: rough, metalness: 0, side: T7.DoubleSide });
+        const f = name === "cloth" && P.feel[layer], M_ = new (f?.x ? T8.MeshPhysicalMaterial : T8.MeshStandardMaterial)({ name: `${name} ${layer}`, roughness: f ? P.matt[layer] : rough, metalness: 0, side: T8.DoubleSide });
         if (name === "skin") {
           const im = m.material.map_ || (m.material.map_ = pixels(m.material.bumpMap.image)), st = pixels(P.stubble.image, im.width, im.height);
-          M_.side = T7.FrontSide;
+          M_.side = T8.FrontSide;
           M_.map = colour(draw2(im.width, im.height, (o, i) => {
             const s2 = st.data[i] / 255 * w;
             const own = Math.min(c[3], c[4], c[5]) > 0.999, grey = Math.pow([0.3, 0.59, 0.11].reduce((a, k, j) => a + k * Math.pow(im.data[i + j] / 255, 2.2), 0), 1.5) * 2.7;
@@ -3224,20 +3711,40 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
           if (name === "parts") {
             M_.alphaTest = 0.4;
             M_.map = colour(draw2(n, n, (o, i) => {
-              const l = (0.299 * D[at2 + i] + 0.587 * D[at2 + i + 1] + 0.114 * D[at2 + i + 2]) / 255 * z, t = Math.pow(clamp4(l, 0.4, 1.45), 2.2);
+              const l = (0.299 * D[at2 + i] + 0.587 * D[at2 + i + 1] + 0.114 * D[at2 + i + 2]) / 255 * z, t = Math.pow(clamp5(l, 0.4, 1.45), 2.2);
               for (let j = 0; j < 3; j++) o[i + j] = to(Math.pow(D[at2 + i + j] / 255, 2.2) * (1 - c[3]) + c[j] * t * c[3]);
               o[i + 3] = Math.min(255, D[at2 + i + 3] * 1.15);
             }));
           } else {
+            const r = Math.max(1, Math.round(f.z / 0.135)), near = new Float32Array(n * n * 3).fill(1);
+            if (f.y >= 0) for (let i = 0; i < n * n; i++) {
+              let l = 0, u = 0, v = 0;
+              for (let a = 0; a < r * r; a++) {
+                const k = (f.y * n * n + ((i / n | 0) * r + (a / r | 0)) % n * n + (i % n * r + a % r) % n) * 4;
+                l += D[k];
+                u += D[k + 2];
+                v += D[k + 3];
+              }
+              near.set([0.55 + 0.9 * l / r / r / 255, u / r / r / 127.5 - 1, v / r / r / 127.5 - 1], i * 3);
+            }
+            else for (let i = 0; i < n * n; i++) near[i * 3 + 1] = near[i * 3 + 2] = 0;
+            if (f.x) {
+              const dull = 1 - 0.65 * T8.MathUtils.smoothstep(M_.roughness, 0.45, 0.85);
+              Object.assign(M_, { sheen: 1, sheenRoughness: 0.45, specularIntensity: dull });
+              M_.sheenColor.setRGB(...c.slice(0, 3).map((v) => (Math.sqrt(v) * 0.7 + 0.05) * f.x));
+            }
             M_.metalness = z;
-            M_.map = colour(draw2(n, n, (o, i) => {
-              for (let j = 0; j < 3; j++) o[i + j] = to((c[j] + (c[j + 3] - c[j]) * D[at2 + i + 1] / 255) * D[at2 + i] / 255 * 1.12);
+            M_.map = colour(draw2(n, n, (o, i, q) => {
+              for (let j = 0; j < 3; j++) o[i + j] = to((c[j] + (c[j + 3] - c[j]) * D[at2 + i + 1] / 255) * D[at2 + i] / 255 * 1.12 * near[q * 3]);
               o[i + 3] = 255;
             }));
-            M_.normalMap = draw2(n, n, (o, i) => {
-              const x = D[at2 + i + 2] / 127.5 - 1, y = D[at2 + i + 3] / 127.5 - 1;
-              o[i] = D[at2 + i + 2];
-              o[i + 1] = D[at2 + i + 3];
+            M_.normalMap = draw2(n, n, (o, i, q) => {
+              let x = D[at2 + i + 2] / 127.5 - 1 + near[q * 3 + 1], y = D[at2 + i + 3] / 127.5 - 1 + near[q * 3 + 2];
+              const l = Math.max(1, Math.hypot(x, y) * 1.12);
+              x /= l;
+              y /= l;
+              o[i] = 127.5 + 127.5 * x;
+              o[i + 1] = 127.5 + 127.5 * y;
               o[i + 2] = 127.5 + 127.5 * Math.sqrt(Math.max(0, 1 - x * x - y * y));
               o[i + 3] = 255;
             });
@@ -3247,7 +3754,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
             }
           }
         }
-        const s = new T7.SkinnedMesh(G, M_);
+        const s = new T8.SkinnedMesh(G, M_);
         s.name = M_.name;
         s.bind(m.skeleton, m.bindMatrix);
         out.push(s);
@@ -3262,6 +3769,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       c.name = m;
       clips.push(c);
     }
+    figure.features();
     paint(figure.root);
     const shown = figure.root.children.filter((m) => m.isSkinnedMesh && m.visible), ours = !(figure instanceof Model), swap = ours ? plain(figure) : [];
     if (ours) {
@@ -3281,10 +3789,10 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       figure.art();
     }
   }
-  var T7, V6, Q5, M5, DEG2, clamp4, WORDS, NEED, Model, pixels;
+  var T8, V6, Q5, M5, DEG2, clamp5, WORDS, NEED, Model, pixels;
   var init_import = __esm({
     "import.js"() {
-      T7 = __toESM(require_three());
+      T8 = __toESM(require_three());
       init_meshopt_decoder_module();
       init_people();
       init_hands();
@@ -3292,11 +3800,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       init_rig();
       init_art();
       init_SkeletonUtils();
-      V6 = (x = 0, y = 0, z = 0) => new T7.Vector3(x, y, z);
-      Q5 = () => new T7.Quaternion();
-      M5 = () => new T7.Matrix4();
+      V6 = (x = 0, y = 0, z = 0) => new T8.Vector3(x, y, z);
+      Q5 = () => new T8.Quaternion();
+      M5 = () => new T8.Matrix4();
       DEG2 = Math.PI / 180;
-      clamp4 = (v, a, b) => Math.min(b, Math.max(a, v));
+      clamp5 = (v, a, b) => Math.min(b, Math.max(a, v));
       WORDS = [[/^(hips?|pelvis|cog)$/, "pelvis"], [/^(neck)/, "neck_01"], [/^head$/, "head"], [/^(shoulder|clavicle|collar(bone)?)$/, "clavicle"], [/^(upperarm|uparm|arm|bicep)$/, "upperarm"], [/^(forearm|lowerarm|loarm|elbow)$/, "lowerarm"], [/^(hand|wrist)$/, "hand"], [/^(upleg|upperleg|thigh|legupper)$/, "thigh"], [/^(leg|calf|shin|lowerleg|knee|leglower)$/, "calf"], [/^(foot|ankle)$/, "foot"], [/^(toe|toebase|toes|ball)$/, "ball"]];
       NEED = ["pelvis", "upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r", "hand_r", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"];
       Model = class extends Person {
@@ -3307,8 +3815,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         }
         suit(want) {
           if (this.clips?.list[want]) return want;
-          const own = this.kind === "none" && this.clips?.as?.[want], n = own || super.suit(want);
+          const own = this.kind === "none" && ([this.habits[want]].flat()[0] || this.clips?.as?.[want]), n = own || super.suit(want);
           return this.can(n) || !this.people.moves[n] ? n : this.clips?.as?.idle || "idle";
+        }
+        get habits() {
+          return this.ways || {};
         }
         about(name) {
           return this.clips?.list[name] || super.about(name);
@@ -3363,13 +3874,13 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
             const P = read2["pelvis.position"], s = P ? V6().fromArray(P.evaluate(t)).applyQuaternion(src.root.q) : src.pelvis.p.clone();
             hip.push(...s.sub(src.pelvis.p).multiplyScalar(u.hip).add(u.pose.pelvis.p).applyMatrix4(lift).toArray());
           }
-          const tracks = Object.entries(out).map(([k, a]) => new T7.QuaternionKeyframeTrack(`${u.bones[k].name}.quaternion`, times, a));
-          tracks.push(new T7.VectorKeyframeTrack(`${u.bones.pelvis.name}.position`, times, hip));
+          const tracks = Object.entries(out).map(([k, a]) => new T8.QuaternionKeyframeTrack(`${u.bones[k].name}.quaternion`, times, a));
+          tracks.push(new T8.VectorKeyframeTrack(`${u.bones.pelvis.name}.position`, times, hip));
           for (const s of "lr") {
             const r = read2[`grip_${s}.quaternion`], g = u.bones["grip_" + s];
-            if (r && g) tracks.push(new T7.QuaternionKeyframeTrack(`grip_${s}.quaternion`, times, Array.from(times).flatMap((t) => q.copy(g.userData.rest).multiply(Q5().fromArray(r.evaluate(t))).toArray())));
+            if (r && g) tracks.push(new T8.QuaternionKeyframeTrack(`grip_${s}.quaternion`, times, Array.from(times).flatMap((t) => q.copy(g.userData.rest).multiply(Q5().fromArray(r.evaluate(t))).toArray())));
           }
-          return new T7.AnimationClip(clip.name, clip.duration, tracks);
+          return new T8.AnimationClip(clip.name, clip.duration, tracks);
         }
         free() {
         }
@@ -3392,24 +3903,298 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
   });
 
+  // beasts.js
+  var beasts_exports = {};
+  __export(beasts_exports, {
+    beast: () => beast
+  });
+  async function beast(people, file, o) {
+    const kept = people.kept, url = "beast " + file;
+    if (!kept.has(url)) {
+      const p2 = people.file(file).then(({ scene }) => {
+        let tris = 0;
+        scene.traverse((m) => {
+          if (m.isMesh) {
+            m.castShadow = m.receiveShadow = true;
+            m.frustumCulled = false;
+            tris += m.geometry.index.count / 3;
+          }
+        });
+        return { scene, tris, users: 0 };
+      });
+      kept.set(url, p2);
+      p2.catch(() => kept.delete(url));
+    }
+    const from = await kept.get(url);
+    from.users++;
+    const root = new T9.Group(), bones = {};
+    root.add(clone(from.scene));
+    root.traverse((b) => {
+      if (b.isBone) bones[b.name] = b;
+    });
+    Object.assign(root.userData, { bones, drawn: "comic" });
+    const p = Object.assign(new Beast(people, root, { model: o.id || o.name || file, name: o.name, weapon: null, gear: [], quality: o.quality, art: "regular", ...o.noir && { noir: o.noir } }), { from, tris: from.tris, beast: o.beast, clips: o.clips, only: o.only || [], tall: o.height, mouth: bones.mouth_tip || bones.mouth_upper_tip });
+    if (o.height < 1.2) root.userData.pen = Math.max(0.25, o.height / 1.3);
+    p.art(o.art || "regular");
+    await drawn(p);
+    return p;
+  }
+  var T9, MAPS, HEAD2, Beast;
+  var init_beasts = __esm({
+    "beasts.js"() {
+      T9 = __toESM(require_three());
+      init_SkeletonUtils();
+      init_people();
+      init_art();
+      MAPS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"];
+      HEAD2 = { fox: 1.18, dragon: 1.12 };
+      Beast = class extends Person {
+        get kind() {
+          return "none";
+        }
+        suit(want) {
+          const { list, as } = this.clips;
+          return list[want] ? want : as[want] || "idle";
+        }
+        about(name) {
+          return this.clips.list[name];
+        }
+        get attacks() {
+          return Object.keys(this.clips.list).filter((k) => this.clips.list[k].strike !== void 0);
+        }
+        async fitted(name) {
+          return this.fits[name] ??= (await this.people.file(this.clips.file)).animations.find((a) => a.name === name);
+        }
+        art(style = this.config.art) {
+          paint(this.root, style, this.config.noir);
+          this.bones.head.scale.setScalar(style === "toon" || style === "mainstreet" ? HEAD2[this.beast] : 1);
+          this.config.art = style;
+          return this;
+        }
+        strike() {
+          this.updateWorldMatrix(true, true);
+          const m = this.about(this.move), n = Math.max(0, [m.strike].flat().filter((t) => t <= this.now.time + 0.02).length - 1);
+          return { type: "strike", person: this, move: this.move, how: m.how, weapon: null, at: (this.bones[[m.from].flat()[n]] || this.mouth).getWorldPosition(new T9.Vector3()), dir: new T9.Vector3(0, 0, 1).transformDirection(this.matrixWorld), shot: m.shot ? { ...this.people.holds.none.shot, ...m.shot } : null };
+        }
+        // where the teeth are, or the claw (`from`), or where the fire comes out
+        async hold() {
+          return this;
+        }
+        async wear() {
+          return this;
+        }
+        free() {
+        }
+        // its shape and pictures belong to every animal like it: the last one out gives them back
+        dispose() {
+          const m = [];
+          this.root.traverse((o) => o.isMesh && m.push(o));
+          super.dispose();
+          const f = this.from;
+          if (!--f.users) for (const o of m) {
+            o.geometry.dispose();
+            for (const x of [o.material].flat()) for (const k of MAPS) x[k]?.dispose();
+          }
+        }
+      };
+    }
+  });
+
   // people.js
-  function dressed(mat, uniforms) {
+  function edges(g) {
+    if (g.userData.edge) return g.userData.edge;
+    const p = g.attributes.position, ix = g.index, N2 = p.count, ids = /* @__PURE__ */ new Map(), who = new Uint32Array(N2), P = [], sides = /* @__PURE__ */ new Map(), q = (v) => Math.round(v * 2e4) + 65536;
+    for (let i = 0; i < N2; i++) {
+      const at2 = [p.getX(i), p.getY(i), p.getZ(i)], k = (q(at2[0]) * 131072 + q(at2[1])) * 131072 + q(at2[2]);
+      let id = ids.get(k);
+      if (id === void 0) {
+        ids.set(k, id = ids.size);
+        P.push(at2);
+      }
+      who[i] = id;
+    }
+    const tri = Uint32Array.from({ length: ix.count }, (_, i) => who[ix.getX(i)]);
+    for (let i = 0; i < tri.length; i++) {
+      const a = tri[i], b = tri[i % 3 === 2 ? i - 2 : i + 1], k = a < b ? a * N2 + b : b * N2 + a;
+      sides.set(k, (sides.get(k) || 0) + 1);
+    }
+    const ends = /* @__PURE__ */ new Map(), far = new Float32Array(P.length).fill(1);
+    for (const [k, n] of sides) if (n === 1) for (const [a, b] of [[k % N2, k / N2 | 0], [k / N2 | 0, k % N2]]) {
+      far[a] = 0;
+      ends.has(a) ? ends.get(a).push(b) : ends.set(a, [b]);
+    }
+    for (let i = 0; i < tri.length; i++) for (const j of [1, 2]) {
+      const v = tri[i], a = tri[i - i % 3 + (i + j) % 3];
+      if (!far[v] || far[a]) continue;
+      const V8 = P[v], A = P[a];
+      for (const b of ends.get(a)) {
+        const B = P[b], d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e = [V8[0] - A[0], V8[1] - A[1], V8[2] - A[2]], t = clamp6((d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1), 0, 1);
+        far[v] = Math.min(far[v], Math.hypot(e[0] - d[0] * t, e[1] - d[1] * t, e[2] - d[2] * t) / 0.06);
+      }
+    }
+    return g.userData.edge = Uint16Array.from(who, (w) => far[w] * 65535);
+  }
+  function sewn(m, hat) {
+    const g = m.geometry;
+    if (g.userData.sewn) return g.userData.sewn;
+    const p = g.attributes.position, N2 = p.count, out = new Int16Array(N2 * 4), lie = new Int16Array(N2 * 4), done = g.userData.sewn = [out, lie], end = edges(g), S = m.skeleton, J = {};
+    S.bones.forEach((b, i) => J[b.name] = V7().setFromMatrixPosition(S.boneInverses[i].clone().invert()).toArray());
+    for (let i = 0; i < N2; i++) {
+      out[i * 4] = 32767;
+      out[i * 4 + 3] = end[i] / 65535 * 32767;
+    }
+    const limb = S.bones.map((b) => /^(hand|lowerarm|upperarm|thumb|index|middle|ring|pinky)/.test(b.name) ? 1 : /^(thigh|calf|foot|ball)/.test(b.name) ? 2 : /^(head|neck)/.test(b.name) ? 3 : 0), si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox;
+    if (hat || max.y - min.y < 0.09 || !J.thigh_l || !J.upperarm_l) return done;
+    const hip = J.thigh_l, knee = J.calf_l[1], ankle = J.foot_l[1], arm = J.upperarm_l, waist = J.spine_01[1] + 0.05, fork = hip[1] - 0.07, mid = (y) => y > hip[1] ? hip[2] + (arm[2] - hip[2]) * clamp6((y - hip[1]) / (arm[1] - hip[1]), 0, 1) : y > knee ? J.calf_l[2] + (hip[2] - J.calf_l[2]) * (y - knee) / (hip[1] - knee) : J.foot_l[2] + (J.calf_l[2] - J.foot_l[2]) * clamp6((y - ankle) / (knee - ankle), 0, 1);
+    let skirt = false;
+    for (let i = 0; i < g.index.count && !skirt; i += 3) {
+      const t = [0, 1, 2].map((j) => g.index.getX(i + j)), x = t.map((v) => p.getX(v));
+      skirt = Math.min(...x) < 0 && Math.max(...x) > 0 && t.every((v) => p.getY(v) < hip[1] - 0.15 && Math.abs(g.attributes.normal.getX(v)) < 0.5);
+    }
+    const breaks = !skirt && min.y < ankle + 0.07, legs = !skirt && min.y < fork - 0.06;
+    let cape = skirt && max.y > arm[1] - 0.1;
+    for (let i = 0; i < N2 && cape; i++) cape = Math.abs(p.getY(i) - waist) > 0.1 || p.getZ(i) < mid(p.getY(i));
+    done.push(cape);
+    for (let i = 0; i < N2; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), X = Math.abs(x), part = [0, 0, 0, 0];
+      for (let j = 0; j < 4; j++) part[limb[si.getComponent(i, j)]] += sw.getComponent(i, j);
+      const on = part.indexOf(Math.max(...part));
+      let sew = 9, bunch = 0.2, hang = 0, room = 1;
+      const put3 = (a, b, down, times) => {
+        const l = Math.hypot(a, b) || 1;
+        room = clamp6((l - 0.03) / 0.05, 0, 1);
+        lie.set([a / l * 32767, b / l * 32767, clamp6(down / 2, -1, 1) * 32767, times / 8 * 32767], i * 4);
+      }, seam = (d) => {
+        sew = Math.sign(sew * d || 1) * Math.min(Math.abs(sew), Math.abs(d));
+      };
+      const pit = Math.hypot(X - arm[0] + 0.01, y - arm[1] + 0.08, z - arm[2]);
+      if (cape) {
+        put3(z - mid(y), x, hip[1] - y, 3);
+        hang = 0.2 + 0.8 * (max.y - y) / (max.y - min.y);
+        bunch = 0;
+      } else if (on === 1) {
+        const s = x > 0 ? "l" : "r", A = J["upperarm_" + s], B = J["lowerarm_" + s], C = J["hand_" + s], P = [x, y, z], dir = (a, b) => {
+          const d3 = b.map((v, j) => v - a[j]), l = Math.hypot(...d3);
+          return [d3.map((v) => v / l), l];
+        }, at2 = (o2, d3) => P.reduce((t2, v, j) => t2 + (v - o2[j]) * d3[j], 0), [d1, l1] = dir(A, B), [d2, l2] = dir(B, C), low = at2(B, d2) > 0, o = low ? B : A, d = low ? d2 : d1, t = at2(o, d), q = P.map((v, j) => v - o[j] - d[j] * t), r = Math.hypot(...q) || 1e-6, dn = [0, -1, 0].map((v, j) => v + d[1] * d[j]), n = Math.hypot(...dn), along2 = low ? t : t - l1, under3 = (q[0] * dn[0] + q[1] * dn[1] + q[2] * dn[2]) / n;
+        put3(under3, (q[0] * (d[1] * dn[2] - d[2] * dn[1]) + q[1] * (d[2] * dn[0] - d[0] * dn[2]) + q[2] * (d[0] * dn[1] - d[1] * dn[0])) / n, low ? l1 + t : t, 1);
+        seam(under3 - 0.35 * r);
+        if (!low) seam(X - A[0] * Math.sign(A[0]) - 4e-3);
+        bunch += bump(along2, 0.075) * (0.45 + 0.55 * clamp6(q[2] / r, 0, 1)) + 0.55 * bump(along2 - l2 + 0.02, 0.06) + 0.6 * bump(pit, 0.09);
+        hang = 0.22 * (1 - bump(along2, 0.1));
+      } else if (on !== 3) {
+        seam(z - mid(y));
+        const low = on === 2 || y < waist, leg = !skirt && y < fork, k = J[x > 0 ? "calf_l" : "calf_r"][0], h = J[x > 0 ? "thigh_l" : "thigh_r"][0];
+        put3(z - mid(y), x - (leg ? k + (h - k) * clamp6((y - knee) / (fork - knee), 0, 1) : 0), hip[1] - y, leg ? 1 : skirt && y < waist ? 3 : 2);
+        if (y > arm[1] - 0.19 && X > arm[0] * 0.6) seam(X - arm[0] - 4e-3);
+        if (legs && y < waist + 0.03 && y > fork - 0.04) seam(x);
+        if (legs && low && z > mid(y) && y < waist + 0.03 && y > waist - 0.16) seam(X - hip[0] * 0.7 - (waist - y) * 0.5);
+        if (skirt && y < waist) {
+          hang = (waist - y) / (waist - knee) * 0.85 + 0.15;
+          bunch = 0.06;
+        } else if (low) {
+          bunch += bump(y - knee, 0.09) * (z < mid(y) ? 0.85 : 0.5) + 0.75 * bump(Math.hypot(X - 0.03, y - fork, (z - mid(y) - 0.05) * 0.6), 0.11) + (breaks ? 0.75 * (1 - ramp(min.y, min.y + 0.17, y)) : 0);
+          hang = 0.12;
+        } else {
+          bunch += 0.5 * bump(y - waist - 0.02, 0.08) * (0.4 + 0.6 * ramp(0.06, 0.13, X)) + 0.6 * bump(pit, 0.1);
+          hang = 0.3 * (1 - ramp(waist, arm[1] - 0.05, y));
+        }
+      }
+      out[i * 4] = clamp6(sew / 0.06, -1, 1) * 32767;
+      out[i * 4 + 1] = on === 3 ? 0 : clamp6(bunch, 0, 1) * room * 32767;
+      out[i * 4 + 2] = clamp6(hang, 0, 1) * room * 32767;
+    }
+    return done;
+  }
+  function under2(pos, nor, soft, ends, legs, boots) {
+    const n = pos.length / 3, R = 0.03, cells2 = /* @__PURE__ */ new Map(), of = new Uint8Array(n), out = new Float32Array(n).fill(1), c = (i, j) => Math.floor(pos[i * 3 + j] / R) + 512, key2 = (a, b, c2) => (a * 1024 + b) * 1024 + c2;
+    for (let i = 0, m = 0; i < n; i++) {
+      while (i >= ends[m]) m++;
+      of[i] = m;
+      const k = key2(c(i, 0), c(i, 1), c(i, 2)), l = cells2.get(k);
+      if (l) l.push(i);
+      else cells2.set(k, [i]);
+    }
+    const round = (pos2, i, [knee, foot]) => {
+      const t = clamp6((pos2[i * 3 + 1] - foot.y) / (knee.y - foot.y), 0, 1), x = pos2[i * 3] - foot.x - (knee.x - foot.x) * t, z = pos2[i * 3 + 2] - foot.z - (knee.z - foot.z) * t;
+      return [Math.floor((Math.atan2(z, x) / Math.PI + 1) * 3.999), Math.hypot(x, z)];
+    }, shafts = [];
+    const shaft = (pos2, from, end, m) => {
+      for (const leg of legs) {
+        const far = Array(8).fill(0);
+        let top = 0;
+        for (let i = from; i < end; i++) {
+          const y = pos2[i * 3 + 1];
+          if (y < leg[1].y + 0.06 || y > leg[0].y + 0.04 || pos2[i * 3] * leg[0].x < 0) continue;
+          const [a, r] = round(pos2, i, leg);
+          if (r > 0.14) continue;
+          far[a] = Math.max(far[a], r);
+          top = Math.max(top, y);
+        }
+        if (far.every(Boolean)) shafts.push({ m, leg, far, top });
+      }
+    };
+    ends.forEach((end, m) => shaft(pos, m && ends[m - 1], end, m));
+    if (boots) shaft(boots, 0, boots.length / 3, -1);
+    for (let i = 0; i < n; i++) {
+      const mine = soft[of[i]];
+      if (!mine) continue;
+      for (const q of shafts) if (q.m !== of[i]) {
+        const [a, r] = round(pos, i, q.leg);
+        if (r < q.far[a] + 0.012 && pos[i * 3] * q.leg[0].x > 0) out[i] = Math.min(out[i], clamp6((pos[i * 3 + 1] - q.top - 0.02) / 0.08, 0, 1));
+      }
+      const x = c(i, 0), y = c(i, 1), z = c(i, 2);
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let e = -1; e < 2; e++) for (const u of cells2.get(key2(x + a, y + b, z + e)) || []) {
+        const his = soft[of[u]] / mine;
+        if (of[u] === of[i] || his >= out[i]) continue;
+        let d = 0, up2 = 0;
+        for (let j = 0; j < 3; j++) {
+          const v = pos[u * 3 + j] - pos[i * 3 + j];
+          d += v * v;
+          up2 += v * nor[i * 3 + j];
+        }
+        if (d < R * R && up2 > -2e-3) out[i] = his;
+      }
+    }
+    return out;
+  }
+  function dressed(mat, uniforms, creases) {
+    mat.defines = { ...mat.defines, FEEL: uniforms.feel.value.length, CREASES: creases.toFixed(1), FOLDS: (creases + 1).toFixed(1), DRAPES: (creases + 2).toFixed(1) };
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, uniforms);
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 c1, c2; attribute vec4 kind; varying vec3 vC1, vC2; varying vec4 vKind; varying vec2 vU; varying float vWhat;").replace("#include <begin_vertex>", `#include <begin_vertex>
-vC1 = c1; vC2 = c2; vWhat = floor(kind.x / ${SHEET}.); vKind = vec4(kind.x - vWhat * ${SHEET}., kind.yzw); vU = uv;`);
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 c1, c2; attribute vec4 kind; attribute vec4 work, lie; varying vec4 vWork, vLie;\n#if defined(FEEL) && !defined(HEM)\nprecision highp sampler2DArray; uniform sampler2DArray weave; uniform vec4 feel[FEEL];\n#endif\n varying vec3 vC1, vC2; varying vec4 vKind; varying vec2 vU; varying float vWhat;").replace("#include <begin_vertex>", `#include <begin_vertex>
+vC1 = c1; vC2 = c2; vWhat = floor(kind.x / ${SHEET}.); vWork = work; vLie = lie; vKind = vec4(kind.x - vWhat * ${SHEET}., kind.yzw); vU = uv;
+#if defined(FEEL) && !defined(HEM)
+if (vWhat > 1.5) {
+#ifdef USE_SKINNING
+ vWork.y += .9 * smoothstep(.12, 1., max(length(boneMatX[0].xyz - boneMatY[0].xyz), length(boneMatX[1].xyz - boneMatY[1].xyz))) * min(1., 3. * min(skinWeight.x, skinWeight.y)) * min(1., work.y * 6.); // cloth gathers where a joint bends
+#endif
+ float times = floor(lie.w * 8. + .5); if (times > .5) { vec2 at = vec2(atan(lie.y, lie.x) / 6.2832 * times, lie.z * 4.), much = clamp(vWork.yz, 0., 1.) * min(1., feel[int(vKind.x + .5)].w * 1.8); transformed += objectNormal * (textureLod(weave, vec3(at, FOLDS), 3.).g * much.x * .009 + textureLod(weave, vec3(at, DRAPES), 3.).g * much.y * (times > 2.5 ? .026 : .008)); } }
+#endif
+`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
 #ifndef WHAT
 #define WHAT
 varying float vWhat;
 #endif
-precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varying vec2 vU; uniform sampler2D tone, stub; uniform sampler2DArray bits, weave;
+precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varying vec2 vU; varying vec4 vWork, vLie; uniform sampler2D tone, stub; uniform sampler2DArray bits, weave;
 #ifndef BODY
 #define BODY true
+#endif
+#ifndef HEM
+#define REAL
+#define USE_SHEEN
+uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); float sheenRoughness = .45; vec4 cloth_ = vec4(0., -1., 0., 0.), fold_ = vec4(1., 0., .5, .5), drape_ = vec4(1., 0., .5, .5), thread = vec4(.5); vec3 seam = vec3(0.); vec2 much = vec2(0.), rx = vec2(0.), ry = vec2(0.);
 #endif`).replace("#include <clipping_planes_fragment>", "if (BODY && vWhat < .5 && !gl_FrontFacing) discard;\n#include <clipping_planes_fragment>").replace("#include <map_fragment>", `vec4 w;
   if (vWhat < .5) { vec2 at = vU; w = texture2D(tone, at); float st = texture2D(stub, at).r * vKind.w; float own = step(.999, min(vC2.r, min(vC2.g, vC2.b))); diffuseColor.rgb = mix(mix(w.rgb, vec3(pow(dot(w.rgb, vec3(.3, .59, .11)), 1.5) * 2.7), .78), w.rgb, own) * vKind.z * vC2; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .3 + vC1 * .25, st); }
   else if (vWhat < 1.5) { w = texture(bits, vec3(vU, floor(vKind.x + .5))); vec3 lin = pow(w.rgb, vec3(2.2)); float lum = dot(w.rgb, vec3(.299, .587, .114)) * vKind.z; diffuseColor = vec4(mix(lin, vC1 * pow(clamp(lum, .4, 1.45), 2.2), vC2.x), min(1., w.a * 1.15)); }
-  else { w = texture(weave, vec3(vU, floor(vKind.x + .5))); diffuseColor.rgb = mix(vC1, vC2, w.g) * w.r * 1.12; }`).replace("#include <alphatest_fragment>", "if (vWhat > .5 && vWhat < 1.5) {\n#include <alphatest_fragment>\n}").replace("#include <normal_fragment_maps>", "if (vWhat < .5) {\n#include <normal_fragment_maps>\n} else if (vWhat > 1.5) normal = bend(vU, (w.ba * 2. - 1.), normal, faceDirection);").replace("#include <roughnessmap_fragment>", "float roughnessFactor = vKind.y;").replace("#include <metalnessmap_fragment>", "float metalnessFactor = vWhat > 1.5 ? vKind.z : 0.;").replace("#include <emissivemap_fragment>", "if (vWhat > 1.5) totalEmissiveRadiance += diffuseColor.rgb * vKind.w;").replace("void main() {", NORMAL + "\nvoid main() {");
+  else { w = texture(weave, vec3(vU, floor(vKind.x + .5))); diffuseColor.rgb = mix(vC1, vC2, w.g) * w.r * 1.12;
+#ifdef REAL
+    cloth_ = feel[int(vKind.x + .5)]; vec2 metres = vU * cloth_.z; float times = floor(vLie.w * 8. + .5), rr = max(dot(vLie.xy, vLie.xy), .01); much = clamp(vWork.yz, 0., 1.) * min(1., cloth_.w * 1.8) * (1. - smoothstep(.02, .3, abs(vLie.w * 8. - times))); rx = vec2((vLie.x * dFdx(vLie.y) - vLie.y * dFdx(vLie.x)) / rr / 6.2832 * times, dFdx(vLie.z) * 4.); ry = vec2((vLie.x * dFdy(vLie.y) - vLie.y * dFdy(vLie.x)) / rr / 6.2832 * times, dFdy(vLie.z) * 4.); vec2 round_ = vec2(atan(vLie.y, vLie.x) / 6.2832 * times, vLie.z * 4.); if (much.x > .02) fold_ = textureGrad(weave, vec3(round_, FOLDS), rx, ry); if (much.y > .02) drape_ = textureGrad(weave, vec3(round_, DRAPES), rx, ry); vec2 mx = dFdx(metres), my = dFdy(metres); float near = max(dot(mx, mx), dot(my, my)); /* from further off than a pixel for every 5 mm there is no thread or hem to see */ if (cloth_.y >= 0. && near < 1e-4) { thread = textureGrad(weave, vec3(metres / .135, cloth_.y), mx / .135, my / .135); ${HEM} } diffuseColor.rgb *= mix(1., fold_.r * fold_.r, much.x) * mix(1., drape_.r * drape_.r, much.y) * (.55 + .9 * thread.r); sheenColor = (sqrt(diffuseColor.rgb) * .7 + .05) * cloth_.x;
+#endif
+  }`).replace("#include <alphatest_fragment>", "if (vWhat > .5 && vWhat < 1.5) {\n#include <alphatest_fragment>\n}").replace("#include <normal_fragment_maps>", "if (vWhat < .5) {\n#include <normal_fragment_maps>\n} else if (vWhat > 1.5) { vec2 slope = w.ba * 2. - 1.;\n#ifdef REAL\n slope += thread.ba * 2. - 1. + seam.xy; slope /= max(1., length(slope) * 1.12);\n#endif\n normal = bend(dFdx(vU), dFdy(vU), slope, normal, faceDirection);\n#ifdef REAL\n if (much.x + much.y > .02) { vec2 lean = ((fold_.ba * 2. - 1.) * much.x + (drape_.ba * 2. - 1.) * much.y) * vec2(1., -1.); normal = bend(rx, ry, lean * 1.35 / max(1., length(lean) * 1.45), normal, faceDirection); }\n#endif\n }").replace("#include <roughnessmap_fragment>", "float roughnessFactor = vKind.y;\n#ifdef REAL\nif (vWhat > 1.5) roughnessFactor = matt[int(vKind.x + .5)] * mix(1., thread.g * 2., step(0., cloth_.y));\n#endif").replace("#include <metalnessmap_fragment>", "float metalnessFactor = vWhat > 1.5 ? vKind.z : 0.;").replace("#include <emissivemap_fragment>", "if (vWhat > 1.5) totalEmissiveRadiance += diffuseColor.rgb * vKind.w;").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n#ifdef REAL\nif (cloth_.x > 0.) { float dull = mix(1., .35, smoothstep(.45, .85, matt[int(vKind.x + .5)])); material.specularColor *= dull; material.specularF90 = dull; material.specularColorBlended = material.specularColor; }\n#endif").replace("void main() {", NORMAL + "\nvoid main() {");
     };
     mat.customProgramCacheKey = () => "person";
     return mat;
@@ -3424,10 +4209,10 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
       });
       for (let y = 0; y < size; y++) for (let k = 0; k < size; k++) pick(out, (i * size * size + (size - 1 - y) * size + k) * 4, d, (y * size + k) * 4);
     }
-    const t = new T8.DataArrayTexture(out, size, size, count);
-    t.wrapS = t.wrapT = T8.RepeatWrapping;
-    t.minFilter = T8.LinearMipmapLinearFilter;
-    t.magFilter = T8.LinearFilter;
+    const t = new T10.DataArrayTexture(out, size, size, count);
+    t.wrapS = t.wrapT = T10.RepeatWrapping;
+    t.minFilter = T10.LinearMipmapLinearFilter;
+    t.magFilter = T10.LinearFilter;
     t.generateMipmaps = true;
     t.anisotropy = 8;
     t.needsUpdate = true;
@@ -3459,7 +4244,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
       if (!b) continue;
       const F = src["middle_01_" + s].p.clone().sub(src[n].p).normalize(), U = src["index_01_" + s].p.clone().sub(src["pinky_01_" + s].p);
       U.addScaledVector(F, -U.dot(F)).normalize();
-      const P = U.clone().cross(F).multiplyScalar(s === "l" ? -1 : 1), g = new T8.Object3D();
+      const P = U.clone().cross(F).multiplyScalar(s === "l" ? -1 : 1), g = new T10.Object3D();
       g.name = "grip_" + s;
       M6().copy(u.at[n]).invert().multiply(M6().compose(u.pose[n].p.clone().addScaledVector(F, 0.085 * (u.palm || u.hip)).addScaledVector(P, 0.03 * (u.palm || u.hip)), src[n].q, V7().set(1, 1, 1))).decompose(g.position, g.quaternion, g.scale);
       g.userData = { F, U, back: src[n].q.clone().invert(), rest: g.quaternion.clone(), k: u.palm || u.hip };
@@ -3471,7 +4256,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
   function neckline(m, up2) {
     const kept = m.userData.neckline ??= {}, k = up2 ? "above" : "below";
     if (!kept[k]) {
-      const g = m.geometry, p = g.attributes.position, y = V7().setFromMatrixPosition(m.skeleton.boneInverses[m.skeleton.bones.findIndex((b) => key(b.name) === "neck_01")].clone().invert()).y, ix = g.index.array, at2 = /* @__PURE__ */ new Map(), index = [], G = kept[k] = new T8.BufferGeometry();
+      const g = m.geometry, p = g.attributes.position, y = V7().setFromMatrixPosition(m.skeleton.boneInverses[m.skeleton.bones.findIndex((b) => key(b.name) === "neck_01")].clone().invert()).y, ix = g.index.array, at2 = /* @__PURE__ */ new Map(), index = [], G = kept[k] = new T10.BufferGeometry();
       for (let i = 0; i < ix.length; i += 3) {
         const t = [ix[i], ix[i + 1], ix[i + 2]];
         if (t.some((v) => p.getY(v) > y === up2)) for (const v of t) {
@@ -3484,7 +4269,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         V_.forEach((v, i) => {
           for (let j = 0; j < n; j++) out[i * n + j] = a.getComponent(v, j);
         });
-        return new T8.BufferAttribute(out, n);
+        return new T10.BufferAttribute(out, n);
       };
       for (const [n, a] of Object.entries(g.attributes)) G.setAttribute(n, pick(a));
       for (const [n, L] of Object.entries(g.morphAttributes)) G.morphAttributes[n] = L.map(pick);
@@ -3493,7 +4278,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
     return Object.create(m, { geometry: { value: kept[k] } });
   }
   function skeleton(S, src, joints, wide2) {
-    const rest = {}, order = S.bones.map((b) => key(b.name)), s1 = V7(), bones = {}, root = new T8.Group();
+    const rest = {}, order = S.bones.map((b) => key(b.name)), s1 = V7(), bones = {}, root = new T10.Group();
     S.bones.forEach((b, i) => {
       const p = V7(), q = Q6(), j = joints[b.name], o = wide2 < 0 ? 0 : 3, k = Math.abs(wide2) / 1e3;
       S.boneInverses[i].clone().invert().decompose(p, q, s1);
@@ -3502,7 +4287,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
     });
     const pose = align(rest, order, src);
     const list = order.map((n) => {
-      const b = new T8.Bone();
+      const b = new T10.Bone();
       b.name = n;
       bones[n] = b;
       b.userData.w = M6().compose(pose[n].p, src[n] ? src[n].q : rest[n].q, V7().set(1, 1, 1));
@@ -3515,7 +4300,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
     }
     const inverse = order.map((n) => bones[n].userData.w.clone().invert().multiply(M6().makeTranslation(...pose[n].p)).multiply(M6().makeRotationFromQuaternion(pose[n].d)).multiply(M6().makeTranslation(...rest[n].p.clone().negate())));
     root.userData = grips({ bones, hip: pose.pelvis.p.y / src.pelvis.p.y, rest, pose, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, src);
-    return { root, skeleton: new T8.Skeleton(list, inverse) };
+    return { root, skeleton: new T10.Skeleton(list, inverse) };
   }
   function brim(p, [w, h, d, cy, cz]) {
     const x = p[0] / w, z = (p[2] - cz) / d, r = Math.hypot(x, z), k = r > 1.1 ? (1.1 + (r - 1.1) * 0.55) / r : 1;
@@ -3530,11 +4315,11 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
       }
     });
     const n = P.map((p) => gun ? -p[a] : p[a]), far = n.reduce((x, y) => Math.max(x, y)), long = far - n.reduce((x, y) => Math.min(x, y));
-    return new T8.Box3().setFromPoints(P.filter((_, i) => n[i] > far - long * 0.03)).getCenter(V7()).toArray();
+    return new T10.Box3().setFromPoints(P.filter((_, i) => n[i] > far - long * 0.03)).getCenter(V7()).toArray();
   }
   function goods(g, tint = "#6a4a30") {
     if (!made3.has(g)) {
-      const p = [], c = [], k = new T8.Color();
+      const p = [], c = [], k = new T10.Color();
       for (const f of g.f) {
         let col = f[0];
         col = String(col).replace("*", "");
@@ -3545,24 +4330,25 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           c.push(k.r, k.g, k.b);
         }
       }
-      const G = new T8.BufferGeometry();
-      G.setAttribute("position", new T8.Float32BufferAttribute(p, 3));
-      G.setAttribute("color", new T8.Float32BufferAttribute(c, 3));
+      const G = new T10.BufferGeometry();
+      G.setAttribute("position", new T10.Float32BufferAttribute(p, 3));
+      G.setAttribute("color", new T10.Float32BufferAttribute(c, 3));
       G.computeVertexNormals();
       made3.set(g, G);
     }
-    const m = new T8.Mesh(made3.get(g), steel);
+    const m = new T10.Mesh(made3.get(g), steel);
     m.castShadow = true;
     return m;
   }
-  var T8, import_GLTFLoader, import_shots, cartoon, import_mainstreet, import_mainstreet_monsters, V7, Q6, M6, clamp5, rgb, DYED, dyed, HAIR, LEVELS, random, hash, best, NORMAL, SHEET, image, NEXT, PARENT, frame2, key, real, KINDS, APART, People, Person, steel, made3;
+  var T10, import_GLTFLoader, import_shots, cartoon, import_mainstreet, import_mainstreet_monsters, V7, Q6, M6, clamp6, rgb, DYED, dyed, HAIR, LEVELS, detailed, finest, random, hash, best, NORMAL, SHEET, HEM, bump, ramp, image, NEXT, PARENT, frame2, key, real, KINDS, APART, People, Person, steel, made3;
   var init_people = __esm({
     "people.js"() {
-      T8 = __toESM(require_three());
+      T10 = __toESM(require_three());
       import_GLTFLoader = __toESM(require_GLTFLoader());
       init_meshopt_decoder_module();
       init_BufferGeometryUtils();
       init_art();
+      init_faces();
       init_wear();
       init_hands();
       init_grasp();
@@ -3571,14 +4357,14 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
       cartoon = __toESM(require_given_mainstreet());
       import_mainstreet = __toESM(require_given());
       import_mainstreet_monsters = __toESM(require__());
-      V7 = () => new T8.Vector3();
-      Q6 = () => new T8.Quaternion();
-      M6 = () => new T8.Matrix4();
-      clamp5 = (v, a, b) => Math.max(a, Math.min(b, v));
-      rgb = (h) => new T8.Color("#" + h).toArray();
+      V7 = () => new T10.Vector3();
+      Q6 = () => new T10.Quaternion();
+      M6 = () => new T10.Matrix4();
+      clamp6 = (v, a, b) => Math.max(a, Math.min(b, v));
+      rgb = (h) => new T10.Color("#" + h).toArray();
       DYED = /^(awning|brocade|check|cotton|dots|flower|hawaii|hoops|knit|linen|pinstripe|plaid|quilt|satin|sprig|stripe|tiedye|tweed|waves|wool)$/;
-      dyed = (cloth, hex, dye) => {
-        const c = new T8.Color("#" + hex);
+      dyed = (cloth, hex2, dye) => {
+        const c = new T10.Color("#" + hex2);
         if (dye && DYED.test(cloth)) {
           const h = c.getHSL({});
           c.setHSL((h.h + dye[0] + 1) % 1, h.s, Math.min(0.92, h.l * dye[1]));
@@ -3587,6 +4373,12 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
       };
       HAIR = { black: "1c1613", brown: "3f2a1b", light: "6b4a2e", blond: "a98654", red: "7c3a1c", grey: "8d8780", white: "c9c4bc", pink: "d0508c" };
       LEVELS = ["low", "mid", "mid10", "high"];
+      detailed = (q) => LEVELS.indexOf(q) > 1;
+      finest = (thing, q) => {
+        let i = LEVELS.indexOf(q);
+        if (thing?.tris) while (i > 0 && !(LEVELS[i] in thing.tris)) i--;
+        return LEVELS[i] ?? q;
+      };
       random = (seed) => () => {
         seed = seed + 1831565813 | 0;
         let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -3602,8 +4394,15 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         const s = hash(`${key2} ${id}`);
         return s > a[0] ? [s, id] : a;
       }, [-1])[1];
-      NORMAL = `vec3 bend(vec2 uv, vec2 m, vec3 n, float faceDirection){ vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition); vec2 s = dFdx(uv), t = dFdy(uv); vec3 x = cross(n, a), y = cross(b, n), u = y * s.x + x * t.x, v = y * s.y + x * t.y; float d = max(dot(u, u), dot(v, v)), k = d == 0. ? 0. : faceDirection * inversesqrt(d); return normalize(u * (m.x * k) + v * (m.y * k) + n * sqrt(max(0., 1. - dot(m, m)))); }`;
+      NORMAL = `vec3 bend(vec2 s, vec2 t, vec2 m, vec3 n, float faceDirection){ vec3 a = dFdx(-vViewPosition), b = dFdy(-vViewPosition); vec3 x = cross(n, a), y = cross(b, n), u = y * s.x + x * t.x, v = y * s.y + x * t.y; float d = max(dot(u, u), dot(v, v)), k = d == 0. ? 0. : faceDirection * inversesqrt(d); return normalize(u * (m.x * k) + v * (m.y * k) + n * sqrt(max(0., 1. - dot(m, m)))); }`;
       SHEET = 100;
+      HEM = `{ float far = vWork.w * .06, size = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), x = dFdx(vWork.w), y = dFdy(vWork.w); vec2 g = vec2(x * my.y - y * mx.y, y * mx.x - x * my.x); float l = length(g); if (l > 1e-12 && size < .006) { g /= l; float wide = max(.0011, size * .7), fade = 1. - smoothstep(.0025, .006, size), fold = exp(-pow((far - .013) / wide, 2.)) * .0011 / wide, sew = exp(-pow((far - .0095) / max(.0006, size * .6), 2.)) * smoothstep(.2, .3, abs(fract(dot(metres, vec2(-g.y, g.x)) / .0045) - .5)) * (1. - smoothstep(.0008, .0022, size)); seam = vec3(g * -fold * .7, 1.) * fade; diffuseColor.rgb *= 1. - .38 * fold * fade; diffuseColor.rgb = mix(diffuseColor.rgb, sqrt(diffuseColor.rgb) * .8 + .04, sew * .55); }
+  x = dFdx(vWork.x); y = dFdy(vWork.x); g = vec2(x * my.y - y * mx.y, y * mx.x - x * my.x) / (mx.x * my.y - mx.y * my.x); l = length(g) * .06; far = vWork.x * .06; if (l > .3 && l < 1.9 && abs(vWork.x) < .5 && vWork.w > .1) { g = normalize(g); float wide = max(.0014, size * .75), line = exp(-far * far / (wide * wide)) * .0014 / wide, lap = exp(-pow((far - .0035) / .0028, 2.)), near_ = 1. - smoothstep(.002, .005, size), run = dot(metres, vec2(-g.y, g.x)), pucker = sin(run * 330. + 5. * sin(run * 61.)) * exp(-far * far / 1.7e-4) * .16 * near_, sew = exp(-pow((far - .006) / max(.0006, size * .6), 2.)) * smoothstep(.2, .3, abs(fract(run / .0042) - .5)) * (1. - smoothstep(.0008, .0022, size)); seam.xy += (g * (lap * .35 - line * .9 * sign(far + 1e-5)) + vec2(-g.y, g.x) * pucker) * near_; diffuseColor.rgb *= 1. - .62 * line; diffuseColor.rgb = mix(diffuseColor.rgb, sqrt(diffuseColor.rgb) * .8 + .04, sew * .4); } }`;
+      bump = (d, r) => Math.exp(-d * d / (r * r));
+      ramp = (a, b, v) => {
+        v = clamp6((v - a) / (b - a), 0, 1);
+        return v * v * (3 - 2 * v);
+      };
       image = async (url) => {
         const r = await fetch(url);
         if (!r.ok) throw new Error(`Missing file: ${url}`);
@@ -3626,12 +4425,12 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         return Q6().setFromRotationMatrix(M6().makeBasis(x, y, z));
       };
       key = (n) => n === "Root" ? "root" : n;
-      real = (base, f) => /^(blob:|data:|https?:|\/)/.test(f) ? f : base + f;
+      real = (base, f) => /^([a-z][a-z\d+.-]*:|\/)/i.test(f) ? f : base + f;
       KINDS = ["weapons", "gear", "looks", "outfits", "models", "moves", "kits"];
       APART = ["heroes", "monsters", "mainstreet"];
       People = class _People {
         static async load(renderer, base = "./", { texture = 512 } = {}) {
-          base = base.replace(/[^/]$/, "$&/");
+          base = new URL(base.replace(/[^/]$/, "$&/"), document.baseURI).href;
           const p = new _People(), json = async (f) => (await fetch(base + f)).json();
           p.base = base;
           p.files = /* @__PURE__ */ new Map();
@@ -3643,43 +4442,57 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           let parts, cloth, rest, lib;
           [p.looks, p.weapons, parts, cloth, rest, lib] = await Promise.all([json("people/people.json"), json("weapons.json"), json("skin/parts.json"), json("cloth/sheet.json"), json("moves/rest.json"), json("moves/moves.json")]);
           Object.assign(p, { moves: lib.moves, holds: lib.holds, gear: {}, kits: {}, models: {}, plugins: [] });
-          const [a, b, c, stub] = await Promise.all(["cloth/cloth.webp", "cloth/cloth_n.webp", "skin/parts.webp", "skin/stubble.webp"].map((f) => image(base + (p.half ? f.replace(".webp", ".half.webp") : f))));
           p.parts = parts.parts;
           p.cloth = cloth.cloth;
           Object.values(p.cloth).forEach((k, i) => k.layer = i);
+          const laid = Object.keys(p.cloth).length, detail = cloth.detail || [], at2 = (n) => detail.includes(n) ? laid + detail.indexOf(n) : -1;
+          p.feel = Object.values(p.cloth).map((k) => new T10.Vector4(k.sheen || 0, at2("close_" + k.thread), k.size, at2("creases") < 0 ? 0 : k.crease || 0));
+          p.creases = Math.max(0, at2("creases"));
+          p.matt = Object.values(p.cloth).map((k) => k.matt ?? k.rough);
           p.bones = {};
-          for (const [n, [a2, b2]] of Object.entries(rest)) if (NEXT[n] || /^(root|head|ball_[lr]|.*_03_[lr])$/.test(n)) p.bones[n] = { p: V7().fromArray(a2), q: Q6().fromArray(b2) };
-          const weave = cells([a, b], cloth.across, Object.keys(p.cloth).length, texture, (o, i, [s, n], j) => {
-            o[i] = s[j];
-            o[i + 1] = s[j + 1];
-            o[i + 2] = n[j];
-            o[i + 3] = n[j + 1];
-          }), bits2 = cells([c], parts.across, Object.keys(p.parts).length, texture, (o, i, [s], j) => {
-            o[i] = s[j];
-            o[i + 1] = s[j + 1];
-            o[i + 2] = s[j + 2];
-            o[i + 3] = s[j + 3];
-          });
-          p.weave = weave;
-          p.bits = bits2;
-          p.stubble = p.picture(stub);
-          p.stubble.colorSpace = T8.NoColorSpace;
+          for (const [n, [a, b]] of Object.entries(rest)) if (NEXT[n] || /^(root|head|ball_[lr]|.*_03_[lr])$/.test(n)) p.bones[n] = { p: V7().fromArray(a), q: Q6().fromArray(b) };
+          p.full = cloth.full !== false;
+          p.paint = async (size, end) => {
+            const [a, b, c, stub] = await Promise.all(["cloth/cloth", "cloth/cloth_n", "skin/parts", "skin/stubble"].map((f) => image(base + f + end)));
+            const weave = cells([a, b], cloth.across, laid + detail.length, size, (o, i, [s, n], j) => {
+              o[i] = s[j];
+              o[i + 1] = s[j + 1];
+              o[i + 2] = n[j];
+              o[i + 3] = n[j + 1];
+            }), bits2 = cells([c], parts.across, Object.keys(p.parts).length, size, (o, i, [s], j) => {
+              o[i] = s[j];
+              o[i + 1] = s[j + 1];
+              o[i + 2] = s[j + 2];
+              o[i + 3] = s[j + 3];
+            });
+            const stubble = p.picture(stub);
+            stubble.colorSpace = T10.NoColorSpace;
+            return { weave, bits: bits2, stubble };
+          };
+          Object.assign(p, await p.paint(256, ".half.webp"));
           return p;
         }
         picture(im) {
-          const t = new T8.Texture(im);
+          const t = new T10.Texture(im);
           t.flipY = false;
-          t.colorSpace = T8.SRGBColorSpace;
+          t.colorSpace = T10.SRGBColorSpace;
           t.anisotropy = 8;
           t.needsUpdate = true;
           return t;
         }
-        skin(name) {
-          if (!this.skins.has(name)) this.skins.set(name, image(`${this.base}skin/${name}${this.half ? ".half" : ""}.webp`).then((im) => {
-            const map = this.picture(im), [weave, bits2, tone, stub] = [this.weave, this.bits, map, this.stubble].map((value) => ({ value }));
-            return dressed(new T8.MeshStandardMaterial({ name: "skin:" + name, side: T8.DoubleSide, bumpMap: map, bumpScale: 0.6, alphaTest: 0.4, alphaToCoverage: true, blending: T8.CustomBlending, blendSrc: T8.OneFactor, blendDst: T8.ZeroFactor, blendSrcAlpha: T8.OneFactor, blendDstAlpha: T8.OneFactor }), { weave, bits: bits2, tone, stub });
+        fine() {
+          return this.rich ??= this.paint(512, ".webp").then((r) => this.richly = r, (e) => {
+            this.rich = null;
+            throw e;
+          });
+        }
+        skin(name, full) {
+          const own = name + (full ? " full" : "");
+          if (!this.skins.has(own)) this.skins.set(own, Promise.all([image(`${this.base}skin/${name}${full ? "" : ".half"}.webp`), full ? this.fine() : this]).then(([im, from]) => {
+            const map = this.picture(im), [weave, bits2, tone, stub] = [from.weave, from.bits, map, from.stubble].map((value) => ({ value }));
+            return dressed(new T10.MeshStandardMaterial({ name: "skin:" + name, side: T10.DoubleSide, bumpMap: map, bumpScale: 0.6, alphaTest: 0.4, alphaToCoverage: true, blending: T10.CustomBlending, blendSrc: T10.OneFactor, blendDst: T10.ZeroFactor, blendSrcAlpha: T10.OneFactor, blendDstAlpha: T10.OneFactor }), { weave, bits: bits2, tone, stub, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
           }));
-          return this.skins.get(name);
+          return this.skins.get(own);
         }
         drawn(k, draw2, quality) {
           const size = { high: 1024, mid10: 768, mid: 512, low: 384 }[quality];
@@ -3689,8 +4502,8 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             m.userData.users++;
             return m;
           }
-          const map = this.picture(draw2(size));
-          m = dressed(new T8.MeshStandardMaterial({ name: "skin:drawn", side: T8.DoubleSide, bumpMap: map, alphaTest: 0.4, alphaToCoverage: true, blending: T8.CustomBlending, blendSrc: T8.OneFactor, blendDst: T8.ZeroFactor, blendSrcAlpha: T8.OneFactor, blendDstAlpha: T8.OneFactor }), { weave: { value: this.weave }, bits: { value: this.bits }, tone: { value: map }, stub: { value: this.stubble } });
+          const map = this.picture(draw2(size)), from = detailed(quality) && this.richly || this;
+          m = dressed(new T10.MeshStandardMaterial({ name: "skin:drawn", side: T10.DoubleSide, bumpMap: map, alphaTest: 0.4, alphaToCoverage: true, blending: T10.CustomBlending, blendSrc: T10.OneFactor, blendDst: T10.ZeroFactor, blendSrcAlpha: T10.OneFactor, blendDstAlpha: T10.OneFactor }), { weave: { value: from.weave }, bits: { value: from.bits }, tone: { value: map }, stub: { value: from.stubble }, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
           m.userData.users = 1;
           m.userData.leave = () => {
             if (--m.userData.users) return;
@@ -3716,7 +4529,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           if (!this.clips.has(name)) this.clips.set(name, (async () => {
             const url = real(this.base, m.file);
             let c;
-            if (m.file.endsWith(".json")) c = T8.AnimationClip.parse(await (await fetch(url)).json());
+            if (m.file.endsWith(".json")) c = T10.AnimationClip.parse(await (await fetch(url)).json());
             else if (m.foreign) {
               const I = await Promise.resolve().then(() => (init_import(), import_exports));
               c = I.borrow(await I.read(url), this, m);
@@ -3749,34 +4562,34 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             throw new Error(`Plugin ${P.name || base}: ${k} "${id}" ${why}`);
           };
           for (const k of Object.keys(P)) if (!KINDS.includes(k) && !["name", "author", "licence", "about", "base"].includes(k)) throw new Error(`Plugin ${P.name || base}: "${k}" is not something a plugin can add. Use ${KINDS.join(", ")}`);
-          const looks = P.looks ? typeof P.looks === "string" ? await (await fetch(base + P.looks)).json() : P.looks : {}, added = {}, put2 = (k, into, id, v) => {
+          const looks = P.looks ? typeof P.looks === "string" ? await (await fetch(base + P.looks)).json() : P.looks : {}, added = {}, put3 = (k, into, id, v) => {
             into[id] = { ...v, plugin: P.name || base };
             (added[k] ??= []).push(id);
           };
           for (const [id, w] of Object.entries(P.weapons || {})) {
             if (!w.v && !/\.(glb|gltf|fbx)$/i.test(w.file || "")) bad("weapon", id, 'needs a "file" ending in .glb or .fbx');
             if (!this.holds[w.hold]) bad("weapon", id, `needs "hold": one of ${Object.keys(this.holds).filter((h) => h !== "none").join(", ")}`);
-            put2("weapons", this.weapons, id, { ...w, file: w.file && real(base, w.file) });
+            put3("weapons", this.weapons, id, { ...w, file: w.file && real(base, w.file) });
           }
           for (const [id, g] of Object.entries(P.gear || {})) {
             if (!/\.(glb|gltf|fbx)$/i.test(g.file || "")) bad("gear", id, 'needs a "file" ending in .glb or .fbx');
             if (g.on ? !PLACES[g.on] : !this.bones[g.bone]) bad("gear", id, `needs "on", one of ${Object.keys(PLACES).join(", ")}, or "bone": for example head, spine_03, pelvis, lowerarm_l`);
-            put2("gear", this.gear, id, { ...g, file: real(base, g.file) });
+            put3("gear", this.gear, id, { ...g, file: real(base, g.file) });
           }
           for (const [id, m] of Object.entries(P.moves || {})) {
             if (!/\.(glb|gltf|fbx|json)$/i.test(m.file || "")) bad("move", id, 'needs a "file" ending in .fbx, .glb or .json');
-            put2("moves", this.moves, id, { label: id, foreign: !m.file.endsWith(".json"), ...m, file: real(base, m.file) });
+            put3("moves", this.moves, id, { label: id, foreign: !m.file.endsWith(".json"), ...m, file: real(base, m.file) });
             this.clips.delete(id);
           }
           for (const [id, m] of Object.entries(P.models || {})) {
             if (!/\.(glb|gltf|fbx)$/i.test(m.file || "")) bad("model", id, 'needs a "file" ending in .glb or .fbx');
-            put2("models", this.models, id, { name: id, ...m, file: real(base, m.file), ...m.clips && { clips: { ...m.clips, file: real(base, m.clips.file) } } });
+            put3("models", this.models, id, { name: id, ...m, file: real(base, m.file), ...m.clips && { clips: { ...m.clips, file: real(base, m.clips.file) } } });
           }
-          for (const [id, l] of Object.entries(looks)) put2("looks", this.looks, id, { ...l, base });
+          for (const [id, l] of Object.entries(looks)) put3("looks", this.looks, id, { ...l, base });
           for (const [id, o] of Object.entries(P.outfits || {})) {
             const l = this.looks[o.from];
             if (!l) bad("outfit", id, `needs "from": the name of an existing look`);
-            put2("outfits", this.looks, id, { ...l, ...o, from: l.from || o.from, base: l.base, colours: { ...l.colours, ...o.colours } });
+            put3("outfits", this.looks, id, { ...l, ...o, from: l.from || o.from, base: l.base, colours: { ...l.colours, ...o.colours } });
           }
           for (const [id, w] of Object.entries(P.weapons || {})) {
             const odd = w.attacks?.find?.((a) => !this.moves[a]);
@@ -3788,16 +4601,21 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
               const odd = k[s]?.find?.((i) => !from2[i]);
               if (!k[s]?.length || odd) bad("kit", id, odd ? `lists the ${s} "${odd}", and there is no such thing` : `needs a list called "${s}"`);
             }
-            put2("kits", this.kits, id, k);
+            put3("kits", this.kits, id, k);
+          }
+          for (const [id, m] of Object.entries(P.models || {})) {
+            const odd = [m.moves?.attack || []].flat().find((a) => !this.moves[a] && !m.clips?.list?.[a]);
+            if (odd) bad("model", id, `has an attack called "${odd}", and there is no such move`);
           }
           const done = { name: P.name || base, author: P.author, licence: P.licence, added };
           this.plugins.push(done);
           return done;
         }
         async model(file, o = {}) {
-          const m = this.models[file], quality = o.quality || "mid10";
+          const m = this.models[file], quality = finest(m, o.quality || "mid10");
           if (!LEVELS.includes(quality)) throw new Error(`quality must be one of ${LEVELS.join(", ")}`);
-          return (await Promise.resolve().then(() => (init_import(), import_exports))).model(this, m ? m.file.replace("{detail}", quality) : file, { ...m, ...o, quality, id: file });
+          const from = m ? m.file.replace("{detail}", quality) : file, all = { ...m, ...o, quality, id: file };
+          return m?.beast ? (await Promise.resolve().then(() => (init_beasts(), beasts_exports))).beast(this, from, all) : (await Promise.resolve().then(() => (init_import(), import_exports))).model(this, from, all);
         }
         // {detail} in a plugin's file name: it comes in all four levels
         kit(name, { seed = 1, n = 0, body, hat, addon, weapon, ...rest } = {}) {
@@ -3831,7 +4649,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             if (folk.length) ids = folk;
           }
           const id = best(ids, `${seed} look`), l = this.looks[id], vary = look && !rest.vary ? 0 : 1;
-          const build = clamp5(l.build + vary * (r("build") - 0.5) * 0.7, -1, 1), tall = (l.size || 1) * (1 + vary * (r("tall") - 0.5) * 0.09), others = vary && l.face ? Object.keys(this.looks).filter((i) => {
+          const build = clamp6(l.build + vary * (r("build") - 0.5) * 0.7, -1, 1), tall = (l.size || 1) * (1 + vary * (r("tall") - 0.5) * 0.09), others = vary && l.face ? Object.keys(this.looks).filter((i) => {
             const h = this.looks[i];
             return h.face && h.sex === l.sex && !h.hat === !l.hat && !h.from && h.era === l.era;
           }) : [], head = others.length && r("swap") < 0.7 ? best(others, `${seed} head`) : id;
@@ -3841,17 +4659,32 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           if (o.art === "mainstreet") {
             const w = import_mainstreet.WEAR[id.replace("mainstreet-", "")];
             if (!w) throw new Error(`${id} cannot be drawn as Main Street art: only the people of that era have clothes for it. Ask for era: 'mainstreet', or add some to mainstreet.js`);
-            o.toon = cartoon.traits({ ...l, toon: { ...l.toon, ...w.toon } }, l, (k) => hash(`${seed} ${id} ${k}`), vary, o.toon);
+            o.toon = cartoon.traits({ ...l, toon: { ...l.toon, ...w.toon } }, l, (k) => hash(`${seed} ${id} ${k}`), vary, o.toon?.face || typeof o.toon === "string" ? void 0 : o.toon);
+          } else if (o.toon && (typeof o.toon === "string" || "face" in o.toon)) {
+            const t = this.face(o, o.toon);
+            if (t) o.toon = t;
+            else delete o.toon;
           }
           return o;
         }
         // toon: the cartoon's face, hair and skin. Give any part of it, the rest is filled in
+        face({ look, seed }, want) {
+          const l = this.looks[look];
+          return l.era === "monsters" ? void 0 : traits(l, (k) => hash(`${seed} ${look} face ${k}`), want);
+        }
+        // a monster keeps the one it has
         async person(want = {}) {
           const o = this.choose(want), l = this.looks[o.look], h = this.looks[o.head];
           if (!l || !h) throw new Error(`No such look: ${o.look} / ${o.head}`);
           if (!LEVELS.includes(o.quality)) throw new Error(`quality must be one of ${LEVELS.join(", ")}`);
-          if (o.art === "mainstreet") return this.cartoon(o, l);
-          const own = (l.from || o.look) === (h.from || o.head), [body, face2, skin] = await Promise.all([this.piece(o.look, l, o.quality), this.piece(o.head, h, o.quality), this.skin(h.skin)]), meshes = [];
+          const cartoonish = o.art === "mainstreet";
+          if (!cartoonish) o.quality = finest(h, finest(l, o.quality));
+          const full = this.full && detailed(o.quality);
+          if (cartoonish) {
+            if (full) await this.fine();
+            return this.cartoon(o, l);
+          }
+          const own = (l.from || o.look) === (h.from || o.head), [body, face2, skin] = await Promise.all([this.piece(o.look, l, o.quality), this.piece(o.head, h, o.quality), this.skin(h.skin, full)]), meshes = [];
           let S;
           const top = (m2) => {
             let n;
@@ -3876,13 +4709,13 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             piles[n === "skin" ? "skin" : n.startsWith("part:") ? "parts" : "cloth"].push(m2);
           }
           const eyes = {}, made4 = Object.entries(piles).filter(([, list]) => list.length).map(([k, list]) => [k, this.join(k, list, { ...o, wide: wide2, names, l, h, S, face: eyes, hats: (m2) => top(m2) === "hat", loose: own ? null : (m2) => top(m2) === "hat" })]), of = (k) => made4.filter((q) => q[0] === k).map((q) => q[1]);
-          const u = root.userData, skirt = dress(of("cloth"), u.rest, u.bones, this.bones, sk.bones.map((b) => b.name), of("skin")), g = mergeGeometries(made4.map((q) => q[1])), m = new T8.SkinnedMesh(g, skin);
+          const u = root.userData, skirt = dress(of("cloth"), u.rest, u.bones, this.bones, sk.bones.map((b) => b.name), of("skin")), g = mergeGeometries(made4.map((q) => q[1])), m = new T10.SkinnedMesh(g, skin);
           if (!own) g.userData.join = u.rest.neck_01.p.y;
           m.name = "body";
           m.castShadow = m.receiveShadow = true;
           m.frustumCulled = false;
           root.add(m);
-          m.bind(skirt ? new T8.Skeleton([...sk.bones, ...skirt.made], [...sk.boneInverses, ...skirt.inverse]) : sk, M6());
+          m.bind(skirt ? new T10.Skeleton([...sk.bones, ...skirt.made], [...sk.boneInverses, ...skirt.inverse]) : sk, M6());
           if (eyes.l && eyes.skin) {
             const P = eyes.skin, y = eyes.l[1], n = eyes.nose = [0, 0, -9];
             for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < 0.015 && P[i + 1] < y - 0.015 && P[i + 1] > y - 0.065 && P[i + 2] > n[2]) {
@@ -3892,6 +4725,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             }
             eyes.wide = (eyes.l[0] - eyes.r[0]) / 2;
             delete eyes.skin;
+            delete eyes.parts;
             root.userData.eyes = eyes;
           }
           root.scale.setScalar(o.tall);
@@ -3902,9 +4736,9 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           return p;
         }
         async cartoon(o, l) {
-          const t = { ...o.toon, dye: o.toon.dye || cartoon.DYE[o.haircol] || "#" + o.haircol, fat: o.build }, hat = !!o.hat, made4 = (0, import_mainstreet.townsfolk)(this.bones, { ...PARENT, pelvis: "root" }, t, o.look, { quality: o.quality, hat }), { rest } = made4, root = new T8.Group(), bones = {}, order = Object.keys(this.bones);
+          const t = { ...o.toon, dye: o.toon.dye || cartoon.DYE[o.haircol] || "#" + o.haircol, fat: o.build }, hat = !!o.hat, made4 = (0, import_mainstreet.townsfolk)(this.bones, { ...PARENT, pelvis: "root" }, t, o.look, { quality: o.quality, hat }), { rest } = made4, root = new T10.Group(), bones = {}, order = Object.keys(this.bones);
           const list = order.map((n) => {
-            const b = bones[n] = new T8.Bone();
+            const b = bones[n] = new T10.Bone();
             b.name = n;
             b.userData.w = M6().compose(rest[n].p, rest[n].q, V7().set(1, 1, 1));
             return b;
@@ -3915,21 +4749,21 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             (up2 || root).add(b);
           }
           const far = (r, a, b) => r[a].p.distanceTo(r[b].p), arm = ["upperarm_r", "lowerarm_r", "hand_r"], size = arm.slice(1).reduce((s, k, i) => s + far(rest, arm[i], k) / far(this.bones, arm[i], k) / 2, 0);
-          root.userData = grips({ cartoon: true, size: clamp5((size + cartoon.HAND) / 2, 0.6, 1), palm: cartoon.HAND, bones, hip: rest.pelvis.p.y / this.bones.pelvis.p.y, rest, pose: rest, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, rest);
-          const m = new T8.SkinnedMesh(made4.geometry, this.drawn(o.look + hat + JSON.stringify(t), made4.draw, o.quality));
+          root.userData = grips({ cartoon: true, size: clamp6((size + cartoon.HAND) / 2, 0.6, 1), palm: cartoon.HAND, bones, hip: rest.pelvis.p.y / this.bones.pelvis.p.y, rest, pose: rest, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, rest);
+          const m = new T10.SkinnedMesh(made4.geometry, this.drawn(o.look + hat + JSON.stringify(t), made4.draw, o.quality));
           m.name = "body";
           m.castShadow = m.receiveShadow = true;
           m.frustumCulled = false;
           root.add(m);
           if (made4.glass) {
-            const { at: at2, r } = made4.glass, g = new T8.Mesh(cartoon.BOWL, cartoon.GLASS);
+            const { at: at2, r } = made4.glass, g = new T10.Mesh(cartoon.BOWL, cartoon.GLASS);
             g.scale.setScalar(r * cartoon.SIZE);
             g.name = "glass";
             g.position.set(0, at2 * cartoon.SIZE, 0).add(rest.head.p).applyMatrix4(bones.head.userData.w.clone().invert());
             g.renderOrder = 1;
             bones.head.add(g);
           }
-          m.bind(new T8.Skeleton(list, order.map((n) => bones[n].userData.w.clone().invert())), M6());
+          m.bind(new T10.Skeleton(list, order.map((n) => bones[n].userData.w.clone().invert())), M6());
           root.scale.setScalar(o.tall * cartoon.TALL);
           const p = Object.assign(new Person(this, root, o), { tris: made4.geometry.index.count / 3, skirt: null, cloths: [] });
           p.art(o.art);
@@ -3938,7 +4772,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           return p;
         }
         join(kind, list, o) {
-          const n = list.reduce((s, m) => s + m.geometry.attributes.position.count, 0), G = new T8.BufferGeometry(), F = (k, T_ = Float32Array) => new T_(n * k), pos = F(3), nor = F(3), uv = F(2), si = F(4, Uint8Array), sw = F(4), c1 = F(3), c2 = F(3), kd = F(4), index = [];
+          const n = list.reduce((s, m) => s + m.geometry.attributes.position.count, 0), G = new T10.BufferGeometry(), F = (k, T_ = Float32Array) => new T_(n * k), pos = F(3), nor = F(3), uv = F(2), si = F(4, Uint8Array), sw = F(4), c1 = F(3), c2 = F(3), kd = F(4), ed = new Int16Array(n * 4).map((_, i) => i % 4 === 0 || i % 4 === 3 ? 32767 : 0), li = new Int16Array(n * 4), soft = [], ends = [], index = [];
           let at2 = 0;
           const neck = V7().setFromMatrixPosition(o.S.boneInverses[o.names.indexOf("neck_01")].clone().invert()).toArray(), [a, b] = [o.l.skull, o.h.skull], SK = b, top_ = o.names.indexOf("head"), refit = a && b && ((v, j) => [0, b[3], b[4]][j] + (v - neck[j] - [0, a[3], a[4]][j]) * b[j] / a[j] + neck[j]);
           for (const m of list) {
@@ -3987,6 +4821,20 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
                 kd[v * 4 + j] = k[j];
               }
             }
+            if (kind === "cloth") {
+              const [a3, b3, cape] = sewn(m, onHead);
+              ed.set(a3, at2 * 4);
+              if (o.l.era === "heroes" && !cape) for (let i = at2 * 4; i < at2 * 4 + a3.length; i += 4) {
+                ed[i + 1] *= 0.3;
+                ed[i + 2] *= 0.3;
+              }
+              li.set(b3, at2 * 4);
+              g.boundingBox || g.computeBoundingBox();
+              const { min, max } = g.boundingBox, thin = !onHead && max.y - min.y < 0.16;
+              soft.push(thin || onHead ? 0 : Math.min(1, (this.cloth[(o.colours[name] || name).split("|")[0]].crease || 0) * 1.8));
+              ends.push(at2 + A.position.count);
+              if (thin && max.y < 0.5) for (let i = at2; i < at2 + A.position.count; i++) for (let j = 0; j < 3; j++) pos[i * 3 + j] += nor[i * 3 + j] * 3e-3;
+            }
             if (name.startsWith("part:eye-")) for (const [k2, side] of [["l", 1], ["r", -1]]) {
               const c = [0, 0, 0];
               let n2 = 0;
@@ -3999,8 +4847,15 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             for (let i = 0; i < g.index.count; i++) index.push(g.index.getX(i) + at2);
             at2 += A.position.count;
           }
-          if (kind === "skin") o.face.skin = pos;
-          for (const [k, a2, s] of [["position", pos, 3], ["normal", nor, 3], ["uv", uv, 2], ["skinIndex", si, 4], ["skinWeight", sw, 4], ["c1", c1, 3], ["c2", c2, 3], ["kind", kd, 4]]) G.setAttribute(k, new T8.BufferAttribute(a2, s));
+          if (kind === "cloth") {
+            const f = list[0].geometry.userData.under ??= {}, id = list.map((m, i) => `${m.geometry.uuid}${soft[i]}`).join();
+            (f[id] ??= under2(pos, nor, soft, ends, ["l", "r"].map((s) => ["calf_", "foot_"].map((b2) => V7().setFromMatrixPosition(o.S.boneInverses[o.names.indexOf(b2 + s)].clone().invert()))), o.face.parts)).forEach((k, i) => {
+              ed[i * 4 + 1] *= k;
+              ed[i * 4 + 2] *= k;
+            });
+          }
+          if (kind !== "cloth") o.face[kind] = pos;
+          for (const [k, a2, s] of [["position", pos, 3], ["normal", nor, 3], ["uv", uv, 2], ["skinIndex", si, 4], ["skinWeight", sw, 4], ["c1", c1, 3], ["c2", c2, 3], ["kind", kd, 4], ["work", ed, 4], ["lie", li, 4]]) G.setAttribute(k, new T10.BufferAttribute(a2, s, s === 4 && a2 instanceof Int16Array));
           G.setIndex(index);
           return G;
         }
@@ -4011,6 +4866,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         }
         // a borrowed head sits on this neck
         async thing(id, w, detail = "mid10") {
+          detail = finest(w, detail);
           if (w.v) return goods(w);
           if (w.on) {
             const f2 = w.file.replace("{detail}", detail);
@@ -4027,7 +4883,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           const f = w.file.replace("{detail}", detail);
           w.made ??= {};
           w.made[f] ??= (async () => {
-            const I = await Promise.resolve().then(() => (init_import(), import_exports)), o = (await I.read(f)).scene, g = new T8.Group(), box = new T8.Box3(), size = V7();
+            const I = await Promise.resolve().then(() => (init_import(), import_exports)), o = (await I.read(f)).scene, g = new T10.Group(), box = new T10.Box3(), size = V7();
             g.add(o);
             o.updateMatrixWorld(true);
             box.setFromObject(o).getSize(size);
@@ -4039,19 +4895,20 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             g.updateMatrixWorld(true);
             box.setFromObject(g);
             const c = box.getCenter(V7());
+            c.z += w.grip?.[2] || 0;
             if (w.hold) o.position.sub(V7().set(c.x, gun ? c.y : box.min.y, c.z).divideScalar(k));
             else o.position.sub(c.divideScalar(k));
             o.traverse((m) => {
               if (m.isMesh) m.castShadow = true;
             });
-            const out = new T8.Group();
+            const out = new T10.Group();
             out.add(g);
             return out;
           })();
           return (await w.made[f]).clone();
         }
       };
-      Person = class extends T8.Group {
+      Person = class extends T10.Group {
         constructor(people, root, config) {
           super();
           this.people = people;
@@ -4059,7 +4916,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           this.config = config;
           this.add(root);
           this.bones = root.userData.bones;
-          this.mixer = new T8.AnimationMixer(root);
+          this.mixer = new T10.AnimationMixer(root);
           this.fits = {};
           this.worn = [];
           this.stand = stand(root);
@@ -4092,15 +4949,19 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         get kind() {
           return this.config.weapon ? this.people.weapons[this.config.weapon].hold : "none";
         }
+        get habits() {
+          return this.people.looks[this.config.look]?.moves || {};
+        }
+        // how somebody stands, walks and fights with empty hands. `attack` can be a list, best first
         suit(want) {
-          return this.kind === "none" && this.people.looks[this.config.look]?.moves?.[want] || this.people.suit(want, this.kind, this.config.weapon);
+          return this.kind === "none" && [this.habits[want]].flat()[0] || this.people.suit(want, this.kind, this.config.weapon);
         }
         about(name) {
           return this.people.moves[name];
         }
         // see Model in import.js for people who bring moves of their own
         get attacks() {
-          return [.../* @__PURE__ */ new Set([this.suit("attack"), ...this.people.attacks(this.config.weapon)])].filter((m) => this.about(m));
+          return [.../* @__PURE__ */ new Set([this.suit("attack"), ...this.kind === "none" ? [this.habits.attack || []].flat() : [], ...this.people.attacks(this.config.weapon)])].filter((m) => this.about(m));
         }
         // every move that suits what is in the hand, best first. play('attack') makes the first
         // play('walk'), play('punch', { then: 'idle' }). 'idle', 'walk', 'run' and 'attack' suit whatever is in the hand
@@ -4111,7 +4972,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           this.asked = [want, { fade, loop, speed, then }];
           this.then = then;
           const a = this.mixer.clipAction(c);
-          a.reset().setLoop(loop ? T8.LoopRepeat : T8.LoopOnce);
+          a.reset().setLoop(loop ? T10.LoopRepeat : T10.LoopOnce);
           a.clampWhenFinished = true;
           a.timeScale = speed;
           if (this.now && this.now !== a) a.crossFadeFrom(this.now, fade, false);
@@ -4126,7 +4987,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
             this.root.position.y = this.base;
             c = this.fit(c);
             if (this.root.userData.cartoon) c = steady(this, c);
-            c = tail(this, land(this, c));
+            c = tail(this, sprawl(this, land(this, c)));
             if (this.skirt) c = drape(c, this.bones, this.skirt, this.people.moves[name].loop ?? true);
             if (kind !== "none" && this.people.moves[name].both === kind) c = (kind === "bow" ? draw : brace)(this, c, this.people.weapons[gun], this.people.moves[name]);
             else if (gun && kind !== "bow" && this.people.moves[name].how !== "throw") c = (this.people.keep ?? clear)(this, c, this.people.weapons[gun], this.people.moves[name].loop ?? true, name);
@@ -4141,13 +5002,13 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           if (!got) return c;
           const mine = Object.entries(got.turns).map(([n, q]) => {
             const k = n + ".quaternion", m = this.about(move), own = m?.how === "throw" && c.tracks.find((t) => t.name === k), shut = q.toArray();
-            return own ? new T8.QuaternionKeyframeTrack(k, [0, m.strike, m.strike + 0.08], [...shut, ...shut, ...own.createInterpolant(new Float32Array(4)).evaluate(m.strike + 0.08)]) : new T8.QuaternionKeyframeTrack(k, [0], shut);
+            return own ? new T10.QuaternionKeyframeTrack(k, [0, m.strike, m.strike + 0.08], [...shut, ...shut, ...own.createInterpolant(new Float32Array(4)).evaluate(m.strike + 0.08)]) : new T10.QuaternionKeyframeTrack(k, [0], shut);
           }), names = new Set(mine.map((t) => t.name));
-          return new T8.AnimationClip(c.name, c.duration, [...c.tracks.filter((t) => !names.has(t.name)), ...mine]);
+          return new T10.AnimationClip(c.name, c.duration, [...c.tracks.filter((t) => !names.has(t.name)), ...mine]);
         }
         fit(c) {
           const k = this.root.userData.hip;
-          return new T8.AnimationClip(c.name, c.duration, c.tracks.filter((t) => (t.name.endsWith(".quaternion") || t.name === "pelvis.position") && this.bones[t.name.split(".")[0]]).map((t) => {
+          return new T10.AnimationClip(c.name, c.duration, c.tracks.filter((t) => (t.name.endsWith(".quaternion") || t.name === "pelvis.position") && this.bones[t.name.split(".")[0]]).map((t) => {
             if (t.name.endsWith(".quaternion")) return t;
             const u = t.clone();
             u.values = u.values.map((v) => v * k);
@@ -4156,12 +5017,46 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         }
         art(style = this.config.art) {
           if (!this.config.model && style === "mainstreet" !== !!this.root.userData.cartoon) throw new Error(`Main Street art is another body, so make the person again: people.person({ ...person.config, art: '${style}' })`);
+          const head = this.features(style === "toon" && this.config.toon);
           paint(this.root, style, this.config.noir);
-          shape(this.root, this.bones, style);
+          shape(this.root, this.bones, style, head);
           this.config.art = style;
           return this;
         }
         // redraws them as 'regular', 'comic' or 'toon'
+        toon(face2 = "sitcom") {
+          if (!this.config.look || this.root.userData.cartoon) throw new Error("Only people made with people.person can have a made-up toon face, and Main Street people have their own");
+          if (face2) this.config.toon = this.people.face(this.config, face2);
+          else delete this.config.toon;
+          return this.art();
+        }
+        // whose face they have as a toon: 'sitcom', 'wacky', { face: 'sitcom', nose: 'long' }, or null for their own
+        features(t) {
+          const u = this.root.userData, m = u.own?.mesh || this.root.children.find((c) => c.isSkinnedMesh && c.name === "body" && c.geometry.attributes.kind);
+          if (!m || u.cartoon || !u.eyes?.nose) return;
+          u.own ??= { mesh: m, geometry: m.geometry.isInstancedBufferGeometry ? this.root.userData.first : m.geometry, eyes: u.eyes };
+          const o = u.own;
+          if (!t) {
+            if (o.made) {
+              put(m, o.geometry);
+              u.eyes = o.eyes;
+              o.made.geometry.dispose();
+              o.made = null;
+            }
+            return;
+          }
+          const key2 = JSON.stringify(t);
+          if (o.made?.key !== key2) {
+            const P = this.people, off = new Set(Object.entries(P.parts).filter(([k]) => /^eye/.test(k)).map(([, p]) => SHEET + p.layer)), got = redraw2(o.geometry, o.eyes, t, { bone: m.skeleton.bones.findIndex((b) => b.name === "head"), own: (k) => off.has(Math.round(k)), hair: HAIR[this.config.haircol], detail: { high: 2, mid10: 1, mid: 1, low: 0 }[this.config.quality] ?? 1 });
+            o.made?.geometry.dispose();
+            o.made = got && { ...got, key: key2 };
+            if (!got) return;
+            put(m, got.geometry);
+            u.eyes = got.eyes;
+          }
+          return HEAD[t.face];
+        }
+        // the same body with another face, made once and kept until it changes
         noir(palette = "classic") {
           if (palette) {
             noirOf(palette);
@@ -4261,14 +5156,14 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           if (g.on === "feet") this.lift = 0;
           this.root.position.y = this.base;
           if (on && g.on) {
-            const l = put(this, name, g, () => m.clone());
+            const l = put2(this, name, g, () => m.clone());
             this.worn.push(...l);
             if (l.length && g.on === "arm") hide(this, "lowerarm_l", true);
             if (l.length && g.on === "feet") this.lift = Math.max(0, (g.size || 1) * this.seats.tall / 2 - this.seats.at.feet[0].p[1] - (g.at?.[1] || 0) * this.seats.tall);
           } else if (on) {
             const u = this.root.userData, b = this.bones[g.bone];
             if (!b) return this;
-            const h = new T8.Group();
+            const h = new T10.Group();
             h.userData.gear = name;
             h.add(m);
             h.matrix.copy(u.at[g.bone]).invert().multiply(M6().compose(u.pose[g.bone].p.clone().add(V7().fromArray(g.at || [0, 0, 0]).multiplyScalar(u.hip)), Q6(), V7().setScalar(u.hip)));
@@ -4291,7 +5186,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           this.clock += dt;
           if (this.lift) {
             const p = this.bones.pelvis, y = p && this.root.worldToLocal(p.getWorldPosition(V7())).y;
-            this.root.position.y = this.base + this.lift * clamp5((y / this.seats.hip - 0.4) / 0.4, 0, 1);
+            this.root.position.y = this.base + this.lift * clamp6((y / this.seats.hip - 0.4) / 0.4, 0, 1);
           }
           stir(this, dt, this.clock);
         }
@@ -4299,6 +5194,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
         dispose() {
           this.mixer.stopAllAction();
           this.removeFromParent();
+          this.features();
           paint(this.root);
           this.root.traverse((m) => {
             if (m.isSkinnedMesh) {
@@ -4314,7 +5210,7 @@ precision highp sampler2DArray; varying vec3 vC1, vC2; varying vec4 vKind; varyi
           m.geometry.dispose();
         }
       };
-      steel = new T8.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25, side: T8.DoubleSide });
+      steel = new T10.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25, side: T10.DoubleSide });
       made3 = /* @__PURE__ */ new WeakMap();
     }
   });

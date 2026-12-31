@@ -9,7 +9,7 @@
 import { makeRng } from '../../common/src/rng.js'
 
 const PI = Math.PI, TAU = PI * 2, EPS = 1e-6
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)), clamp01 = (v: number) => clamp(v, 0, 1)
 const length = (x: number, y: number) => Math.sqrt(x * x + y * y)
 
 function sine(a: number) {
@@ -46,8 +46,11 @@ export type FpsMap = {
   width: number; height: number
   /** Per cell, row by row: the name of its wall, or ''. */
   walls: string[]
-  /** Per cell: the height of its floor. */
+  /** Per cell: the height of its floor, in the middle where it slopes. */
   floors: number[]
+  /** For ground with hills: four heights for each cell, at its corners, going round from the lowest x and y by the highest y first. Cells that share
+   *  their corners make one slope, which is walked up and down. Where they differ there is a bank or an edge. Up to 0.7 in one cell can be walked. */
+  slopes?: number[]
   /** A door fills its cell. `key` names the key it needs, or ''. */
   doors: { cell: number; kind: string; key: string }[]
   things: Thing[]
@@ -265,7 +268,24 @@ export type FpsInput = { x?: number; y?: number; turn?: number; look?: number; f
   crouch?: boolean; prone?: boolean; dodge?: boolean; kick?: boolean }
 
 const cellAt = (map: FpsMap, x: number, y: number) => Math.floor(y) * map.width + Math.floor(x)
-const floorAt = (map: FpsMap, x: number, y: number) => map.floors[cellAt(map, x, y)]
+/** The height of the ground at a point. */
+export const floorAt = (map: FpsMap, x: number, y: number) => heightIn(map, cellAt(map, x, y), x - Math.floor(x), y - Math.floor(y))
+/** The same inside one cell, 0 to 1 along it both ways. Its two halves meet on the line between the first corner and the third. */
+function heightIn(map: FpsMap, cell: number, u: number, v: number) {
+  if (!map.slopes) return map.floors[cell]
+  const i = cell * 4, [a, b, c, d] = [map.slopes[i], map.slopes[i + 1], map.slopes[i + 2], map.slopes[i + 3]]
+  return a * (1 - Math.max(u, v)) + c * Math.min(u, v) + (u > v ? d * (u - v) : b * (v - u))
+}
+// The corners two neighbours share: of the first, of the second, of the first, of the second.
+const RIGHT = [3, 0, 2, 1], LEFT = [0, 3, 1, 2], DOWN = [1, 0, 2, 3], UP = [0, 1, 3, 2]
+/** How much higher the floor is on the other side of the line between two cells, where it is highest. */
+function rise(map: FpsMap, from: number, to: number) {
+  const { slopes: h, width } = map, way = to - from
+  if (!h) return map.floors[to] - map.floors[from]
+  const side = way === 1 ? RIGHT : way === -1 ? LEFT : way === width ? DOWN : way === -width ? UP : null
+  // Across a corner. Whoever asks looks at the two cells beside it as well.
+  return side ? Math.max(h[to * 4 + side[1]] - h[from * 4 + side[0]], h[to * 4 + side[3]] - h[from * 4 + side[2]]) : 0
+}
 // Doors by cell. A map never changes, so this is worked out once.
 const doorCells = new WeakMap<FpsMap, Map<number, number>>()
 function doorAt(map: FpsMap, cell: number) {
@@ -346,8 +366,20 @@ export function trace(world: World, s: { doors: number[] }, from: Point, to: Poi
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return stop(at, 'wall', -1)
     if (solid(world, s, cell)) return stop(at, map.walls[cell] ? 'wall' : 'door', cell)
     const floor = map.floors[cell], leave = Math.min(1, nextX, nextY)
-    if (from.z + dz * at < floor - EPS) return stop(at, 'floor', cell)
-    if (from.z + dz * leave < floor - EPS) return stop((floor - from.z) / dz, 'floor', cell)
+    if (map.slopes) {
+      // Over each half of the cell the ground is flat but tilted, so looking at the ends and where the line crosses from one half to the other is enough.
+      const over = (t: number) => from.z + dz * t - heightIn(map, cell, clamp01(from.x + dx * t - x), clamp01(from.y + dy * t - y)), cross = (from.y - y - from.x + x) / (dx - dy)
+      let t = at, high = over(at)
+      if (high < -EPS) return stop(at, 'floor', cell)
+      for (const end of cross > at && cross < leave ? [cross, leave] : [leave]) {
+        const next = over(end)
+        if (next < -EPS) return stop(t + (end - t) * Math.max(0, high) / (Math.max(0, high) - next), 'floor', cell)
+        t = end; high = next
+      }
+    } else {
+      if (from.z + dz * at < floor - EPS) return stop(at, 'floor', cell)
+      if (from.z + dz * leave < floor - EPS) return stop((floor - from.z) / dz, 'floor', cell)
+    }
     if (leave >= 1) return stop(1, null, cell)
     at = leave
     if (nextX < nextY) { x += sx; nextX += sx / dx } else { y += sy; nextY += sy / dy }
@@ -441,20 +473,26 @@ export function inMark(world: World, s: { doors: number[] }, mark: Pick<FloorMar
 // ---- Walking ----
 
 type Mover = { x: number; y: number; z: number }
+/** How high a cell is where it comes closest to a point. */
+const closest = (map: FpsMap, cx: number, cy: number, x: number, y: number) => heightIn(map, cy * map.width + cx, clamp01(x - cx), clamp01(y - cy))
 function fits(world: World, s: { doors: number[] }, x: number, y: number, z: number, radius: number) {
   const { map, player } = world
   for (let cy = Math.floor(y - radius); cy <= Math.floor(y + radius); cy++)
     for (let cx = Math.floor(x - radius); cx <= Math.floor(x + radius); cx++) {
       const cell = cy * map.width + cx
-      if (solid(world, s, cell) || map.floors[cell] > z + player.step + EPS) return false
+      if (solid(world, s, cell) || closest(map, cx, cy, x, y) > z + player.step + EPS) return false
     }
   return true
 }
 function ground(world: World, b: Mover, radius: number) {
-  const { map } = world
-  let high = -Infinity
+  const { map } = world, mx = Math.floor(b.x), my = Math.floor(b.y)
+  let high = floorAt(map, b.x, b.y)
   for (let cy = Math.floor(b.y - radius); cy <= Math.floor(b.y + radius); cy++)
-    for (let cx = Math.floor(b.x - radius); cx <= Math.floor(b.x + radius); cx++) high = Math.max(high, map.floors[cy * map.width + cx])
+    for (let cx = Math.floor(b.x - radius); cx <= Math.floor(b.x + radius); cx++) {
+      // On a slope the next cell only counts where it stands up as an edge. Else everybody would bob over every line.
+      const near = closest(map, cx, cy, b.x, b.y)
+      if (!map.slopes || near > heightIn(map, my * map.width + mx, clamp01(Math.max(cx, Math.min(cx + 1, b.x)) - mx), clamp01(Math.max(cy, Math.min(cy + 1, b.y)) - my)) + EPS) high = Math.max(high, near)
+    }
   return high
 }
 /** Moves a body and slides it along whatever it meets. Steps up to `world.player.step` are walked up. */
@@ -482,7 +520,7 @@ export function walkField(world: World, s: { doors: number[] }, x: number, y: nu
   for (let i = 0; i < queue.length; i++) {
     const cell = queue[i]
     for (const next of [cell - 1, cell + 1, cell - map.width, cell + map.width])
-      if (field[next] === -1 && !solid(world, s, next) && map.floors[cell] - map.floors[next] <= player.step + EPS) { field[next] = field[cell] + 1; queue.push(next) }
+      if (field[next] === -1 && !solid(world, s, next) && rise(map, next, cell) <= player.step + EPS) { field[next] = field[cell] + 1; queue.push(next) }
   }
   fields.set(world, [{ key, field }, ...known.slice(0, 15)])
   return field
@@ -492,7 +530,7 @@ export function walkStep(world: World, s: { doors: number[] }, field: readonly n
   const { map, player } = world, cx = Math.floor(x), cy = Math.floor(y), here = cy * map.width + cx
   let best = here
   if (field[here] <= 0) return null
-  const open = (cell: number, from: number) => field[cell] >= 0 && !solid(world, s, cell) && map.floors[cell] - map.floors[from] <= player.step + EPS
+  const open = (cell: number, from: number) => field[cell] >= 0 && !solid(world, s, cell) && rise(map, from, cell) <= player.step + EPS
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const cell = here + dx + dy * map.width
     if (field[cell] >= field[best] || !open(cell, here)) continue
@@ -529,12 +567,13 @@ export function coverSpot(world: World, s: FpsState, at: { x: number; y: number 
     const away = length(x + 0.5 - from.x, y + 0.5 - from.y), cost = walk + Math.abs(away - keep) * 0.8
     if (away < near || away > far || cost >= least || taken.some(t => length(t.x - x - 0.5, t.y - y - 0.5) < 1.2)) continue
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const rise = map.floors[cell + dx + dy * map.width] - floor
+      const lip = map.floors[cell + dx + dy * map.width] - floor
       // Low enough to fire over, too high to step on, and on the side that counts.
-      if (rise <= world.player.step || rise >= up || solid(world, s, cell + dx + dy * map.width) || dx * (from.x - x - 0.5) + dy * (from.y - y - 0.5) < 0.5 * away) continue
+      if (lip <= world.player.step || lip >= up || solid(world, s, cell + dx + dy * map.width) || dx * (from.x - x - 0.5) + dy * (from.y - y - 0.5) < 0.5 * away) continue
       // Close up against it.
       const spot = { x: x + 0.5 + dx * (0.48 - radius), y: y + 0.5 + dy * (0.48 - radius) }
-      if (clearLine(world, s, from, { ...spot, z: floor + down }) || !clearLine(world, s, from, { ...spot, z: floor + up })) continue
+      const z = floorAt(map, spot.x, spot.y)
+      if (clearLine(world, s, from, { ...spot, z: z + down }) || !clearLine(world, s, from, { ...spot, z: z + up })) continue
       best = spot; least = cost
       break
     }
@@ -552,7 +591,7 @@ export function explore(world: World): { cells: boolean[]; keys: string[]; misse
     cells = map.walls.map(() => false)
     cells[queue[0]] = true
     for (let i = 0; i < queue.length; i++) for (const next of [queue[i] - 1, queue[i] + 1, queue[i] - map.width, queue[i] + map.width])
-      if (!cells[next] && !solid(world, s, next) && map.floors[next] - map.floors[queue[i]] <= world.player.step + EPS) { cells[next] = true; queue.push(next) }
+      if (!cells[next] && !solid(world, s, next) && rise(map, queue[i], next) <= world.player.step + EPS) { cells[next] = true; queue.push(next) }
     const found = map.things.filter(t => cells[cellAt(map, t.x, t.y)] && Object.hasOwn(world.items, t.kind)).map(t => world.items[t.kind].key)
       .find(key => key && !keys.includes(key))
     if (!found) return { cells, keys, missed: map.things.filter(t => !cells[cellAt(map, t.x, t.y)]) }
@@ -698,6 +737,8 @@ function control(world: World, s: FpsState, input: FpsInput) {
   if (p.x === oldX) p.vx = 0
   if (p.y === oldY) p.vy = 0
   const floor = ground(world, p, stats.radius)
+  // Walking down a slope is not falling.
+  if (map.slopes && p.vz === 0 && p.z - floor < stats.step) p.z = floor
   p.vz = p.z > floor ? p.vz - 0.01 : 0
   p.z = Math.max(floor, p.z + p.vz)
   if (p.z === floor) p.vz = 0

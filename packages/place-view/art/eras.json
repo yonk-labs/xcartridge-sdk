@@ -533,7 +533,6 @@
  "drawn": {
   "comic": {
    "comicjapan": [],
-   "mainstreet": [],
    "toon": [
     "comic/brick.jpg",
     "comic/carpet.jpg",
@@ -575,7 +574,9 @@
     "textures/c_thatch/color.jpg",
     "textures/c_water/color.jpg"
    ],
+   "mainstreet": [],
    "comicmedieval": [],
+   "comic": [],
    "cel": [
     "comic/brick.jpg",
     "comic/carpet.jpg",
@@ -613,7 +614,6 @@
     "textures/c_tar/color.jpg",
     "textures/c_water/color.jpg"
    ],
-   "comic": [],
    "japan": [
     "comic/brick.jpg",
     "comic/carpet.jpg",
@@ -1001,43 +1001,6 @@
     "textures/e_planks/color.jpg",
     "textures/e_water/color.jpg"
    ],
-   "mainstreet": [
-    "cel/brick.jpg",
-    "cel/carpet.jpg",
-    "cel/cel.json",
-    "cel/cobble.jpg",
-    "cel/concrete.jpg",
-    "cel/dirt.jpg",
-    "cel/herringbone.jpg",
-    "cel/ice.jpg",
-    "cel/lava.jpg",
-    "cel/marble.jpg",
-    "cel/moss.jpg",
-    "cel/oldplanks.jpg",
-    "cel/panel.jpg",
-    "cel/parquet.jpg",
-    "cel/paving.jpg",
-    "cel/planks.jpg",
-    "cel/rock.jpg",
-    "cel/rustplate.jpg",
-    "cel/smalltile.jpg",
-    "cel/stoneblock.jpg",
-    "cel/tatami.jpg",
-    "cel/tread.jpg",
-    "cel/water.jpg",
-    "textures/e_asphalt/color.jpg",
-    "textures/e_bluebrick/color.jpg",
-    "textures/e_grass/color.jpg",
-    "textures/e_limestone/color.jpg",
-    "textures/e_ochre/color.jpg",
-    "textures/e_pave/color.jpg",
-    "textures/e_planks/color.jpg",
-    "textures/e_redbrick/color.jpg",
-    "textures/e_shingle/color.jpg",
-    "textures/e_steel/color.jpg",
-    "textures/e_tar/color.jpg",
-    "textures/e_water/color.jpg"
-   ],
    "toon": [
     "cel/brick.jpg",
     "cel/carpet.jpg",
@@ -1079,6 +1042,43 @@
     "textures/e_steel/color.jpg",
     "textures/e_water/color.jpg"
    ],
+   "mainstreet": [
+    "cel/brick.jpg",
+    "cel/carpet.jpg",
+    "cel/cel.json",
+    "cel/cobble.jpg",
+    "cel/concrete.jpg",
+    "cel/dirt.jpg",
+    "cel/herringbone.jpg",
+    "cel/ice.jpg",
+    "cel/lava.jpg",
+    "cel/marble.jpg",
+    "cel/moss.jpg",
+    "cel/oldplanks.jpg",
+    "cel/panel.jpg",
+    "cel/parquet.jpg",
+    "cel/paving.jpg",
+    "cel/planks.jpg",
+    "cel/rock.jpg",
+    "cel/rustplate.jpg",
+    "cel/smalltile.jpg",
+    "cel/stoneblock.jpg",
+    "cel/tatami.jpg",
+    "cel/tread.jpg",
+    "cel/water.jpg",
+    "textures/e_asphalt/color.jpg",
+    "textures/e_bluebrick/color.jpg",
+    "textures/e_grass/color.jpg",
+    "textures/e_limestone/color.jpg",
+    "textures/e_ochre/color.jpg",
+    "textures/e_pave/color.jpg",
+    "textures/e_planks/color.jpg",
+    "textures/e_redbrick/color.jpg",
+    "textures/e_shingle/color.jpg",
+    "textures/e_steel/color.jpg",
+    "textures/e_tar/color.jpg",
+    "textures/e_water/color.jpg"
+   ],
    "comicmedieval": [
     "cel/brick.jpg",
     "cel/carpet.jpg",
@@ -1109,7 +1109,6 @@
     "textures/e_shingle/color.jpg",
     "textures/e_water/color.jpg"
    ],
-   "cel": [],
    "comic": [
     "cel/brick.jpg",
     "cel/carpet.jpg",
@@ -1147,6 +1146,7 @@
     "textures/e_tar/color.jpg",
     "textures/e_water/color.jpg"
    ],
+   "cel": [],
    "japan": [
     "cel/brick.jpg",
     "cel/carpet.jpg",
@@ -1560,6 +1560,7 @@
     "toon/tread.jpg",
     "toon/water.jpg"
    ],
+   "toon": [],
    "mainstreet": [
     "textures/t_asphalt/color.jpg",
     "textures/t_bluebrick/color.jpg",
@@ -1597,7 +1598,6 @@
     "toon/tread.jpg",
     "toon/water.jpg"
    ],
-   "toon": [],
    "comicmedieval": [
     "textures/t_grass/color.jpg",
     "textures/t_planks/color.jpg",
@@ -1628,7 +1628,7 @@
     "toon/tread.jpg",
     "toon/water.jpg"
    ],
-   "cel": [
+   "comic": [
     "textures/t_asphalt/color.jpg",
     "textures/t_bluebrick/color.jpg",
     "textures/t_grass/color.jpg",
@@ -1665,7 +1665,7 @@
     "toon/tread.jpg",
     "toon/water.jpg"
    ],
-   "comic": [
+   "cel": [
     "textures/t_asphalt/color.jpg",
     "textures/t_bluebrick/color.jpg",
     "textures/t_grass/color.jpg",

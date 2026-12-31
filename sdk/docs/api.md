@@ -1,9 +1,9 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.31 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.32 by `npm run docs:api`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
-[contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
+[contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
 
 ## contracts
 
@@ -541,6 +541,7 @@ Types: `Body`, `PlatformerConfig`, `PlatformerState`, `PlatformerWorld`, `Status
 | `explore(world)` | Walks a whole map the way a player can: through open floor, up steps, and through locked doors once their key is reached. |
 | `eyes(world, p)` | Where the player's eyes are. |
 | `facing(angle)` | The step of length 1 in the direction of an angle. |
+| `floorAt(map, x, y)` | The height of the ground at a point. |
 | `foeInCover(world, s, f)` | Whether a foe is down behind something low: the player sees where it would stand, but shots do not reach the middle of it. |
 | `foeKind(world, foe)` | What a foe can do right now, with its phase applied. |
 | `hiddenSpot(world, s, min?, max?)` | A free spot from `min` to `max` steps of walking away that the player cannot see, or null. |
@@ -725,6 +726,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `entryOf(region, door, level?)` | The way in to a floor: the door for the first one, the stairs for the others. |
 | `farSquare(map, from, steps?)` | One roomy square about `steps` steps away, for a boss, a prize or a last stand. |
 | `floorAt(map, x, y, z?, radius?)` | How high the floor is for somebody at x, y who stands at height z now: the ground, a step of the stairs to a catwalk, or the catwalk. |
+| `groundAt(map, x, y)` | How high the ground is at a point, in squares. |
 | `makeJobs<>(__0)` | A board of contracts, quests or calls. |
 | `makeRegion(options?)` | Builds a town, the doors in it, and the ways underground. |
 | `makeRound(map, stops, speed?)` | Plans a round for a shopper, a guard or a walker. |
@@ -745,11 +747,13 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `takeExit(region, spot, to)` | Where you stand after taking an exit: back on the street, or beside the matching stairs on another floor. |
 | `textMap(map, area?)` | The same map as rows of letters, for turn-based and tile games: `#` blocks sight and steps, `o` is low cover, `=` a fence or bars, `~` water, `+` a door, `.` open floor. |
 | `thingsIn(region, spot)` | Everyone and everything that matters on a map: doors on the street, and inside the people, foes, loot, chests, stairs and the way out. |
+| `vault(map, from, dx, dy)` | Where somebody lands who jumps down into a trench or climbs out of it, going the way dx, dy. |
 | `vehicleAt(town, x, y)` | The vehicle on a square of the town generator's map, or null when there is none, or only a barrel or a crate. |
 | `walkWay(map, from, to)` | The shortest walk between two squares, as points to pass, both ends included. |
 | `walkable(map, x, y)` | True when someone can stand on the square at x, y. |
 | `walkersAt(rounds, seconds)` | Where the people on the street are at this second. |
 | `wallSquares(map, from)` | Squares in front of a wall that faces the room, the shortest walk first: for a notice board, a phone or a lever. |
+| `waterAt(map, x, y)` | How deep the water in a trench is at a point, in squares, and 0 where it is dry. |
 | `withPlace(region, extra)` | The same region with one more place in it, for a job, a quest or a dungeon of the day. |
 
 Types: `Building`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `PlaceArt`, `PlaceAsk`, `PlaceEra`, `PlaceKind`, `PlaceMap`, `PlaceSize`, `PlaceThing`, `PlayMap`, `RegionOptions`, `Region`, `Round`, `SavedJob`, `Shopper`, `Spot`, `Town`, `Turn`, `Vehicle`
@@ -788,7 +792,7 @@ Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `NoirInk`, `Paint`, `
 | `portrait(__0)` | Draws somebody on a canvas of your own, for a pack or a shop screen, with the renderer the game has already. |
 | `styleOf(era, art?)` | How people are drawn in a place of this era, with this `art` in its style. |
 
-Types: `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleNoir`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
+Types: `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleMix`, `PeopleNoir`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
 
 ## people-mainstreet
 
@@ -797,6 +801,45 @@ Types: `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleNoir`, `Peop
 | Export | What it does |
 | --- | --- |
 | `mainstreet(__given)` | The cartoon people of Main Street. |
+
+## people-fire
+
+`import { … } from '@xcartridge/people-fire'`
+
+| Export | What it does |
+| --- | --- |
+| `flames(THREE)` | Gives the class for fire: `const Fire = flames(THREE), fire = new Fire()`, then `scene.add(fire)`. |
+
+Types: `FireLook`, `Fire`
+
+## vehicles
+
+`import { … } from '@xcartridge/vehicles'`
+
+| Export | What it does |
+| --- | --- |
+| `VEHICLES` | Every vehicle there is, with real numbers, in the order of the line above. |
+| `covers(v, x, y, room?)` | True for a point of the map under the vehicle, or within `room` squares of it: for people in its way, and for other vehicles. |
+| `destroy(v, ago?)` | Knocks it out: the picture blows it up, throws the turret, and lets it burn for 25 seconds. |
+| `fire(v)` | Fires, and gives back what flies. |
+| `loaded(v)` | 0 just after a shot, 1 when the next one is in. |
+| `makeVehicle(name, __1, field?)` | A new vehicle. |
+| `onTarget(v, target)` | True when the gun points at it, and can reach it. |
+| `repair(v)` | Whole again, and loaded. |
+| `stepVehicle(v, orders, dt, field?)` | One step of the game for one vehicle, such as `dt = 1/60`. |
+| `struck(v, from, to)` | How far along the way from one point to another it hits the vehicle, from 0 to 1. |
+
+Types: `Field`, `Orders`, `Point`, `Shot`, `VehicleKind`, `VehicleName`, `Vehicle`
+
+## vehicles-view
+
+`import { … } from '@xcartridge/vehicles-view'`
+
+| Export | What it does |
+| --- | --- |
+| `loadVehicles(__0)` | Loads the list of one art folder. |
+
+Types: `Blasts`, `LiveVehicle`, `VehicleNoir`, `VehicleOptions`, `VehicleQuality`, `VehicleStyle`, `Vehicles`
 
 ## sprites
 

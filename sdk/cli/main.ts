@@ -5,6 +5,7 @@ import { artFiles, writeArt, writeMaps, writePeoplePage } from './maps.js'
 import { iconFiles, writeIcons } from './icons.js'
 import { peopleFiles, writePeople } from './people.js'
 import { stamp } from './stamp.js'
+import { writeVehicles, writeVehiclesPage } from './vehicles.js'
 import { components,sdkBundle,sdkHeader,writeSdkBundle } from './components.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -13,7 +14,7 @@ import { gzipSync } from 'node:zlib'
 import { parseManifest } from '../contracts/index.js'
 import { deviceMatrix } from '../testkit/index.js'
 
-const usage = 'guide [plan|build|story|quests|pacing|spec] | plan <id> [target] | new <id> [target] [--starter name] | starters | components [package] | bundle <new.mjs> <package[.export],...> | audit <game> | stamp <game> | maps <folder> | art <era> <folder> [look,...] | people <folder> | people-art <era> <folder> [name,...] | item-art <folder> [name,...] | check <manifest.json> | progression <trace.json> | pacing <moments.json> [--json] | difficulty <trials.json> | gate <runs.json> <gameId> <buildHash> | info'
+const usage = 'guide [plan|build|story|quests|pacing|spec] | plan <id> [target] | new <id> [target] [--starter name] | starters | components [package] | bundle <new.mjs> <package[.export],...> | audit <game> | stamp <game> | maps <folder> | art <era> <folder> [look,...] | people <folder> | people-art <era> <folder> [name,...] | vehicles <folder> | vehicle-art <folder> <name,...> | item-art <folder> [name,...] | check <manifest.json> | progression <trace.json> | pacing <moments.json> [--json] | difficulty <trials.json> | gate <runs.json> <gameId> <buildHash> | info'
 const json = (path:string) => JSON.parse(readFileSync(path,'utf8'))
 const guides:Record<string,string> = {guide:'GUIDE.md',plan:'plan.md',build:'build.md',story:'story.md',quests:'quests.md',pacing:'pacing.md',spec:'SPEC.template.md'}
 const planning = ['SPEC.md','STORY.md','AGENTS.md','CLAUDE.md']
@@ -53,6 +54,8 @@ export function sdkCommand(args: string[], root:string, command?:string, formerN
   if(args[0]==='people'&&args.length===2)return writePeoplePage(sdk,args[1])
   if(args[0]==='art'&&(args.length===3||args.length===4))return writeArt(sdk,args[1],args[2],args[3])
   if(args[0]==='people-art'&&(args.length===3||args.length===4))return writePeople(sdk,args[1],args[2],args[3])
+  if(args[0]==='vehicles'&&args.length===2)return writeVehiclesPage(sdk,args[1])
+  if(args[0]==='vehicle-art'&&args.length===3)return writeVehicles(sdk,args[1],args[2])
   if(args[0]==='item-art'&&(args.length===2||args.length===3))return writeIcons(sdk,args[1],args[2])
   const starters = json(join(sdk,'starters.json'))
   if (args[0]==='starters') return starters

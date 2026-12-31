@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vehicles</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="data:,">
+<style>
+  #view { cursor: crosshair }
+  /* The button fills up while the gun loads. */
+  #use, #use:hover { min-width: 132px; min-height: 56px; background: linear-gradient(90deg, var(--pin) var(--load, 100%), var(--ink) var(--load, 100%)); user-select: none; -webkit-user-select: none }
+  .lives { display: grid; gap: 6px; font-size: .86rem }
+  progress { width: 100%; height: 12px; accent-color: var(--pin) }
+</style></head>
+<body>
+<div id="view"></div>
+<p id="where" role="status">Loading</p>
+<button id="use" type="button">Fire</button>
+<div id="pad" hidden><i></i></div>
+
+<aside id="panel" aria-label="Vehicle options">
+  <header><h1>Vehicles</h1><button id="fold" type="button" aria-expanded="true" aria-controls="tools">Hide</button></header>
+  <div id="tools">
+    <fieldset><legend>Who drives</legend><div id="who" class="pairs"></div></fieldset>
+    <fieldset><legend>How it goes</legend>
+      <div class="lives"><label>You <progress id="you" max="1" value="1"></progress></label><label>The other one <progress id="other" max="1" value="1"></progress></label></div>
+      <div class="two"><button id="blow" type="button">Blow up yours</button><button id="repair" type="button">Repair both</button></div>
+      <p id="keys" style="margin-top: 8px"></p>
+    </fieldset>
+    <fieldset><legend>Use them in your game</legend>
+      <pre id="code"></pre>
+      <div class="two"><button id="copy" type="button">Copy code</button></div>
+      <p id="said" role="status"></p>
+    </fieldset>
+  </div>
+</aside>
+<script type="module" src="./vehicles.js"></script></body></html>

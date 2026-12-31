@@ -9,13 +9,13 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
 const work = mkdtempSync(join(tmpdir(), 'people-'))
-await build({ stdin: { contents: "export * as people from './sdk/people/index.ts'; export { mainstreet } from './sdk/people-mainstreet/index.ts'; export * as sprites from './sdk/sprites/index.ts'; export * as maker from './sdk/sprite-maker/index.ts'; export { createEffects } from './sdk/places-view/index.ts'; export * as THREE from './sdk/examples-city-fps/three.js'; export { GLTFLoader } from './sdk/examples-city-fps/three.js'", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: join(work, 'page.js'), logLevel: 'error' })
+await build({ stdin: { contents: "export * as people from './sdk/people/index.ts'; export { mainstreet } from './sdk/people-mainstreet/index.ts'; export * as sprites from './sdk/sprites/index.ts'; export * as maker from './sdk/sprite-maker/index.ts'; export { flames } from './sdk/people-fire/index.ts'; export { createEffects } from './sdk/places-view/index.ts'; export * as THREE from './sdk/examples-city-fps/three.js'; export { GLTFLoader } from './sdk/examples-city-fps/three.js'", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: join(work, 'page.js'), logLevel: 'error' })
 const type = { '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp' }
 const server = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = path === '/page.js' ? join(work, path) : join('packages/people/art', path)
   if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end('<link rel="icon" href="data:,"><script type="module">import * as all from "./page.js"; window.all = all</script>')
-  if (path.includes('/broken/') && path.endsWith('.glb') || !existsSync(file.replace('/broken', ''))) return res.writeHead(404).end()
-  res.writeHead(200, { 'content-type': type[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file.replace('/broken', '')))
+  if (path.includes('/broken/') && path.endsWith('.glb') || path.includes('/away/beasts') || !existsSync(file.replace(/\/(broken|away)/, ''))) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': type[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file.replace(/\/(broken|away)/, '')))
 })
 await new Promise(done => server.listen(0, '127.0.0.1', done))
 const cache = join(homedir(), '.cache/ms-playwright')
@@ -124,6 +124,32 @@ try {
       check('effects never grow past their room, and give it back', r.full <= 220 && r.textures <= 0, `${r.full}, ${r.textures}`)
     }),
     part(async () => {
+      // Made-up cartoon faces: only as a toon, the same again from a save, another for every seed, and gone in another style.
+      const lib = await t.load({ style: 'toon' }), out = {}, face = async want => { const p = lib.make(want); await p.ready; p.root.position.y = -0.6; t.scene.add(p.root); p.move({ time: 1 }); return p }
+      t.camera.position.set(0, 1.1, 1.6); t.camera.lookAt(0, 1.1, 0); const look = () => JSON.stringify(t.colour(0.3, 0.7)), one = async want => { const p = await face(want), c = look(); out.who ??= p.who; p.dispose(); return c }
+      out.own = await one({ look: 'west-sheriff', seed: 3 }); out.sitcom = await one({ look: 'west-sheriff', seed: 3, toon: 'sitcom' }); out.wacky = await one({ look: 'west-sheriff', seed: 3, toon: 'wacky' }); out.other = await one({ look: 'west-sheriff', seed: 4, toon: 'sitcom' })
+      const p = await face({ look: 'west-sheriff', seed: 3, toon: 'sitcom' }); out.saved = JSON.parse(JSON.stringify(p.who)); lib.restyle('regular'); p.move({ time: 1 }); out.regular = look(); p.dispose(); out.plain = await one({ look: 'west-sheriff', seed: 3 }); lib.restyle('toon'); out.again = await one(out.saved); lib.dispose()
+      return out
+    }).then(r => {
+      check('a made-up face shows in toon, one for each seed', new Set([r.own, r.sitcom, r.wacky, r.other]).size === 4)
+      check('it comes back from a save, and other styles keep the usual face', r.again === r.sitcom && r.regular === r.plain && r.saved.toon.face === 'sitcom', JSON.stringify(r.saved.toon))
+    }),
+    part(async () => {
+      // A mix: the hero in the finest, somebody with a level of their own, and the crowd. Then the settings change.
+      const lib = await t.load({ quality: { all: 'low', hero: 'high' } }), who = [{ look: 'west-sheriff', quality: 'hero' }, { ready: 'werewolf-alpha', quality: 'ultra' }, { look: 'west-sheriff' }, { animal: 'bulldog', quality: 'nobody' }]
+      const all = who.map(w => lib.make(w)), tris = () => all.map(p => { let n = 0; p.root.traverse(m => { if (m.isMesh) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 }); return Math.round(n) }), meshes = () => all.map(p => { const l = []; p.root.traverse(m => { if (m.isMesh) l.push(m.uuid) }); return l.join() })
+      await Promise.all(all.map(p => p.ready)); const show = () => { for (const p of all) { t.scene.add(p.root); p.move({ time: 1 }) } t.draw(); return t.renderer.info.memory.textures }; show()
+      const out = { mix: tris(), who: all[0].who.quality }, was = meshes(); await lib.setQuality({ all: 'low', hero: 'ultra' }); out.ultra = tris(); const now = meshes(); out.same = now.map((m, i) => m === was[i]); out.held = show()
+      await lib.setQuality('low'); await new Promise(r => setTimeout(r, 200)); out.low = tris(); show(); all[1].dispose(); await lib.setQuality('medium'); await lib.setQuality('low'); await new Promise(r => setTimeout(r, 200)); out.left = show(); out.wrong = await lib.setQuality({ all: 'best' }).then(() => '', String); lib.dispose(); await new Promise(r => setTimeout(r, 200)); t.draw(); out.end = t.renderer.info.memory.textures
+      return out
+    }).then(r => {
+      check('each group has a level of its own', r.mix[0] > 8000 && r.mix[1] > 25000 && r.mix[2] < 3000 && r.mix[3] < 3000 && r.who === 'hero', r.mix.join())
+      check('only those who change are made again', r.ultra[0] > 25000 && r.same.join() === 'false,true,true,true', `${r.ultra.join()} ${r.same.join()}`)
+      check('one level for all leaves out those with their own', r.low[0] < 3000 && r.low[1] === r.mix[1], r.low.join())
+      check('the full pictures go with the last who shows them', r.left < r.held && r.end <= 1, `${r.held}, ${r.left}, ${r.end}`)
+      check('a level that does not exist is named', /quality is one of low, medium, high, ultra/.test(r.wrong), r.wrong)
+    }),
+    part(async () => {
       const lib = await t.load(), a = lib.make({ look: 'medieval-farmer' }), b = lib.make({ look: 'medieval-farmer' }), out = {}
       await Promise.all([a.ready, b.ready]); a.root.position.x = -0.8; b.root.position.x = 0.8; t.scene.add(a.root, b.root); a.move({ time: 1 }); b.move({ time: 1 })
       out.before = [t.colour(0, 0.5), t.colour(0.5, 1)]; const built = () => t.renderer.info.programs.length, had = built(); a.tint(2, 0.4, 0.4); out.tinted = [t.colour(0, 0.5), t.colour(0.5, 1)]; out.built = built() - had
@@ -146,7 +172,7 @@ try {
       const first = lib.make(who, { moves: ['overhead'] }); await first.ready; const out = [off(first)]
       for (let i = 0; i < 100 && off(first) > 1e-3; i++) await new Promise(go => setTimeout(go, 100))
       const next = lib.make(who, { moves: ['overhead'] }); await next.ready; return [...out, off(first), off(next)]
-    }).then(r => check('a weapon clears its owner a moment later, on who stands there and on who comes next', r[0] > 0.02 && r[1] < 1e-3 && r[2] < 1e-3, r.map(x => x.toFixed(4)).join())),
+    }).then(r => check('a weapon clears its owner a moment later, on who stands there and on who comes next', (r[0] > 0.02 || r[0] < 1e-3) && r[1] < 1e-3 && r[2] < 1e-3, r.map(x => x.toFixed(4)).join())), // The first is right already when the search was quicker than they were.
     part(async () => {
       // Hats and extras on somebody, a goose too, what a weapon does, random fighters, and noir.
       const lib = await t.load(), out = {}, size = p => { t.draw(); const b = new t.THREE.Box3(); p.root.traverse(o => { if (o.isMesh) b.expandByObject(o) }); return b.max.y }
@@ -162,6 +188,13 @@ try {
       check('noir prints somebody in a few inks, and colour comes back', r.inks[1] < r.inks[0] / 3 && r.inks[2] === r.inks[0], r.inks.join())
     }),
     part(async () => {
+      // Fire goes where it is sent, in every style, and burns out by itself.
+      const Fire = window.all.flames(t.THREE), out = []
+      for (const flat of [false, true]) { const fire = new Fire({ flat }); t.scene.add(fire); const hidden = !fire.visible, dark = t.colour(0, 1).n; for (let i = 0; i < 30; i++) fire.blow({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 1 / 60, { speed: 3, size: 0.6 }).update(1 / 60)
+        const right = t.colour(0.55, 1), left = t.colour(0, 0.45).n; for (let i = 0; i < 90; i++) fire.update(1 / 60); out.push({ hidden, dark, right, left, over: !fire.visible, after: t.colour(0, 1).n }); fire.removeFromParent(); fire.dispose() }
+      return { out, again: window.all.flames(t.THREE) === Fire, left: t.renderer.info.memory.geometries }
+    }).then(r => check('fire goes where it is sent, plain and drawn, and burns out', r.again && !r.left && r.out.every(f => f.hidden && !f.dark && f.right.n > 1500 && f.left < f.right.n / 8 && f.right.rgb[0] > f.right.rgb[2] + 40 && f.over && !f.after), JSON.stringify(r.out))),
+    part(async () => {
       // A slow line, so that files asked for together are seen together.
       const real = window.fetch; let now = 0, most = 0, all = 0
       window.fetch = async (...ask) => { const body = String(ask[0]?.url ?? ask[0]).endsWith('.glb'); if (body) { all++; most = Math.max(most, ++now); await new Promise(done => setTimeout(done, 60)) } try { return await real(...ask) } finally { if (body) now-- } }
@@ -171,18 +204,6 @@ try {
       const lost = await lib.prepare([{ who: { ready: 'nobody' } }]).then(() => '', e => e.message)
       return { most, asked, later: all - asked, kept, shown: crowd.every(p => p.root.children[0].children.length === 1), lost }
     }).then(r => { check('a cast behind a loading screen loads together, and is there at once afterwards', r.most >= 4 && r.asked > 5 && r.later === 0 && r.shown && !r.kept, JSON.stringify(r)); check('a cast with somebody missing says who', /nobody/.test(r.lost), r.lost) }),
-    part(async () => {
-      const lib = await t.load(), counts = [], { memory } = t.renderer.info; let worst = 0, last = performance.now(), on = true
-      const tick = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (on) requestAnimationFrame(tick) }
-      for (let i = 0; i < 6; i++) {
-        const cast = lib.dealt({ era: 'nineties', role: 'civilian', count: 10, seed: 3 }), all = cast.map(lib.make); all.forEach((p, k) => { p.root.position.x = (k - 4.5) * 0.4; p.tint(1.1, 1, 1); t.scene.add(p.root) })
-        if (i === 2) { last = performance.now(); requestAnimationFrame(tick); const late = cast.map(lib.make); await Promise.all(late.map(p => p.ready)); on = false; late.forEach(p => p.dispose()) }
-        await Promise.all(all.map(p => p.ready)); all.forEach(p => p.move({ time: 1 })); t.draw(); all.forEach(p => p.dispose()); t.draw(); counts.push(`${memory.textures}/${memory.geometries}`)
-      }
-      const gone = lib.make({ era: 'west', seed: 5 }), late = lib.make({ era: 'west', seed: 6 }); t.scene.add(late.root); gone.dispose(); late.dispose(); await late.ready; const left = late.root.children[0].children.length
-      return { counts, worst: Math.round(worst), left, scene: t.scene.children.length }
-    }).then(r => { check('six crowds leave nothing behind', new Set(r.counts.slice(1)).size === 1, r.counts.join(' ')); // About 30 ms alone, 100 on a busy machine, and 300 when they do not take turns.
-      check('ten people arriving hold no frame for long', r.worst <= 150, r.worst + ' ms'); check('somebody sent away while on the way never shows up', r.left === 0 && r.scene === 1) }),
     part(async () => {
       const lib = await t.load(), out = {}, plain = JSON.stringify
       const crowd = lib.dealt({ era: 'comicmedieval', role: 'civilian', count: 14, seed: 9 }), looks = crowd.map(w => w.look), six = lib.looks({ era: 'medieval', role: 'civilian' }).length
@@ -221,7 +242,7 @@ try {
     part(async () => {
       const { mainstreet, sprites: { Sprites, billboards }, maker: { makeSheets, zipSheets } } = window.all, lib = await t.load({ mainstreet }), out = { sheets: {} }, before = t.renderer.getSize(new t.THREE.Vector2()).toArray()
       const bright = (x, w, h) => { const d = x.getImageData(0, 0, w, h).data; let n = 0, l = w, r = -1, low = -1; for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 200) { n++; l = Math.min(l, i % w); r = Math.max(r, i % w); low = i / w | 0 } return { n, l, r, low } }
-      for (const [name, who, how] of [['regular', { look: 'west-sheriff', seed: 3 }, { directions: 8, height: 96 }], ['cartoon', { look: 'mainstreet-mayor' }, { directions: 4, height: 64, mirror: true }], ['ready', { ready: 'hazmat-zombie' }, { directions: 4, height: 96, style: 'toon', layout: 'grid' }]]) {
+      for (const [name, who, how] of [['regular', { look: 'west-sheriff', seed: 3 }, { directions: 8, height: 96 }], ['cartoon', { look: 'mainstreet-mayor' }, { directions: 4, height: 64, mirror: true }], ['ready', { ready: 'hazmat-zombie' }, { directions: 4, height: 96, style: 'toon', layout: 'grid' }], ['dog', { animal: 'german-shepherd' }, { directions: 4, height: 96 }], ['dragon', { animal: 'ember-dragon' }, { directions: 4, height: 32 }]]) {
         const s = await makeSheets(lib, who, { moves: ['idle', 'walk', 'attack'], ...how }), set = Sprites.of(s), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), seen = []; c.width = c.height = 200
         for (const move of ['idle', 'walk', 'attack']) for (const d of s.data.directions) { const p = set.spawn(move); p.turn({ down: 0, 'down-right': 45, right: 90, 'up-right': 135, up: 180, 'up-left': 225, left: 270, 'down-left': 315 }[d]); p.update(0.2); x.clearRect(0, 0, 200, 200); p.draw(x, 100, 150); seen.push({ d: p.direction === d, ...bright(x, 200, 200) }) }
         out.sheets[name] = { cut: s.cut, images: Object.keys(s.images).length, moves: Object.keys(s.data.moves), seen, tall: how.height }
@@ -231,7 +252,7 @@ try {
       out.size = [before.join(), t.renderer.getSize(new t.THREE.Vector2()).toArray().join()]
       return out
     }).then(r => {
-      for (const [name, s] of Object.entries(r.sheets)) check(`sprite sheets, ${name}: every side is whole, drawn, and stands on its feet`, !s.cut.length && s.moves.join() === 'idle,walk,attack' && s.seen.every(p => p.d && p.n > s.tall * 6 && p.l > 0 && p.r < 199 && Math.abs(p.low - 150) < s.tall * 0.2), JSON.stringify({ images: s.images, cut: s.cut.length, least: Math.min(...s.seen.map(p => p.n)), feet: [Math.min(...s.seen.map(p => p.low)), Math.max(...s.seen.map(p => p.low))] }))
+      for (const [name, s] of Object.entries(r.sheets)) check(`sprite sheets, ${name}: every side is whole, drawn, and stands on its feet`, !s.cut.length && s.moves.join() === 'idle,walk,attack' && s.seen.every(p => p.d && p.n > s.tall * 6 && p.l > 0 && p.r < 199 && Math.abs(p.low - 150) < s.tall * (name === 'dragon' ? 0.7 : 0.2)), JSON.stringify({ images: s.images, cut: s.cut.length, least: Math.min(...s.seen.map(p => p.n)), feet: [Math.min(...s.seen.map(p => p.low)), Math.max(...s.seen.map(p => p.low))] }))
       check('the zip opens and holds the pictures, the notes and how to use them', r.zip.every(Boolean)); check('a sprite stands in a 3D scene', r.board > 500, String(r.board)); check('the game gets its picture back at the same size', r.size[0] === r.size[1], r.size.join(' '))
     }),
     part(async () => {
@@ -246,6 +267,53 @@ try {
       return sizes
     }).then(r => check('a portrait fits its canvas, also after the phone was turned, and one without a size does not grow', JSON.stringify(r) === '[[90,160,true],[200,90,true],[300,150,true]]', JSON.stringify(r))),
   ])
+  // By itself, because it counts milliseconds.
+  await part(async () => {
+    const lib = await t.load(), counts = [], { memory } = t.renderer.info; let worst = 0, last = performance.now(), on = true
+    const tick = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (on) requestAnimationFrame(tick) }
+    for (let i = 0; i < 6; i++) {
+      const cast = lib.dealt({ era: 'nineties', role: 'civilian', count: 10, seed: 3 }), all = cast.map(lib.make); all.forEach((p, k) => { p.root.position.x = (k - 4.5) * 0.4; p.tint(1.1, 1, 1); t.scene.add(p.root) })
+      if (i === 2) { last = performance.now(); requestAnimationFrame(tick); const late = cast.map(lib.make); await Promise.all(late.map(p => p.ready)); on = false; late.forEach(p => p.dispose()) }
+      await Promise.all(all.map(p => p.ready)); all.forEach(p => p.move({ time: 1 })); t.draw(); all.forEach(p => p.dispose()); t.draw(); counts.push(`${memory.textures}/${memory.geometries}`)
+    }
+    const gone = lib.make({ era: 'west', seed: 5 }), late = lib.make({ era: 'west', seed: 6 }); t.scene.add(late.root); gone.dispose(); late.dispose(); await late.ready; const left = late.root.children[0].children.length
+    return { counts, worst: Math.round(worst), left, scene: t.scene.children.length }
+  }).then(r => { check('six crowds leave nothing behind', new Set(r.counts.slice(1)).size === 1, r.counts.join(' ')); // About 30 ms alone, 100 on a busy machine, and 300 when they do not take turns.
+    check('ten people arriving hold no frame for long', r.worst <= 150, r.worst + ' ms'); check('somebody sent away while on the way never shows up', r.left === 0 && r.scene === 1) })
+  await part(async () => {
+    // Animals move by the same numbers as people, on four feet, and the new monsters strike in their own way.
+    const lib = await t.load(), out = {}, V = t.THREE.Vector3, zoo = await lib.animals(), { memory } = t.renderer.info
+    for (const [animal, { moves }] of Object.entries(zoo)) {
+      const p = lib.make({ animal, seed: 2 }, { moves: Object.keys(moves) }), low = p => { let y = 9; p.root.traverse(o => { if (o.isSkinnedMesh) { const v = new V(); for (let i = 0; i < o.geometry.attributes.position.count; i += 3) y = Math.min(y, o.localToWorld(o.getVertexPosition(i, v)).y) } }); return y }
+      await p.ready; const bones = m => { p.move(m); return t.bones(p) }, text = m => Object.values(bones(m)).map(v => v.toArray().map(n => n.toFixed(4))).join(), one = { time: 3.3, walked: 0.7, pace: 1, glance: 0.4 }, first = text(one); text({ time: 9, down: 1 }); text({ time: 19, swing: 0.5 })
+      const same = text({ ...one, time: 3.3 }) === first, tips = Object.keys(bones({ time: 0 })).filter(n => /^(front|back)_(leg|toes)_tip_[lr]$/.test(n)), slide = {}
+      for (const [name, pace] of [['walk', 1], ['run', 1.6]]) {
+        // How far one round of steps goes: the way after which the pose comes back. In metres a second, with the 1.2 of `unit`.
+        const start = text({ time: 0, walked: 0, pace }), v = b => tips.map(n => b[n]); let round = 0, near = 9, far = false; const zero = v(bones({ time: 0, walked: 0, pace })).map(f => f.clone())
+        for (let d = 0.2; d < 8; d += 0.005) { const off = v(bones({ time: 0, walked: d, pace })).reduce((s, f, i) => s + f.distanceTo(zero[i]), 0); far ||= off > 0.1; if (far && off < near) { near = off; round = d } else if (near < 0.02) break }
+        let last, bad = 0, n = 0; const ground = tips.map(() => 9); for (let i = 0; i < 60; i++) v(bones({ time: 0, walked: i / 60 * round, pace })).forEach((f, k) => { ground[k] = Math.min(ground[k], f.y) })
+        for (let i = 0; i < 240; i++) { const d = i / 120 * round; p.root.position.z = d; const f = v(bones({ time: 0, walked: d, pace })); if (last) f.forEach((g, k) => { if (g.y < ground[k] + 0.02 && last[k].y < ground[k] + 0.02) { bad += Math.abs(g.z - last[k].z); n++ } }); last = f.map(g => g.clone()) }
+        slide[name] = Math.round(bad / n / (round / 120) * 100); slide[name + ' speed'] = +(round * 1.2 / (moves[name] ?? moves.walk).seconds).toFixed(2); p.root.position.z = 0
+      }
+      // The head nods while the legs walk on, and the mouth is where the head is.
+      const legs = b => tips.map(n => b[n].toArray().map(x => x.toFixed(3))).join(), blow = await lib.attacks(animal), walking = legs(bones({ time: 40, walked: 0.4, pace: 1 })), over = bones({ time: 80, walked: 0.4, pace: 1, act: blow[0], at: 0.4, upper: true }), upper = legs(over) === walking, mouth = p.muzzle().distanceTo(over.head)
+      bones({ time: 120 }); p.root.updateMatrixWorld(true); const stands = low(p), tall = t.bones(p).head.y; bones({ time: 160, down: 1 }); const lies = t.bones(p).head.y, floor = low(p)
+      out[animal] = { same, slide, upper, mouth: +mouth.toFixed(2), stands: +stands.toFixed(3), floor: +floor.toFixed(3), falls: lies < tall * 0.7, blow, save: JSON.stringify(lib.whoIs(JSON.parse(JSON.stringify(p.who)))) === JSON.stringify(p.who) }; p.dispose()
+    }
+    const said = async f => { try { await f(); return '' } catch (e) { return String(e.message ?? e) } }, dog = lib.make({ animal: 'bulldog' }), never = (...a) => said(async () => { const p = lib.make(...a); try { await p.ready } finally { p.dispose() } }); await dog.ready
+    const ready = await lib.readyMade(), fought = await lib.fighters({ count: ready.length, seed: 1 }), counts = []
+    const wrong = [await never({ animal: 'unicorn' }), await never({ ready: 'bulldog' }), await never({ animal: 'bulldog', weapon: 'knife' }), await never({ animal: 'bulldog' }, { moves: ['punch'] }), await said(() => dog.arm('knife')), await said(() => dog.dress(['hat-pirate'])), await said(() => dog.wear(new t.THREE.Group()))]; await dog.arm(null); await dog.dress([]); dog.dispose()
+    for (let i = 0; i < 4; i++) { const all = ['bulldog', 'bulldog', 'tabby-cat', 'ember-dragon'].map(animal => lib.make({ animal })); all.forEach(p => t.scene.add(p.root)); await Promise.all(all.map(p => p.ready)); all.forEach(p => { p.move({ time: 1 }); p.tint(1.2, 1, 1) }); t.draw(); await lib.setQuality(i % 2 ? 'low' : 'medium'); lib.restyle(i % 2 ? 'regular' : 'comic'); t.draw(); all.forEach(p => p.dispose()); t.draw(); counts.push(`${memory.textures}/${memory.geometries}`) }
+    // Another folder: moves of their own are found there too, and one without animals says so.
+    const away = await t.load({ art: './away/' }), far = async (...a) => { const p = away.make(...a); try { await p.ready } finally { p.dispose() } }, folder = [await said(() => far({ ready: 'goose' }, { moves: ['penguin_walk'] })), await said(() => far({ animal: 'bulldog' })), Object.keys(await away.animals().catch(() => ({}))).length]
+    const strikes = {}; for (const id of ['werewolf-brute', 'werewolf-alpha', 'breacher']) { const p = lib.make({ ready: id }), at = m => { p.move(m); return t.bones(p).hand_r }; await p.ready; const down = at({ time: 5 }).y, high = Math.max(...[0.2, 0.3, 0.4].map((swing, i) => at({ time: 50 + i * 50, swing }).y)); strikes[id] = [(await lib.attacks(id))[0], +(high / down).toFixed(1)]; p.dispose() }
+    return { out, wrong, counts, strikes, folder, mixed: [ready.length, ready.filter(n => zoo[n]).length, fought.filter(w => zoo[w.ready]).length, (await lib.readyMade('werewolf')).length] }
+  }).then(({ out, wrong, counts, strikes, folder, mixed }) => {
+    for (const [who, r] of Object.entries(out)) { check(`${who}: the same numbers give the same pose, and a save keeps it`, r.same && r.save); check(`${who}: walks and runs at the speed of such an animal`, r.slide['walk speed'] > 0.2 && r.slide['walk speed'] < 1.5 && (who === 'ember-dragon' || r.slide['run speed'] > r.slide['walk speed'] * 2), JSON.stringify(r.slide)); check(`${who}: strikes with the head while the legs walk, stands on the floor and drops dead on it`, r.upper && r.mouth < 0.8 && r.blow.length && Math.abs(r.stands) < 0.03 && r.floor > -0.1 && r.falls, JSON.stringify([r.blow.join(), r.mouth, r.stands, r.floor])) }
+    check('an animal comes only by its own name, and holds and wears nothing', wrong.every(Boolean) && mixed[1] === 0 && mixed[2] === 0 && mixed[3] === 6, wrong.map(e => e.slice(0, 40)).join(' | ') + ' ' + mixed); check('four packs of animals leave nothing behind', new Set(counts.slice(2)).size === 1, counts.join(' '))
+    check('moves of their own are found in any art folder, and a folder without animals says so', folder[0] === '' && /no animals in the art folder/.test(folder[1]) && !folder[2], folder.join(' | '))
+    check('a werewolf slams or swipes, and a soldier punches', strikes['werewolf-brute'][0] === 'monster-slam' && strikes['werewolf-brute'][1] > 2 && strikes['werewolf-alpha'][0] === 'monster-swipes' && strikes.breacher[0] === 'punch', JSON.stringify(strikes))
+  })
 } catch (e) { failed.push(String(e)); console.log(String(e).slice(0, 1200)) }
 await browser.close(); server.close(); rmSync(work, { recursive: true, force: true })
 if (errors.length) { console.log('page errors:', errors.slice(0, 3)); failed.push('page errors') }

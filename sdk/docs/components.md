@@ -63,6 +63,8 @@ You can have a town to walk in before you have drawn anything.
 | Dungeons, caves, shops, jails, labs | The same call makes the rooms, the way down, and jobs that open a new place each time | `places` | [Cities and interiors](places.md) |
 | To see it in 3D | Draws those places with three.js, in low, medium and high quality, natural, drawn like a comic, or in black, white and red | `places-view` | [Cities and interiors](places.md) |
 | People in it | Townspeople, gangs, police, zombies and skeletons that suit the era. They walk, talk, sit, fight and fall | `people`, `people-mainstreet` | [People](people.md) |
+| A dog, a cat or a dragon | They walk, run, bite and fall by the same numbers as people, and the dragon flies and breathes fire | `people`, `people-fire` | [Animals](people.md#animals) |
+| Tanks and armed cars | A Sherman, a Panther, a T-72, an Abrams, a Bradley, a BMP-2 and a Humvee: they drive, aim, fire and burn out by plain numbers | `vehicles`, `vehicles-view` | [Tanks and armed cars](vehicles.md) |
 | Characters for a 2D game | Turns any of them into sprite sheets, and shows sprites in a 3D world | `sprite-maker`, `sprites` | [Sprite sheets](people.md#sprite-sheets-for-2d-games) |
 
 ## Ways to find out if it is good
@@ -88,7 +90,7 @@ need no screen, so a scripted player can finish your game a hundred times while 
 - **Guides for a coding agent.** `guide` takes it from an idea to a finished game: planning, building, story and dialogue, quests, pacing.
   A person makes the decisions, and the agent writes them down.
 - **An audit.** `audit` reads your game and says which parts of the kit it uses, and which it wrote again by hand.
-- **Pages to look around in.** `maps` shows every town and room, `people` shows everybody who can live there. Both give you the code to copy.
+- **Pages to look around in.** `maps` shows every town and room, `people` shows everybody who can live there, and `vehicles` lets you drive every tank. Each gives you the code to copy.
 
 See [Command line](command-line.md).
 

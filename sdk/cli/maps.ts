@@ -14,8 +14,8 @@ function copy(from: string, to: string, files: string[]) {
 /** Writes the map table into a new folder: a page to look at towns, walk in them, and copy the code. */
 export const writeMaps = (sdk: string, folder: string) => page(sdk, folder, 'maps', ['index.html', 'maps.js'], source(sdk), ['places', 'places-view', 'input'])
 /** Writes the people page into a new folder: everybody in the library, their moves, and sprite sheets to save. */
-export const writePeoplePage = (sdk: string, folder: string) => page(sdk, folder, 'people-page', ['index.html', 'people.js'], join(sdk, '../packages/people/art'), ['people', 'people-mainstreet', 'sprites', 'sprite-maker'])
-function page(sdk: string, folder: string, from: string, own: string[], art: string, modules: string[]) {
+export const writePeoplePage = (sdk: string, folder: string) => page(sdk, folder, 'people-page', ['index.html', 'people.js'], join(sdk, '../packages/people/art'), ['people', 'people-mainstreet', 'people-fire', 'sprites', 'sprite-maker'])
+export function page(sdk: string, folder: string, from: string, own: string[], art: string, modules: string[]) {
   const target = resolve(folder)
   if (existsSync(target)) throw Error('Folder already exists: ' + target)
   mkdirSync(target, { recursive: true })

@@ -2,6 +2,54 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.32
+
+Added:
+
+- **Battlefields, forests and jungles** as a `setting` of a town in `places`: hills, trenches with ramps, watchtowers, bunkers, trails, huts, and caves you
+  walk right through. A battlefield has one to three bunkers and towers on each side. `flooding` puts water in the trenches, and `waterAt` says how deep.
+- **Ground that goes up and down.** `groundAt` gives its height, `floorAt` follows it, `vault` is a jump into or out of a trench, and `canSee` looks over
+  hills and not through them.
+- **Slopes in `fps`:** `slopes` in a map holds the corner heights of each cell. Players and foes walk up and down them, and shots stop at the ground.
+  `shooterMap` fills it in. A map without it plays exactly as before.
+- **Open halls:** `warehouses: true` opens the warehouses and factories of an industrial district, so you walk from yard to yard without loading.
+- **The catwalks of a town** can be climbed: those of open halls, and the one of the map that is one large factory.
+- **On the map page:** the new places, few or many trees and ruins, open halls, flooded trenches, and jumping with E or the space bar.
+- **Tanks and armed cars:** `vehicles` drives, aims and fires a Sherman, a Panther, a T-72, an Abrams, a Bradley, a BMP-2 or a Humvee by plain numbers that fit in a save.
+  `vehicles-view` draws them, with tracks that roll, smoke, fire and a turret that flies off. `xcartridge vehicles` makes a page to drive them, and `vehicle-art` copies them
+  into a game. See [Tanks and armed cars](sdk/docs/vehicles.md).
+- **Animals:** a German shepherd, a bulldog, two cats, and a dragon that flies. `people.make({ animal: 'bulldog' })` walks, runs, bites, flinches and falls by the
+  same numbers as people. `people.animals()` lists what else each can do. They come only by name, never in a crowd or a gang.
+- **`people-fire`,** a small module that draws a stream of flames in one draw call, for the dragon's breath or a flamethrower.
+- **38 more ready-made people:** four cyborgs, 13 people of the wasteland, six werewolves, three reapers, three soldiers of today and nine German, Japanese
+  and American soldiers of the 1940s. That makes 122.
+- **19 weapons of the 1940s,** such as the M1 Garand, the MP 40, the bazooka and the Panzerfaust.
+- **Better cloth** in the style `regular`: folds at elbows and knees, seams, hems, and threads you see from close by. It costs one to three milliseconds a
+  frame for thirty people. The drawn styles do not use it.
+- **Two made-up cartoon faces** for the style `toon`: `toon: 'sitcom'` or `toon: 'wacky'` in `make`.
+- **Two scythes,** and four moves for monsters: `monster-slam`, `monster-swipes`, `monster-bite` and `monster-roar`.
+- **`people.readyMade('werewolf')`** lists only those with that tag, and `people.attacks` also takes the name of somebody ready-made, a monster or an animal.
+- **Ultra, a fourth quality for people,** with about 30,000 triangles for one person. It suits a hero, a boss or a portrait.
+- **A mix of qualities:** `quality: { all: 'low', hero: 'ultra' }` in `loadPeople` and `setQuality`, and `quality: 'hero'` in `make`. The four city samples
+  draw their hero and last boss finer than the street.
+- **`people-art west ./art west-sheriff:ultra`** brings the finer shape of one person, for about 0.7 MB. `ultra` brings it for everybody.
+- **The people page** shows the animals and the new people, plays their moves with the fire, and makes sprite sheets of them.
+
+Changed:
+
+- **A town only loads the surfaces it shows,** and vehicles and textures are packed smaller, so places appear sooner.
+- **Fallen werewolves lie flat,** and no longer keep their legs in the air.
+- **Monsters with empty hands strike in their own way** when `swing` goes up: a slam, a swipe or a scratch, where it was a punch. `people-art` brings that move.
+  An art folder from before keeps the punch until you run `people-art` again.
+- **`SOURCES.txt` names the 58 people, nine weapons and five animals** whose shapes and pictures may not be used to train AI models.
+- The four city samples may use 40 KB more script, because towns, cloth and faces do more.
+
+Fixed:
+
+- **Crooked houses** (`exaggerate` in a style) stopped every town with a factory, a harbor or an army building from being drawn.
+- **Some people held a weapon through their own arm or leg** for good, when they arrived while the way round it was still being worked out.
+- **Moves that belong to one ready-made person,** such as `penguin_walk` of the goose, were not found with a path such as `./art/people/`.
+
 ## 2.0.0-alpha.31
 
 Added:

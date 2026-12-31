@@ -11,21 +11,24 @@ npx xcartridge people ./people-page
 python3 -m http.server 8080 --bind 127.0.0.1 --directory people-page
 ```
 
-The people page shows everybody: every era, role, outfit, monster, hat, weapon and move, alone or as a crowd. Press **Copy code** for the
-command and the calls. It also makes [sprite sheets](#sprite-sheets-for-2d-games). The page holds all the art, about 150 MB, so keep it out of your game.
+The people page shows everybody: every era, role, outfit, monster, animal, hat, weapon and move, alone or as a crowd. Press **Copy code** for the
+command and the calls. It also makes [sprite sheets](#sprite-sheets-for-2d-games). The page holds all the art, about 300 MB, so keep it out of your game.
 
 ## Copy the art
 
 ```sh
 npx xcartridge people-art west ./my-game/art/townspeople                          # every outfit of one era
 npx xcartridge people-art west ./my-game/art/townspeople hazmat-zombie,revolver   # and more, by name
-npx xcartridge people-art west ./my-game/art/townspeople high                     # and what High quality needs
+npx xcartridge people-art west ./my-game/art/townspeople west-sheriff:ultra       # one person in the finest detail
+npx xcartridge people-art west ./my-game/art/townspeople high                     # everybody in high detail
 ```
 
 Run it again to add more: it keeps what the folder has, and never replaces a file you made yourself.
 
-An era is about 5 MB, for Low and Medium together. A phone on Low loads about 3 MB of it. `high` adds about 9 MB. After the era come outfits of
-another era, ready-made people, weapons, hats and extras, moves such as `punch`, or `high`.
+An era is about 5 MB, for Low and Medium together. A phone on Low loads about 3 MB of it. `high` adds about 9 MB and `ultra` about 14. For
+[one person](#a-mix-of-levels) `:ultra` adds about 0.7 MB. After the era come outfits of another era, ready-made people, [animals](#animals),
+weapons, hats and extras, moves such as `punch`, or `high` and `ultra`. Somebody ready-made
+adds about 0.3 MB, or up to 1.1 with moves of their own, and an animal about 0.5 MB.
 
 The eras are those of [`places`](places.md). `comicjapan` and the like dress for the time they show, and the plain `comic`, `cel` and `toon` cities
 wear present-day clothes. There are also
@@ -62,7 +65,9 @@ person.move({ time: seconds, walked: squaresWalked, pace: 1 })
 - **A person for a save** is `person.who`: plain data. Hand it back to `make`. When an SDK update no longer has that outfit, somebody of
   the same era and role comes instead, if you asked with an era and a role.
 - **Somebody with a name** is `people.make({ look: 'west-deputy', seed: 7 })`. `people.looks({ era: 'west', role: 'police' })` lists outfits.
-- **Ready-made people** are finished characters, such as monsters: `people.make({ ready: 'hazmat-zombie' })`. Sixteen of them are everyday people of the 1950s to today, such as `seventies-flares` and `modern-puffer`.
+- **Ready-made people** are 122 finished characters: `people.make({ ready: 'hazmat-zombie' })`. They come only by name, so no werewolf walks into
+  a western street by itself. `await people.readyMade('werewolf')` lists those in your art folder with a tag. Tags are `hero`, `soldier`, `police`, `thug`,
+  `civilian`, `cyborg`, `robot`, `wasteland`, `mutant`, `monsters`, `werewolf`, `zombie`, `skeleton`, `demon`, `undead` and `creature`, and eras such as `fifties`.
 - **Roles** are `civilian`, `police`, `soldier` and `thug`, and more in some eras: `people.roles('castle')`.
 
 ## Hats, extras and random fighters
@@ -115,6 +120,8 @@ replay looks the same. `walked` is the way they went, not the speed: with it, fe
   `await person.arm('winchester')` changes it, and `arm(null)` empties the hand.
 - **Each weapon strikes in its own way.** `swing` plays the move that suits it best: a knife stabs, a war hammer comes down. `await people.attacks('war-hammer')`
   lists what suits it. Name the others in `moves` and for `people-art`, and play them with `act`.
+- **Monsters have blows of their own.** With empty hands, `swing` is a slam of a werewolf, a swipe of a reaper or the scratch of a zombie, not a punch.
+  `await people.attacks('werewolf-alpha')` lists them, the first one first.
 - **Odd weapons,** 24 of them, are for games that joke: a baguette, a stop sign, an angry gnome.
 - **`aim: 1` with `up`** points the barrel straight ahead, `up` radians above level. The legs go on walking.
 - **`person.muzzle()`** is where the barrel ends, or the point of a knife. Start the flash and the bullet there.
@@ -122,6 +129,47 @@ replay looks the same. `walked` is the way they went, not the speed: with it, fe
 - **`tint(r, g, b)`** is for one person: a flash when hit, or the light where they stand.
 - **`people.make(who, { headless: true })`** leaves the head out, for a view through their own eyes: hang the person on the camera, and the
   hands hold the gun as everybody's do. `headless: 'legs'` leaves only the legs, for a kick: show it for as long as `kick` lasts.
+
+## Animals
+
+A German shepherd, a bulldog, two cats, and a dragon that flies and breathes fire. Name them for `people-art`, like a weapon. They come only when you ask
+for one by name: no crowd, role or random gang ever has one in it.
+
+```js no-run
+const dog = people.make({ animal: 'german-shepherd' }, { moves: ['sit', 'bark'] })
+dog.move({ time, walked, pace: 1.6 })                       // it runs
+dog.move({ time, walked, pace: 1, swing: 0.45 })            // it bites. Add upper: true to an act, and it walks on meanwhile
+dog.move({ time, act: 'sit', at: time / 1.67 % 1 })
+console.log(await people.animals())                         // every one in the art folder, with its moves: how long, and when a blow lands
+```
+
+They move by the same numbers as people, and `hurt`, `down`, `talk` and `glance` work too. A dog barks for `talk`.
+
+| Animal | Walks, runs at, in squares a second | `swing` | Lands at | More moves |
+| --- | --- | --- | --- | --- |
+| `german-shepherd`, `bulldog` | 0.5, 2.5 and 0.4, 2 | `bite` | 0.45 | `sit`, `sleep`, `bark`, `howl`, `sneak`, `jump`, `swim`, `fetch`, `play-bow` |
+| `tabby-cat`, `longhair-cat` | 0.3, 1 | `bite` | 0.50 | The same. `bark` is a meow |
+| `ember-dragon` | 0.8, and it does not run | `attack` | 0.57 | `claw` 0.47, `slam` 0.52, `fire-breath`, `roar`, `take-off`, `fly-flap`, `fly-glide`, `land` |
+
+- **Speeds** are those at which the legs look natural. Faster is fine: the paws keep up with `walked`.
+- **They hold and wear nothing.** `sit` with a height, `kneel`, `duck`, `prone` and `aim` are for people.
+- **The dragon is 3 m high,** and 7 m wide with its wings open. `take-off` ends 2.3 m over the floor, `fly-flap` and `fly-glide` stay there, and `land` comes
+  down again. To fly higher, lift `root.position.y`.
+- **Sprite sheets** of an animal work like those of a person. The fire is not in them.
+
+A dragon breathes fire with `people-fire`, a small module of its own. It draws a stream of flames in one draw call, and works for a flamethrower too.
+
+```js no-run
+import { flames } from '@xcartridge/people-fire'
+const Fire = flames(THREE), fire = new Fire({ flat: style === 'comic' })      // flat has hard edges and an ink line
+scene.add(fire)
+// Every frame, `at` goes from 0 to 1 in 3.1 seconds:
+dragon.move({ time, act: 'fire-breath', at })
+if (at > 0.1 && at < 0.4) fire.blow(dragon.muzzle(), way, seconds)            // from the mouth, along a direction of length 1
+fire.update(seconds)
+```
+
+The fire hits nobody. Your rules say who stands in it.
 
 ## Main Street
 
@@ -159,6 +207,8 @@ Let your rules decide when a blow lands, and make `at` reach that moment then. D
 | `kick-round`, `kick-spin` | 0.33 | `sword-stab` | 0.47 |
 | `dagger-stab`, `axe-swing` | 0.35 | `overhead` | 0.45 |
 | `hit` | 0.23 | `spear-stab` | 0.50 |
+| `monster-slam` | 0.44 | `monster-swipes` | 0.25 and 0.49 |
+| `monster-bite` | 0.31 | `monster-roar` | Never. It takes 2.7 seconds |
 
 - **`other-`** before a name does it with the other hand: `other-punch`.
 - **`knockback`** ends flat on the back, and `get-up` starts there. `moves/moves.json` in the art lists every move.
@@ -215,13 +265,37 @@ p.draw(pen, x, y)                                                 // x and y are
 `people.restyle('toon')` and `await people.setQuality('high')` change everybody while the game runs. `styleOf(era, art)` gives the style that
 goes with a town. The styles are `regular`, `comic`, `toon` and `mainstreet`. A cel town uses `toon`.
 
+A toon keeps its own face, painted flat. `toon: 'sitcom'` or `toon: 'wacky'` in `make` or `dealt` gives it a made-up one, like a television cartoon for
+grown-ups. Every seed gets another, and `person.who` keeps it for a save. `{ face: 'wacky', nose: 'long' }` chooses a part of it. This is for outfits, and
+not for ready-made people.
+
 A place in [noir](places.md#make-it-look-like-your-game) prints the people in it by itself. In a scene of your own, `noir: 'steel'` in `loadPeople` or
 `people.restyle('comic', 'steel')` prints each of them, and `makeSheets` takes `noir` for sprites.
 
-| | `low` | `medium` | `high` |
-| --- | --- | --- | --- |
-| Triangles for one person | 2,000 | 5,000 | 10,000 |
-| Pictures | Small | Small | Full size |
+| | `low` | `medium` | `high` | `ultra` |
+| --- | --- | --- | --- | --- |
+| Triangles for one person | 2,000 | 5,000 | 10,000 | 30,000 |
+| Good for | A crowd on a phone | A crowd | People you talk to | The hero, a boss, a portrait |
+
+A level the folder does not have becomes the best one it has.
+
+### A mix of levels
+
+Thirty people at `ultra` are 900,000 triangles, more than a whole city. So give each group its own level:
+
+```js no-run
+const people = await loadPeople({ THREE, GLTFLoader, renderer, quality: { all: 'low', hero: 'ultra', gang: 'medium' } })
+const ray = people.make({ look: 'west-sheriff', quality: 'hero' })
+const thug = people.make({ look: 'west-bandit', quality: 'gang' })
+const passer = people.make({ look: 'west-farmer' })          // Like `all`.
+await people.setQuality({ all: 'medium', hero: 'ultra', gang: 'high' })   // From the settings. Only those who change are made again.
+```
+
+- **The names are yours.** `quality` can also be a level, such as `quality: 'ultra'`. It then stays the same whatever the settings say.
+- **Copy only what you need:** `west-sheriff:ultra` brings the finer shape of one person, and works for ready-made people, animals, weapons, hats and
+  extras too.
+- **Full-size pictures of cloth and skin** come with `high` or `ultra` for everybody. They are heavy and hardly show, so one person does not bring them.
+- **The city samples do this.** The hero and the last boss are finer than the street.
 
 A person is one draw call in every style, and two with a weapon. `people.dispose()` gives back everything.
 
@@ -229,11 +303,12 @@ A person is one draw call in every style, and two with a weapon. `people.dispose
 
 Two licences cover these people, and both let you ship them in a game.
 
-- **Shapes and pictures** are free for any use (CC0), with one exception: the 16 people of the group Civilians, the goose, the frog, bigfoot and
-  the fridge. Use, change, share and sell those as you like, but do not train AI models with them.
+- **Shapes and pictures** are free for any use (CC0), except those of 58 people, nine weapons and the five animals that `SOURCES.txt` names. Among them are everyday
+  people of the 1950s to today, the soldiers of the 1940s, everybody of the wasteland, the werewolves and the reapers. Use, change, share and sell
+  those as you like, but do not train AI models with them.
 - **Skeletons and moves of 37 ready-made people** are Meshy's, such as those of the skeletons, zombies, robots and the goose. Each has a `licence`
-  line in `library/plugin.json` that says so. You can use them with their own character,
-  changed or not, in games and in packs of characters. Do not offer the skeletons or moves on their own, and do not put them on
-  characters that were not made with Meshy. [Meshy explains it here](https://help.meshy.ai/en/articles/900000394-animation-library-motion-and-ai-identifiers-what-your-license-covers).
+  line in `library/plugin.json` that names Meshy. You can use them with their own character, changed or not, in games and in packs of characters. Do
+  not offer the skeletons or moves on their own, and do not put them on characters that were not made with Meshy. The skeletons and moves of everybody
+  else, and of the animals, are free (CC0). [Meshy explains it here](https://help.meshy.ai/en/articles/900000394-animation-library-motion-and-ai-identifiers-what-your-license-covers).
 
 `people-art` copies `SOURCES.txt` next to the art. Keep it there.

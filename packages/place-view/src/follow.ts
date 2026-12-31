@@ -1,6 +1,6 @@
 // The camera over the shoulder. It knows walls, tall furniture and tall vehicles, takes the shoulder with more room, stays under
 // door frames, and never loses the one it follows: what still comes between the two is cut away.
-import { mapAt, TILE, walkable, type PlaceMap, type Region, type Spot } from '../../place-maps/src/places.js'
+import { groundAt, mapAt, TILE, walkable, type PlaceMap, type Region, type Spot } from '../../place-maps/src/places.js'
 import type { Eye } from './view.js'
 
 export type FollowOptions = {
@@ -71,7 +71,7 @@ export function makeFollow({ THREE, camera, renderer, look }: { THREE: any; came
       let top = 2.24
       for (let i = -2; i < 10 && top > 2; i++) if ([-0.25, 0, 0.25].some(o => frame(mix(x, who.x, i / 10) - s * o, mix(y, who.y, i / 10) + c * o))) top = 1.76
       cam.top = mix(cam.top, top, step(top < cam.top ? 30 : 4))
-      const z = clamp(1.74 + tight * 0.42 - Math.sin(clamp(pitch, -0.6, 0.22)) * cam.back - low, 0.35, at.door === null ? 99 : cam.top) + (who.z ?? 0)
+      const z = clamp(1.74 + tight * 0.42 - Math.sin(clamp(pitch, -0.6, 0.22)) * cam.back - low, 0.35, at.door === null ? 99 : cam.top) + (who.z ?? 0), high = Math.max(z, groundAt(map, x, y) + 0.4) // not inside a hill
       // Three lines, to the middle and to both sides, in steps too small to jump over the corner of a wall.
       let hidden = false
       for (const o of [-0.22, 0, 0.22]) for (let i = 0; i < 24 && !hidden; i++) hidden = wall(mix(x, who.x - s * o, i / 24), mix(y, who.y + c * o, i / 24))
@@ -82,7 +82,7 @@ export function makeFollow({ THREE, camera, renderer, look }: { THREE: any; came
       cam.fresh = false
       const half = Math.min((lens + tight * 14) * Math.PI / 360, (cam.down + cam.up) / 2)
       camera.fov = half * 360 / Math.PI
-      const eye = { x, y, z, yaw, pitch: clamp(pitch - 0.1 - tight * 0.3, half - cam.down, cam.up - half) }
+      const eye = { x, y, z: high, yaw, pitch: clamp(pitch - 0.1 - tight * 0.3, half - cam.down, cam.up - half) }
       look(eye)
       cut.normal.set(c, 0, s)
       cut.constant = hidden ? (0.24 - who.x * c - who.y * s) * (at.door === null ? 0.5 : 1) : 1e6

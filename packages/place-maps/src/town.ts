@@ -21,6 +21,7 @@ function spread(g, from, n, exclude) {
   const seen = new Set([from[1] * W + from[0]]), todo = [from], spots = [];
   while (todo.length) {
     const [x, y] = todo.pop();
+    // Not beside cover: a cart is longer than its tile.
     if (open.includes(g[y][x]) && ![-1, 0, 1].some(j => [-1, 0, 1].some(i => g[y + j]?.[x + i] === T.COVER)) && !exclude?.has(y * W + x) && x > 0 && y > 0 && x < W - 1 && y < H - 1) spots.push([x, y]);
     for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]])
       if (WALKABLE.has(g[b]?.[a]) && !seen.has(b * W + a)) { seen.add(b * W + a); todo.push([a, b]); }
@@ -80,6 +81,9 @@ const SETTINGS = {
   factory:  { indoor: true },
   camp:     { military: true },
   base:     { military: true },
+  battlefield: { battlefield: true },
+  forest:   { wilderness: true },
+  jungle:   { wilderness: true },
   downtown: { grid: true, street: 2, bw: 14, bh: 14, lot: [5, 8], tall: 0.6, fill: { low: 0.55, medium: 0.8, high: 1 } },
   city:     { grid: true, street: 3, bw: 20, bh: 14, lot: [6, 10], tall: 1, fill: { low: 0.65, medium: 0.85, high: 1 } },
   // Long narrow battle maps: one corridor with buildings down both sides, fought from end to end.
@@ -109,7 +113,7 @@ const CIVIC = {
 };
 const CIVIC_SIZES = { church: [9, 10, 8, 9], court: [9, 10, 7, 8], police: [7, 8, 6, 7], fire: [7, 9, 6, 7] };
 
-function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1 } = {}) {
+function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry' } = {}) {
   const S = SETTINGS[setting], strip = S.strip, area = SIZE_AREA[size];
   // In a strip the size is its length; how wide it is depends only on what runs down it.
   const W = Math.round((strip ? 112 : 72) * Math.sqrt(area));
@@ -162,6 +166,24 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
     }
   }
 
+  if (S.wilderness) {
+    const town = { seed, era, density, type:'village', setting, water:'none', size, condition:'intact',
+      terrain:setting==='jungle'?'jungle':'woodland', width:W, height:H, lot:null, tiles:g, buildings:[] };
+    wildernessMap(town,rand,int);
+    town.players = spread(g,town.spawns.A[0],16);
+    return town;
+  }
+
+  if (S.battlefield) {
+    const town = { seed, era, density, type:'village', setting, water, size, condition:'wartorn',
+      terrain:TERRAINS.includes(terrain) ? terrain : 'woodland', width:W, height:H, lot:null, tiles:g, buildings:[] };
+    battlefieldMap(town, rand, int, flooding);
+    const reserved = new Set();
+    g.forEach((row,y)=>row.forEach((t,x)=>{ if (t===T.PLAZA) reserved.add(y*W+x); }));
+    town.players = spread(g, town.spawns.A[0], 16, reserved);
+    return town;
+  }
+
   if (S.indoor) {
     const town = { seed, era, density, type, setting, water:'none', size, condition:'intact', width:W, height:H, lot:null, tiles:g, buildings:[] };
     factoryMap(town, int);
@@ -177,14 +199,23 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
       harborMap(town, rand, int, vehicles);
     } else if (S.industrial) {
       town.water = 'none';
-      industrialMap(town, rand, int, vehicles);
+      industrialMap(town, rand, int, vehicles, warehouses);
     } else militaryMap(town, rand, int, vehicles, road);
     if (condition === 'wartorn') damage(town.buildings, town.military, town.harbor);
+    // Fit interiors after damage so ruined shells keep their breaches and rubble.
+    if (S.industrial && warehouses) for (const b of town.buildings)
+      if (!b.ruined && openWorks(b)) fitWorks(town,b);
     // Long vehicles extend past their centre tile in walk mode.
     const occupied = new Set();
     for (const { x, y } of town.military?.vehicles || [])
       for (let d = -2; d <= 2; d++) occupied.add((y+d)*W+x);
     town.players = spread(g, town.spawns.A[0], 16, occupied);
+    // Spare vehicles leave last and give back the ground they stood on, so craters and starts stay put.
+    for (const [site, long] of [[town.military, 1], [town.industrial, 3]])
+      if (site) site.vehicles = site.vehicles.filter(({ x, y, spare }) => {
+        if (spare !== undefined) for (let r = y; r < y + long; r++) g[r][x] = spare;
+        return spare === undefined;
+      });
     return town;
   }
 
@@ -348,7 +379,7 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
       .map(([f, w]) => [at(f, W), at(f, W) + w - 1]);
     const overWater = c => crossings.some(([a, b]) => c >= a && c <= b);
     const lane = type === 'crossroads' ? [cx - 2, cx + 1] : null;
-    // The legs sit half a width either side of the middle, so two in a row share no straight line.
+    // The legs sit half a width and a sidewalk either side of the middle, so two in a row share no straight line.
     const home = 1 + depth + 2 * walk + 3, shift = (wide >> 1) + walk, tops = [], ends = [];
     for (let x = 0, side = rand() < 0.5 ? -1 : 1; x < W; side = -side) {
       let run = int(12, 18);
@@ -657,7 +688,7 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
 
   // Fewer vehicles (and carts and barrels) for slower machines: take them off the map itself, so
   // nothing invisible is left in the way. Station vehicles stay. Its own dice, so streets don't change.
-  const players = spread(g, spawns.A[0], 16);
+  const players = spread(g, spawns.A[0], 16); // before any vehicle goes, so the setting never moves a start
   if (vehicles < 1)
     for (let r = 0; r < H; r++)
       for (let c = 0; c < W; c++) {
@@ -792,10 +823,56 @@ function factoryMap(town, int) {
   town.spawns = {A:squad(1),B:squad(W-3)};
 }
 
-function industrialMap(town, rand, int, vehicles) {
+// The two production buildings and deep storage sheds have drive-through bays.
+// Keep a straight aisle between opposite doors, including the truck apron.
+const openWorks = b => b.kind==='factory' || (b.kind==='warehouse' && b.w>=12 && b.h>=10);
+function worksBay(b) {
+  const w = b.w>=18 ? 5 : 3;
+  return {x:b.door[0]-(w>>1),w};
+}
+
+function fitWorks(town,b) {
+  const {x,y,w,h}=b, end=x+w-1, south=y+h-1, bay=worksBay(b);
+  const f=b.hall={bay,ceiling:7,height:3.4,walkways:[],stairs:[],machines:[],posts:[]};
+  const g=town.tiles;
+  // Intact halls have continuous walls except at the two raised shutters.
+  for (let z=y;z<=south;z++) {
+    g[z][x]=g[z][end]=T.WALL;
+    if (z===y || z===south) {
+      g[z].fill(T.WALL,x,end+1);
+      g[z].fill(T.FLOOR,bay.x,bay.x+bay.w);
+    }
+  }
+  function place(list,r,tile) {
+    list.push(r);
+    for (let z=r.y;z<r.y+r.h;z++) g[z].fill(tile,r.x,r.x+r.w);
+  }
+  const deck = h>=11 && w>=12, paired = deck && w>=19;
+  if (deck) {
+    const top=y+Math.min(h-10,Math.floor(h*.35));
+    f.walkways.push({x:x+1,y:top,w:w-2,h:2});
+    for (const u of paired ? [x+1,end-2] : [x+1])
+      place(f.stairs,{x:u,y:top+2,w:2,h:6,up:-1},T.COVER);
+  }
+  // The wall-mounted bridge spans the aisle. Leave space to walk around
+  // each line and a clear landing at the bottom of each flight.
+  const pitch={low:7,medium:5,high:4}[town.density];
+  const gap=w<10 ? 0 : 1;
+  for (const [a,c] of [[x+(deck?4:1),bay.x-gap],[bay.x+bay.w+gap,end-(paired?3:0)]]) {
+    const width=c-a;
+    if (width<1) continue;
+    for (let z=y+2;z+2<south;z+=pitch) {
+      const paint=(town.seed+z+a)>>>0;
+      const kind=b.kind==='warehouse' || width<2 ? 'stock' : width<4 ? 'tank' : 'press';
+      place(f.machines,{kind,x:a,y:z,w:kind==='tank'?2:width,h:2,paint:paint%3},T.RAMPART);
+    }
+  }
+}
+
+function industrialMap(town, rand, int, vehicles, warehouses) {
   const {width:W,height:H,tiles:g,type} = town;
   const era = baseEra(town.era), modern = MOTOR.includes(era) || era==='future';
-  const site = town.industrial = {modern, tanks:[], cargo:[], gantries:[], vehicles:[]};
+  const site = town.industrial = {modern, warehouses, tanks:[], cargo:[], gantries:[], vehicles:[]};
   const fill = (x,y,w,h,t) => {
     for (let r=y; r<y+h; r++) g[r].fill(t,x,x+w);
   };
@@ -843,10 +920,12 @@ function industrialMap(town, rand, int, vehicles) {
   }
   freightYard(town,site,rand,int,left,front,east-left-1,room,true);
   for (const b of town.buildings.filter(b=>b.kind==='warehouse' && b.y>=front)) {
+    const bay=worksBay(b);
     for (let x=b.x+1; x<b.x+b.w-1; x+=4) {
-      if (rand()>=vehicles) continue;
+      const spare = rand()>=vehicles;
+      if (warehouses && openWorks(b) && x>=bay.x && x<bay.x+bay.w) continue;
       const y=b.y+b.h+1;
-      site.vehicles.push({name:modern?'truck':'cart',x,y});
+      site.vehicles.push({name:modern?'truck':'cart',x,y,...spare && {spare:g[y][x]}});
       fill(x,y,1,3,T.COVER);
     }
   }
@@ -1065,10 +1144,8 @@ function militaryMap(town, rand, int, vehicles, road) {
   for (let j = 0; j < lines; j++) for (let i = 0; i < bays; i++) {
     const x = yard.x+1+3*i, y = yard.y+2+6*j;
     const name = fleet[(i+j*bays)%fleet.length];
-    if (rand() < vehicles) {
-      fort.vehicles.push({ name, x, y });
-      g[y][x] = T.COVER;
-    }
+    fort.vehicles.push({ name, x, y, ...rand() >= vehicles && { spare: g[y][x] } });
+    g[y][x] = T.COVER;
   }
   for (let y = yard.y+1; y < yard.y+bh-1; y+=2) {
     const x = yard.x+bw-1;
@@ -1077,6 +1154,296 @@ function militaryMap(town, rand, int, vehicles, road) {
   }
   const squad = y => [[cx-1,y],[cx+1,y],[cx-1,y+1],[cx+1,y+1]];
   town.spawns = { A: squad(H-2), B: squad(cy-1) };
+}
+
+// A loop through two rock tunnels with a woodland trail across the middle.
+// Stamp the clearings first so changes to tree density never close a doorway.
+function wildernessMap(town, rand, int) {
+  const { width:W, height:H, tiles:g, buildings, setting, density } = town;
+  const heights = Array.from({length:H+1},()=>Array(W+1).fill(0));
+  const woods = town.wilderness = { heights, outcrops:[] };
+  const centre = W>>1, mid = H>>1;
+  const clear = new Set();
+  function clearing(x,y,rx,ry) {
+    for (let j=y-ry; j<=y+ry; j++) for (let i=x-rx; i<=x+rx; i++)
+      if (((i-x)/rx)**2+((j-y)/ry)**2<=1) clear.add(j*W+i);
+  }
+
+  function shelter(name,kind,cx,cy,face) {
+    const cave = kind==='cave', r = cave ? 3 : 2;
+    const door = [cx,cy+r*face], x=cx-r, y=cy-r;
+    const b = { name,kind,landmark:true,x,y,w:r*2+1,h:r*2+1,floors:1,door };
+    clearing(cx,cy,r+3,r+2);
+    for (let j=-r;j<=r;j++) for (let i=-r;i<=r;i++) {
+      const edge = Math.max(Math.abs(i),Math.abs(j))===r;
+      // Taper the cave mouths and leave a broad chamber between them.
+      const shoulder = cave && Math.abs(i)===2 && Math.abs(j)===2;
+      g[cy+j][cx+i] = edge || shoulder ? T.WALL : T.FLOOR;
+    }
+    g[door[1]][cx]=T.DOOR;
+    if (cave) {
+      b.exit=[cx,cy-r*face];
+      g[b.exit[1]][cx]=T.DOOR;
+    }
+    buildings.push(b);
+    return b;
+  }
+
+  const north = shelter('Trail hut','hut',centre+int(-3,3),Math.round(H*.13),1);
+  const south = [.31,.69].map((p,i)=>shelter(i?'East hut':'West hut','hut',
+    Math.round(W*p)+int(-2,2),H-1-Math.round(H*.13)+int(-1,1),-1));
+  const caves = [.18,.82].map((p,i)=>shelter(i?'East cave':'West cave','cave',
+    Math.round(W*p)+int(-2,2),mid+int(-1,1),1));
+  const [sx,sy] = north.door;
+  const hub = [centre+int(-3,3),mid+int(-1,1)];
+  // Keep the bends on the approach side of the hut and cave walls.
+  function trail([x,y],[u,v],minY=1,maxY=H-2) {
+    const dx=u-x, dy=v-y, length=Math.hypot(dx,dy);
+    const bend = (rand()-.5)*Math.min(7,length*.34);
+    const stamp = (a,b)=>{
+      if (g[b][a]===T.GRASS) g[b][a]=T.PATH;
+      clearing(a,b,1,1);
+    };
+    let a=x, b=y;
+    stamp(a,b);
+    for (let i=1,n=Math.ceil(length*2); i<=n; i++) {
+      const t=i/n, wave=bend*Math.sin(t*Math.PI*2)/length;
+      const c=Math.round(x+dx*t-dy*wave), d=Math.max(minY,Math.min(maxY,Math.round(y+dy*t+dx*wave)));
+      while (a!==c) { a+=Math.sign(c-a); stamp(a,b); }
+      while (b!==d) { b+=Math.sign(d-b); stamp(a,b); }
+    }
+  }
+  const fork=[sx,sy+4];
+  for (let y=sy+1;y<=fork[1];y++) g[y][sx]=T.PATH;
+  clearing(...fork,4,3);
+  const lower = [centre,Math.min(H-Math.round(H*.24),...south.map(b=>b.door[1]-1))];
+  for (const [i,cave] of caves.entries()) {
+    const approach = [south[i].door[0],south[i].door[1]-2];
+    trail(fork,[cave.exit[0],cave.exit[1]-2],sy+1,cave.exit[1]-1);
+    trail([cave.door[0],cave.door[1]+2],approach,cave.door[1]+1,south[i].door[1]-1);
+    trail(approach,lower,1,south[i].door[1]-1);
+  }
+  trail(fork,hub);
+  trail(hub,lower);
+  // The trail through each cave must continue straight out of both mouths.
+  for (const b of buildings) for (const [x,y] of [b.door,b.exit].filter(Boolean))
+    for (const i of [1,2]) g[y+(y===b.y?-i:i)][x]=T.PATH;
+
+  const squad = ([x,y]) => {
+    clearing(x,y,3,2);
+    return [-2,-1,1,2].map(i=>[x+i,y]);
+  };
+  town.spawns = { A:squad(fork), B:squad(lower) };
+
+  // Keep a margin around rock clusters so their silhouettes read through the trees.
+  for (let i=0;i<100 && woods.outcrops.length<W*H/380;i++) {
+    const x=int(4,W-5), y=int(4,H-5), r=int(1,2);
+    const cells=[];
+    for (let j=-r;j<=r;j++) for (let a=-r;a<=r;a++)
+      if (a*a+j*j<=r*r && (a===0 || j===0 || rand()<.55)) cells.push([x+a,y+j]);
+    if (cells.some(([u,v])=>clear.has(v*W+u) || g[v][u]!==T.GRASS)) continue;
+    for (const [u,v] of cells) g[v][u]=T.RAMPART;
+    woods.outcrops.push({x,y,r});
+    clearing(x,y,r+2,r+2);
+  }
+
+  const thick = { low:.10, medium:.19, high:.29 }[density] + (setting==='jungle' ? .045 : 0);
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++) {
+    const edge = Math.min(x,y,W-1-x,H-1-y);
+    const grove = Math.sin(x*.47+y*.2+town.seed)+Math.cos(y*.59-x*.23);
+    if (!edge || (g[y][x]===T.GRASS && !clear.has(y*W+x) && rand()<thick*(1+.43*grove))) g[y][x]=T.TREE;
+  }
+  // Fill isolated pockets of grass. Trails, doors and interiors must all be connected.
+  const seen = new Set([fork[1]*W+fork[0]]), queue=[fork];
+  for (const [x,y] of queue) for (const [a,b] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) {
+    if (!seen.has(b*W+a) && WALKABLE.has(g[b][a])) {
+      seen.add(b*W+a);
+      queue.push([a,b]);
+    }
+  }
+  for (let y=1;y<H;y++) for (let x=1;x<W;x++) {
+    if (g[y][x]===T.GRASS && !seen.has(y*W+x)) g[y][x]=T.TREE;
+    const distance = Math.min(...buildings.map(b=>Math.max(b.x-x,x-b.x-b.w,b.y-y,y-b.y-b.h)));
+    const slope = Math.min(x,y,W-x,H-y,distance-1,Math.hypot(x-sx,y-sy)-6);
+    if (slope<=0) continue;
+    const rise = 1+.52*Math.sin(.26*x+town.seed)+.54*Math.cos(.29*y+.14*x)+.4*Math.sin(.41*y-.16*x);
+    heights[y][x] = Math.round(Math.min(slope*.29,Math.max(0,rise))*100)/100;
+  }
+}
+
+// Pillboxes and towers a side: one, plus one for each mark the seed's roll reaches. Lower marks on larger maps.
+const BATTLE_POSTS = { small: [0.5, 1], standard: [0.33, 0.67], large: [0, 0.5], huge: [0, 0.25] };
+
+// Two opposing lines, each with rear-entry pillboxes, towers and three ways out of the trench.
+function battlefieldMap(town, rand, int, flooding) {
+  const { width:W, height:H, tiles:g, buildings } = town;
+  const depth = -.92, level = ['low','medium','high'].indexOf(town.density);
+  const heights = Array.from({length:H+1}, () => Array(W+1).fill(0));
+  const field = town.battlefield = { heights, trenches:{}, wet:{}, hills:[], towers:[], sandbags:[],
+    flooding:['mixed','wet'].includes(flooding) ? flooding : 'dry' };
+  const north = Math.round(H*.27), mid = W>>1;
+  // Its own dice, so the trenches, ruins and squads of a seed don't move. Both sides get the same number.
+  const posts = salt => {
+    const v = Math.sin((town.seed+1)*salt)*43758.5453;
+    return 1+BATTLE_POSTS[town.size].filter(mark => v-Math.floor(v)>=mark).length;
+  };
+  const pillboxes = posts(37.71), towers = posts(83.23);
+  town.spawns = {};
+  for (const side of [1,-1]) {
+    const row = y => side === 1 ? H-1-y : y;
+    const cx = Math.round(W*(side===1 ? .33 : .67)) + int(-2,2);
+    const rear = north-6;
+    // The squad's own pillbox, then one toward the far flank and one on the near flank.
+    [cx, ...[.28,.89].map(f => side===1 ? W-1-Math.round(W*f) : Math.round(W*f))].slice(0,pillboxes).forEach((px,n) => {
+      buildings.push({ kind:'pillbox', name:`Pillbox ${side===1?'A':'B'}${n ? n+1 : ''}`, landmark:true,
+        x:px-3, y:Math.min(row(rear),row(rear+4)), w:7, h:5, floors:1, door:[px,row(rear)] });
+      for (let i=-3; i<=3; i++) for (let j=0; j<=4; j++) {
+        const flank = Math.abs(i)===3;
+        // COVER marks a firing slit. Solid below eye height, open to sight.
+        g[row(rear+j)][px+i] = flank ? (j===2 ? T.COVER : T.WALL)
+          : j===0 ? (i===0 ? T.DOOR : T.WALL)
+          : j===4 ? (Math.abs(i)<=1 ? T.COVER : T.WALL) : T.FLOOR;
+      }
+    });
+    town.spawns[side===1?'A':'B'] = [-2,-1,1,2].map(i => [cx+i,row(rear-2)]);
+
+    // Each trench tile has its own NW, SW, SE, NE floor corners beneath the flat lip.
+    function dig(x,y,a=depth,b=depth,c=depth,d=depth) {
+      g[row(y)][x] = T.PATH;
+      field.trenches[row(y)*W+x] = side===1 ? [b,a,d,c] : [a,b,c,d];
+    }
+    const left = int(5,8), right = W-1-int(5,8);
+    const bend = [left+int(4,6), mid-int(4,6), mid+int(4,6), right-int(4,6)];
+    let y = north;
+    for (let x=left; x<=right; x++) {
+      dig(x,y);
+      if (bend.includes(x)) {
+        const target = y===north ? north+int(1,2) : north;
+        while (y!==target) { y+=Math.sign(target-y); dig(x,y); }
+      }
+    }
+    for (let i=0; i<2; i++) {
+      const a = i*depth/2, b = (i+1)*depth/2;
+      dig(left+i,north,a,a,b,b);
+      dig(right-i,north,b,b,a,a);
+      dig(mid,north+2-i,b,a,a,b);
+    }
+  }
+
+  // Which squares hold water, and how deep. The surface is waterLine in battlefield.js.
+  for (const [i,floor] of Object.entries(field.trenches))
+    if (Math.min(...floor)<-.7 && (field.flooding==='wet' || (field.flooding==='mixed' && i>=W*H/2)))
+      field.wet[i] = Math.round((-.7-Math.min(...floor))*100)/100;
+
+  // Leave a traversable apron around each broken shell, including on Small.
+  const count = 1+level+(W>=88 ? 1 : 0);
+  for (let n=0; n<count; n++) {
+    const w = int(5,7), h = int(5,7);
+    const x = Math.round(W*(.21+.58*(n+.5)/count)-w/2)+int(-1,1);
+    const y = Math.floor((H-h)/2)+int(-1,1);
+    const door = [x+(w>>1),y+h-1];
+    buildings.push({kind:'ruin', name:'Ruins', landmark:true, ruined:true, x,y,w,h,floors:1,door});
+    for (let j=0; j<h; j++) for (let i=0; i<w; i++) {
+      const edge = i===0 || j===0 || i===w-1 || j===h-1;
+      const breach = (j===0 && i===1) || (i===w-1 && j===h-2) || rand()<.26;
+      g[y+j][x+i] = !edge ? T.FLOOR : breach ? T.RUBBLE : T.WALL;
+    }
+    g[y][x+w-1] = g[y+1][x+w-1] = g[y][x+w-2] = T.WALL;
+    g[door[1]][door[0]] = T.DOOR;
+  }
+
+  // Platforms and straight stair runs, with an unobstructed approach from the rear.
+  // Between the pillboxes, then at the far end. Towers of one side share their rows (see fieldCorners).
+  for (const up of [1,-1]) for (const c of [Math.round(W*.43),Math.round(W*.72)+5,Math.round(W*.11)].slice(0,towers)) {
+    const x=(up>0 ? c : W-c)-1;
+    const y=up>0 ? north-4 : H-north+1;
+    const stairs={x:x+1,y:up>0 ? y-4 : y+3,w:1,h:4,up};
+    const tower={x,y,w:3,h:3,height:2.8,stairs};
+    field.towers.push(tower);
+    for (const r of [tower,stairs]) for (let j=r.y;j<r.y+r.h;j++)
+      g[j].fill(T.PLAZA,r.x,r.x+r.w);
+    // Low sandbag walls with a gap onto the deck stairs.
+    for (const d of [-1,1]) for (let i=2;i<5;i++) {
+      const a=x+1+d*i, b=y+1;
+      if (g[b][a]!==T.GRASS || buildings.some(p=>b>=p.y && b<p.y+p.h && Math.abs(p.door[0]-a)<5)) continue;
+      g[b][a]=T.COVER;
+      field.sandbags.push([a,b]);
+    }
+  }
+
+  // Waterways fit between the trench lines and the ruined buildings. A bridge
+  // always carries the middle ramp route, with alternate crossings on both flanks.
+  if (town.water==='river' || town.water==='canals') {
+    const river=town.water==='river';
+    const span=Math.max(1,Math.floor(H/2)-north-8);
+    const width=river ? Math.min(3,span) : 1;
+    const crossings=[Math.round(W*.19),mid,Math.round(W*.81)];
+    for (let x=0;x<W;x++) {
+      const meander=river ? Math.round((span-width)*(.5+.46*Math.sin(x*.19+town.seed))) : 0;
+      const start=north+3+meander;
+      const t=crossings.some(c=>x===c || x===c+1) ? T.BRIDGE : T.WATER;
+      for (let y=start;y<start+width;y++) {
+        g[y][x]=t;
+        if (!river) g[H-1-y][x]=t;
+      }
+    }
+  } else if (town.water==='lake') {
+    const rx=W*.072, ry=H*.115;
+    for (let y=0;y<H;y++) for (let x=0;x<W;x++)
+      if (((x-W*.84)/rx)**2+((y-H*.5)/ry)**2<1+.09*Math.sin(x+y) && g[y][x]===T.GRASS) g[y][x]=T.WATER;
+  } else if (town.water==='coast') {
+    for (let y=0;y<H;y++) g[y].fill(T.WATER,0,2+Math.round(.5+.49*Math.sin(y*.39+town.seed)));
+  }
+
+  // Broad flanking hills and lower ridges behind the lines. Cap the grade
+  // approaching foundations, the trench lips and the edge of the map.
+  for (const s of [-1,1]) {
+    const x = Math.round(W*(s<0 ? .13 : .87));
+    field.hills.push({x:x+int(-1,1), y:(H>>1)+int(-2,2), rx:W*.15, ry:H*.28, peak:int(26,35)/10},
+      {x:Math.round(W*(s<0 ? .24 : .76)), y:Math.round(H*(s<0 ? .12 : .88)), rx:W*.21, ry:H*.16, peak:int(17,26)/10});
+  }
+  for (let y=1; y<H; y++) for (let x=1; x<W; x++) {
+    if ([g[y][x],g[y-1][x],g[y][x-1],g[y-1][x-1]].some(t=>t!==T.GRASS)) continue;
+    for (const p of field.hills) {
+      const r2 = ((x-p.x)/p.rx)**2 + ((y-p.y)/p.ry)**2;
+      if (r2<1) heights[y][x] += p.peak*(1-r2)**2;
+    }
+    heights[y][x] = Math.round(heights[y][x]*100)/100;
+  }
+  for (const dir of [1,-1]) for (let y=dir>0?1:H-1; y>0 && y<H; y+=dir)
+    for (let x=dir>0?1:W-1; x>0 && x<W; x+=dir)
+      heights[y][x] = Math.min(heights[y][x], .48+Math.min(heights[y-dir][x], heights[y][x-dir]));
+
+  // Shell holes share the ground mesh. Keep trench entrances and foundations clear.
+  for (let i=0; i<W*H*(.006+level*.004); i++) {
+    const x=int(3,W-3), y=int(north-1,H-north+1);
+    if (g.slice(y-2,y+2).some(r=>r.slice(x-2,x+2).some(t=>t!==T.GRASS))) continue;
+    for (const r of [y-1,y]) for (const c of [x-1,x]) g[r][c]=T.CRATER;
+    heights[y][x] -= .28;
+  }
+}
+
+function fieldCorners(town,x,y) {
+  const {heights:h, trenches} = town.battlefield || town.wilderness;
+  if (town.battlefield && town.tiles[y][x]===T.PLAZA) {
+    const inRow=r=>y>=r.y && y<r.y+r.h;
+    const tower=town.battlefield.towers.find(t=>inRow(t) || inRow(t.stairs));
+    const s=tower.stairs;
+    if (inRow(tower)) return Array(4).fill(tower.height);
+    const step=tower.height/s.h;
+    const a=(s.up>0 ? y-s.y : s.y+s.h-y)*step;
+    const b=a+s.up*step;
+    return [a,b,b,a];
+  }
+  return trenches?.[y*town.width+x] || [h[y][x],h[y+1][x],h[y+1][x+1],h[y][x+1]];
+}
+
+// Interpolate the two rendered triangles on either side of the NW-SE diagonal.
+function groundHeight(town,x,y) {
+  if (!town.battlefield && !town.wilderness) return 0;
+  const i=Math.floor(x), j=Math.floor(y), u=x-i, v=y-j;
+  const [a,b,c,d]=fieldCorners(town,i,j);
+  return a*(1-Math.max(u,v)) + c*Math.min(u,v) + (u>v ? d*(u-v) : b*(v-u));
 }
 
 // Find recreation space after placement. Only grass and scattered trees are eligible.
@@ -1117,6 +1484,24 @@ function sportsParks(town) {
 // Bresenham line of sight. Endpoints are ordered so A sees B exactly when B sees A.
 function lineOfSight(town, ax, ay, bx, by) {
   if (by < ay || (by === ay && bx < ax)) [ax, ay, bx, by] = [bx, by, ax, ay];
+  if (town.battlefield || town.wilderness) {
+    const on = (t,x,y) => x>=t.x && x<t.x+t.w && y>=t.y && y<t.y+t.h;
+    const decks = (town.battlefield?.towers || []).filter(t=>on(t,ax,ay) || on(t,bx,by));
+    const eye = groundHeight(town,ax+.5,ay+.5)+.72, end = groundHeight(town,bx+.5,by+.5)+.72;
+    const steps = 4*Math.max(Math.abs(bx-ax),Math.abs(by-ay));
+    for (let i=1; i<steps; i++) {
+      const f=i/steps, x=ax+.5+(bx-ax)*f, y=ay+.5+(by-ay)*f;
+      const tile=town.tiles[Math.floor(y)][Math.floor(x)], ray=eye+(end-eye)*f;
+      if (decks.some(t=>on(t,x,y))) continue; // a sentry leans over the rail, so their own deck hides nothing
+      if (groundHeight(town,x,y)>=ray || tile===T.TREE || tile===T.RAMPART || tile===T.WALL) return false;
+      if (tile===T.COVER) {
+        if (ray<.54) return false;
+        const low=town.battlefield.sandbags.some(([u,v])=>u===Math.floor(x) && v===Math.floor(y));
+        if (!low && ray>.91 && ray<1.54) return false;
+      }
+    }
+    return true;
+  }
   const dx = Math.abs(bx - ax), dy = -Math.abs(by - ay), sx = ax < bx ? 1 : -1, sy = ay < by ? 1 : -1;
   let x = ax, y = ay, err = dx + dy;
   while (x !== bx || y !== by) {
@@ -1128,4 +1513,4 @@ function lineOfSight(town, ax, ay, bx, by) {
   return true;
 }
 
-export { DRAWN, baseEra, CIVIC, generate, lineOfSight, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA };
+export { DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA };

@@ -12,8 +12,8 @@ const HALF = Math.PI / 2, mix = (a, b, t) => a + (b - a) * t, clamp = (n, a, b) 
 const TALL = 1.5
 /** Who each fighter is: somebody of the people library or a character of our own, what is in their hand, and how large they are. */
 const BONES = './art/people/skeleton.glb', LOOKS = {
-  knight: { who: { look: 'castle-knight', weapon: 'sword' }, shield: true }, archer: { who: { look: 'castle-archer', weapon: 'bow' } },
-  healer: { who: { look: 'medieval-monk', weapon: 'lantern', dye: [0.03, 2.6] }, tint: [1.2, 1.05, 0.75] }, scout: { who: { look: 'castle-assassin', weapon: 'dagger', dye: [0.1, 3] }, tint: [1.65, 1.2, 2] },
+  knight: { who: { look: 'castle-knight', weapon: 'sword', quality: 'lead' }, shield: true }, archer: { who: { look: 'castle-archer', weapon: 'bow', quality: 'lead' } },
+  healer: { who: { look: 'medieval-monk', weapon: 'lantern', dye: [0.03, 2.6], quality: 'lead' }, tint: [1.2, 1.05, 0.75] }, scout: { who: { look: 'castle-assassin', weapon: 'dagger', dye: [0.1, 3], quality: 'lead' }, tint: [1.65, 1.2, 2] },
   thug: { who: { look: 'medieval-bandit', weapon: 'arming-sword' }, hood: true }, bowman: { who: { look: 'medieval-bandit', weapon: 'bow', dye: [0.45, 1.2] }, hood: true },
   brute: { who: { look: 'medieval-cutthroat', weapon: 'double-axe' }, hood: true, size: 1.16 }, chief: { who: { look: 'castle-castle-guard', weapon: 'mace' }, shield: true, size: 1.1 },
   bones: { who: { file: BONES, weapon: 'arming-sword' } }, bonebow: { who: { file: BONES, weapon: 'bow' }, tint: [0.8, 1, 0.8] },
@@ -167,7 +167,7 @@ export async function painter(host, sight, look, quality, on) {
   }
 
   // ---- People, all of them from the SDK's people library and drawn the way the town is ----
-  const drawn = look => library.styleOf('medieval', STYLES[look][1].art), detail = quality => quality === 'high' ? 'medium' : quality
+  const drawn = look => library.styleOf('medieval', STYLES[look][1].art), detail = quality => ({ all: quality === 'high' ? 'medium' : quality, lead: { low: 'medium', medium: 'high', high: 'ultra' }[quality] })
   const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer, art: './art/townspeople/', style: drawn(look), quality: detail(quality), weapons: { lantern: held(own.lantern, 'mage', [0, 0.75]) } })
   /** Those without a name, for the street, the shops and the houses. The habit is the healer's. */
   const townsfolk = folk.dealt({ era: 'medieval', role: 'civilian', count: 18, seed: 12 }).filter(who => who.look !== LOOKS.healer.who.look)

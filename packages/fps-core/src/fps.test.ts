@@ -181,6 +181,32 @@ describe('running, kneeling, dodging and kicking', () => {
   })
 })
 
+describe('slopes', () => {
+  // The same map with the corners of every cell written out. Flat ground has to play exactly as it does without them.
+  const tilt = (w: World, corner: (x: number, y: number) => number): World => { const { width, height, floors } = w.map, slopes: number[] = []
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (const [i, j] of [[0, 0], [0, 1], [1, 1], [1, 0]]) slopes.push(floors[y * width + x] + corner(x + i, y + j))
+    return makeWorld({ ...w, map: { ...w.map, floors: floors.map((f, c) => f + (slopes[c * 4] - f + slopes[c * 4 + 2] - f) / 2), slopes } }) }
+  const rows = ['############', '#s...#.....#', '#..........#', '#....r..t..#', '#..........#', '############']
+  it('of nothing change nothing', () => {
+    const flat = worldOf(rows, { heights: ['000000000000', '000000000000', '000011000000', '000012000000', '000000000000', '000000000000'] }), same = tilt(flat, () => 0), a = createState(flat, 4), b = createState(same, 4)
+    for (let i = 0; i < 900; i++) { const input = { y: Math.sin(i / 40), x: Math.cos(i / 55), turn: Math.sin(i / 23) / 20, fire: i % 90 < 8 }; step(flat, a, input); step(same, b, input) }
+    expect(b).toEqual(a)
+  })
+  it('are walked up and down without a hop, by players and by foes, and stop a level shot', () => {
+    const w = tilt(worldOf(['##############', '#s..........r#', '##############'], { foes: { rat: { ...foes.rat, speed: 0.05 } } }), x => Math.max(0, 2 - Math.abs(x - 7) * 0.5)), s = createState(w, 1)
+    expect(trace(w, s, { x: 1.5, y: 1.5, z: 1 }, { x: 12.5, y: 1.5, z: 1 })).toMatchObject({ what: 'floor', x: 5, z: 1 })
+    expect(trace(w, s, { x: 1.5, y: 1.5, z: 2.1 }, { x: 12.5, y: 1.5, z: 2.1 }).what).toBeNull()
+    let top = 0, air = 0
+    const { state } = { state: s }; s.foes[0].mode = 'broken'
+    for (let i = 0; i < 260 && state.player.x < 11; i++) { step(w, s, { y: 1 }); top = Math.max(top, s.player.z); if (s.player.vz) air++ }
+    expect(s.player.x).toBeGreaterThan(10.9); expect(top).toBeCloseTo(2, 1); expect(air).toBe(0)
+    // Back at the start, the rat comes over the hill.
+    const t = createState(w, 1), high: number[] = []; t.foes[0].mode = 'walk'
+    for (let i = 0; i < 600 && t.foes[0].x > 3; i++) { step(w, t); high.push(t.foes[0].z) }
+    expect(Math.max(...high)).toBeCloseTo(2, 1); expect(t.foes[0].x).toBeLessThan(4)
+  })
+})
+
 describe('sight and shots', () => {
   it('walls, shut doors and ledges stop a line, and it says where', () => {
     const w = worldOf(['########', '#s.D..t#', '#...#..#', '########'], { heights: ['00000000', '00000000', '00400000', '00000000'] }), s = createState(w, 1)

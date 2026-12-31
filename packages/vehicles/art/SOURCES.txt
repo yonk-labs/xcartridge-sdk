@@ -1,0 +1,3 @@
+vehicles     built, painted and packed in code from the real measurements for the people builder, CC0
+             Use them for anything. They carry no party symbols and no unit badges.
+flat.js      from the people builder, MIT. See LICENSE.txt

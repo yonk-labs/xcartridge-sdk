@@ -26,7 +26,7 @@ const executablePath = process.env.CHROMIUM_PATH || [chromium.executablePath(),
   ...(existsSync(cache) ? readdirSync(cache).sort().reverse().map(d => join(cache, d, 'chrome-linux64/chrome')) : [])].find(existsSync)
 const browser = await chromium.launch({ executablePath, args: ['--enable-gpu', '--use-angle=gl-egl', '--ignore-gpu-blocklist'] })
 try {
-  for (const [name, options] of [['desk', { viewport: { width: 1300, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }]]) {
+  await Promise.all([['desk', { viewport: { width: 1300, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }]].map(async ([name, options]) => {
     const context = await browser.newContext(options), page = await context.newPage(), errors = [], phone = name === 'phone'
     page.setDefaultTimeout(20000)
     page.on('pageerror', e => errors.push(e.message)); page.on('response', r => { if (r.status() >= 400) errors.push(r.url()) })
@@ -129,6 +129,23 @@ try {
     await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: window.mapTable.eye.yaw + Math.PI * 0.8, pitch: -0.45 })); await page.waitForTimeout(300) // turned to look back over the hall
     await shot('catwalk'); assert.equal(await page.evaluate(() => window.mapTable.eye.z), climbed, 'the walker stands on the catwalk')
     await page.selectOption('[data-key=setting]', 'factory'); await settled(); await shot('factory'); assert.match(await where(), /^Modern factory/); assert.ok(await colours() > 60, 'the factory is drawn')
+    // Ground with hills: over the edge of a trench with the button or the space bar, and out again.
+    await page.selectOption('[data-key=setting]', 'battlefield'); await settled(); await shot('battlefield'); assert.match(await where(), /^Modern battlefield/); assert.ok(await colours() > 60, 'the battlefield is drawn')
+    assert.deepEqual([await page.locator('[data-key=flooding]').isVisible() || phone, await page.locator('[data-key=halls]').isVisible()], [true, false])
+    await tools(true); await page.selectOption('[data-key=flooding]', 'wet'); await settled(); await press('#walk'); await settled(); await tools(false)
+    const edge = await page.evaluate(async () => {
+      const { places } = await import('./sdk.js'), { eye, region } = window.mapTable, { map, town } = region(), W = town.width
+      for (const c of Object.keys(town.battlefield.trenches).map(Number)) {
+        const x = (c % W) * 2 + 1, y = Math.floor(c / W) * 2 + 1, over = places.vault(map, { x, y }, 0, -1)
+        if (over && places.groundAt(map, x, y) < -1.8) { Object.assign(eye, { x: over.x, y: over.y, z: over.z, yaw: Math.PI / 2, pitch: -0.3 }); return over.z }
+      }
+    })
+    const jump = async text => { await page.waitForFunction(t => !document.querySelector('#use').hidden && document.querySelector('#use').textContent === t, text); if (phone) await press('#use'); else await page.keyboard.press('Space'); await page.waitForTimeout(700); return page.evaluate(() => window.mapTable.eye.z) }
+    assert.ok(await jump('Jump down') < -1.8, 'in the trench'); await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: -Math.PI / 2 }))
+    assert.ok(Math.abs(await jump('Climb out') - edge) < 0.4, 'and out again'); await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: Math.PI / 2, pitch: -0.35 })); await shot('trench'); await tools(true)
+    for (const setting of ['camp', 'harbor', 'forest', 'jungle']) { await page.selectOption('[data-key=setting]', setting); await settled(); await shot(setting); assert.ok(await colours() > 60, `the ${setting} is drawn`) }
+    await page.selectOption('[data-key=setting]', 'industrial'); await page.selectOption('[data-key=halls]', 'open'); await settled(); await shot('halls')
+    assert.ok(await page.evaluate(() => window.mapTable.region().town.buildings.some(b => b.hall)), 'the halls are open')
     // Three places asked for at once leave one standing.
     assert.equal(await page.evaluate(async () => {
       const { view, region, here } = window.mapTable, v = view(), r = region(), door = r.doors.find(d => d.place).id
@@ -144,5 +161,5 @@ try {
     assert.deepEqual(errors, [])
     await context.close()
     console.log('maps', name, 'ok')
-  }
+  }))
 } finally { await browser.close(); server.close(); rmSync(work, { recursive: true, force: true }) }

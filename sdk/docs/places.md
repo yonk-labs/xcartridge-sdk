@@ -34,13 +34,15 @@ console.log(checkRegion(region).length)                                  // => 0
 | Option | Choices |
 | --- | --- |
 | `era` | `medieval`, `castle`, `japan`, `west`, `victorian`, `fifties`, `nineties`, `modern`, `future`, and seven that are drawn: `mainstreet` (a cartoon town of the 1950s with thirty shops of its own), `comic` (a city of the 1970s in ink), `comicmedieval`, `comicjapan`, `comicfuture`, `cel` (that city as a cartoon of the 1980s) and `toon` (the modern town in soft, bright colours) |
-| `setting` | `rural`, `town`, `downtown`, `city`, `harbor`, `industrial`, an army's `camp` or `base`, and three maps for a fight: a long `street` or `alley`, and the hall of a `factory` |
+| `setting` | `rural`, `town`, `downtown`, `city`, `harbor`, `industrial`, an army's `camp` or `base`, and maps for a fight: a long `street` or `alley`, the hall of a `factory`, a `battlefield`, a `forest` and a `jungle` |
 | `size` | `small`, `standard`, `large`, `huge` |
 | `type` | `village`, `crossroads`, `walled` |
 | `terrain` | `woodland`, `desert`, `jungle`: the ground and what grows there. Left out, it suits the era |
 | `water` | `none`, `river`, `canals`, `lake`, `coast` |
 | `condition` | `intact`, `wartorn`. Ruins have no door: you walk in from the street |
 | `civic` | `auto`, or a list of `church`, `court`, `police`, `fire` |
+| `flooding` | `dry`, `mixed`, `wet`: how many trenches of a battlefield have water in them |
+| `warehouses` | `true` opens the large halls of an `industrial` district, to walk through |
 | `vehicles` | 0 to 1, the share of parked vehicles, carts and barrels to keep |
 | `under` | What is underground. `[]` for nothing |
 | `inside` | A function that changes or locks what is behind a door |
@@ -50,7 +52,7 @@ Churches, fire stations and a few landmarks have no inside yet, so their `place`
 ### Harbors, factories, camps and bases
 
 These four have no homes. Their doors lead to what fits: offices, a fish market, a mess hall, an infirmary, an armory, a command room.
-Factories open in the eras that have them: see [below](#factories). Barracks and warehouses stay locked, because there is no such room yet.
+Factories open in the eras that have them: see [below](#factories). Barracks stay locked, because there is no such room yet. So do warehouses, unless you ask for [open halls](#open-halls).
 
 ```js
 import { makeRegion, placeAt } from '@xcartridge/places'
@@ -93,7 +95,52 @@ console.log(canSee(hall, me, { x: me.x, y: me.y, z: 0 }))                // => f
 - **`floorAt`** is all it takes to climb: it gives the height of the ground, of a step or of the catwalk. `deck.spots` has good places for a guard and for loot up there.
 - **As a job,** `withPlace` takes the kind `factory`. In an era without factories it throws, and names the eras that have them.
 - **As a map of its own,** `makeRegion({ era: 'nineties', setting: 'factory' })` is one large hall with a loading bay at each end that stands open, for two teams.
-  `spawns` has a start for each. Its catwalk is only there to be seen.
+  `spawns` has a start for each. `region.map.deck` is its catwalk.
+
+### Open halls
+
+With `warehouses: true` the warehouses, workshops and foundries of an `industrial` district have no door and no loading. The street runs in
+at one end and out at the other, past shelves or machines. The large ones have a catwalk.
+
+```js
+import { makeRegion, floorAt } from '@xcartridge/places'
+
+const yard = makeRegion({ seed: 5, era: 'modern', setting: 'industrial', warehouses: true })
+console.log(yard.town.buildings.filter(b => b.hall).length > 1)          // => true
+const { head, w } = yard.map.deck.stairs[0]                              // the top of the stairs
+console.log(floorAt(yard.map, head.x + w / 2, head.y + 0.5, 6) === yard.map.deck.height) // => true
+```
+
+- **From above** their roofs hide everybody. Give `createPlaceView` an `open` that is false for a building with a `hall`, and the roof is gone.
+- **In a game that is out,** leave the option as it was. It changes where people can walk.
+
+### Battlefields, forests and jungles
+
+These three have ground that goes up and down, and no doors: you walk into all that stands there.
+
+- **A `battlefield`** has two lines of trenches with one to three bunkers and watchtowers each, sandbags, wire, craters and ruins between them.
+- **A `forest` and a `jungle`** have winding trails, three huts, two caves you walk right through, and water to go round.
+
+```js
+import { makeRegion, groundAt, floorAt, vault, walkWay } from '@xcartridge/places'
+
+const field = makeRegion({ seed: 5, era: 'modern', setting: 'battlefield' })
+const me = { x: 71.5, y: 76.5, z: groundAt(field.map, 71.5, 76.5) }
+console.log(field.doors.length, me.z)                                    // => 0 0
+console.log(floorAt(field.map, me.x, me.y - 0.5, me.z))                  // => null
+
+const down = vault(field.map, me, 0, -1)                                 // a jump over the edge
+console.log(down.z < -1.8, vault(field.map, down, 0, 1).z === 0)         // => true true
+console.log(walkWay(field.map, field.start, down).length > 1)            // => true
+```
+
+- **Heights are in squares,** as everywhere. `groundAt` is the height of the ground, and `floorAt` follows it in small steps.
+- **`floorAt` is null at the bank of a trench.** Offer a jump there with `vault`, which gives the spot on the other side, or null when there is
+  no bank. Every trench also has ramps, so `walkWay` always finds a way on foot.
+- **`canSee`** knows the hills. A trench hides whoever is in it from the field, but not from a tower.
+- **`shooterMap`** hands the hills to the shooter rules as `slopes`. Nothing else changes for the game.
+- **`flooding`** puts water in the trenches, and `waterAt` says how deep it is at a point, in squares. Slow down whoever wades in it.
+- **With a camera that looks down,** use `open` as above, or the huts and bunkers hide who is inside.
 
 ### A street or an alley to fight through
 

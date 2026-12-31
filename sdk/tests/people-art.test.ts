@@ -44,10 +44,29 @@ test('a weapon names only the attacks that came along, and the others once they 
   const attacks = (wanted: string) => json(peopleFiles('sdk', 'medieval', wanted), 'library/plugin.json').weapons['arming-sword'].attacks
   expect(attacks('arming-sword')).toEqual(['sword-swing']); expect(attacks('arming-sword,slash-combo')).toEqual(['sword-swing', 'slash-combo'])
 })
+test('an animal comes by name with its own moves, and no era brings one by itself', () => {
+  const west = peopleFiles('sdk', 'west'), files = peopleFiles('sdk', 'west', 'german-shepherd'), names = files.map(([f]) => f), size = (l: typeof files) => l.reduce((n, [, data]) => n + data.length, 0)
+  expect(west.filter(([f]) => f.startsWith('beasts'))).toEqual([]); expect(size(west)).toBeLessThan(5.6e6); expect(size(files) - size(west)).toBeLessThan(6e5)
+  const { models } = json(files, 'beasts/plugin.json'); expect(Object.keys(models)).toEqual(['german-shepherd'])
+  expect(names.filter(f => f.startsWith('beasts/')).sort()).toEqual(['beasts/plugin.json', `beasts/${models['german-shepherd'].clips.file}`, ...['low', 'mid'].map(q => `beasts/${models['german-shepherd'].file.replace('{detail}', q)}`)].sort())
+  // The next run, for another era, keeps the dog.
+  const dir = tmpTestDir('sdk-people-dog-'); writePeople('sdk', 'west', dir, 'german-shepherd'); writePeople('sdk', 'japan', dir, 'tabby-cat')
+  expect(Object.keys(JSON.parse(readFileSync(join(dir, 'beasts/plugin.json'), 'utf8')).models).sort()).toEqual(['german-shepherd', 'tabby-cat'])
+})
+test('a monster brings its own first blow, and names the others only once they are there', () => {
+  const wolf = (wanted: string) => { const files = peopleFiles('sdk', 'west', wanted), { attack } = json(files, 'library/plugin.json').models['werewolf-alpha'].moves, there = json(files, 'moves/moves.json').moves; for (const m of attack) { expect(there[m]).toBeTruthy(); expect(files.map(([f]) => f)).toContain(there[m].file) } return attack }
+  expect(wolf('werewolf-alpha')).toEqual(['monster-swipes']); expect(wolf('werewolf-alpha,monster-bite')).toEqual(['monster-swipes', 'monster-bite'])
+  expect(peopleFiles('sdk', 'west').map(([f]) => f).filter(f => /monster/.test(f))).toEqual([])
+})
 test('the command writes them with their licence, and names what it does not know', () => {
   const dir = tmpTestDir('sdk-people-'), said = writePeople('sdk', 'west', dir)
   expect(said.bytes).toBeGreaterThan(3e6); expect(readFileSync(join(dir, 'SOURCES.txt'), 'utf8')).toMatch(/Two licences/); expect(existsSync(join(dir, 'LICENSE.txt'))).toBe(true)
   expect(() => peopleFiles('sdk', 'atlantis')).toThrow('Choose an era'); expect(() => peopleFiles('sdk', 'west', 'nobody')).toThrow('nobody')
+})
+test('one more weapon later leaves full-size pictures as they were, and a slip in a name is told', () => {
+  const dir = tmpTestDir('sdk-people-later-'), json = (f: string) => JSON.parse(readFileSync(join(dir, f), 'utf8')); writePeople('sdk', 'west', dir, 'high'); writePeople('sdk', 'japan', dir, 'knife')
+  expect(json('cloth/sheet.json').full).toBe(true); for (const [id, l] of Object.entries<any>(json('people/people.json'))) expect(existsSync(join(dir, `people/${l.from ?? id}.mid10.glb`)), id).toBe(true)
+  for (const slip of ['constructor', ':ultra', 'west-sheriff:toString']) expect(() => writePeople('sdk', 'west', tmpTestDir('sdk-people-slip-'), slip), slip).toThrow()
 })
 test('a second run adds to the folder, and what it had stays in the lists', () => {
   const dir = tmpTestDir('sdk-people-twice-'), looks = () => Object.keys(JSON.parse(readFileSync(join(dir, 'people/people.json'), 'utf8'))), ready = () => Object.keys(JSON.parse(readFileSync(join(dir, 'library/plugin.json'), 'utf8')).models)
@@ -56,6 +75,21 @@ test('a second run adds to the folder, and what it had stays in the lists', () =
   expect(looks()).toEqual(expect.arrayContaining(west)); expect(looks().length).toBeGreaterThan(west.length); expect(ready()).toEqual(['hazmat-zombie'])
   // High is for all of them, also those of the first run.
   expect(existsSync(join(dir, 'people/west-cowboy.mid10.glb'))).toBe(true)
+})
+test('one person can be finer than the others, and the lists say who', () => {
+  const files = peopleFiles('sdk', 'west', 'west-sheriff:ultra,hazmat-zombie:high,magnum-revolver:ultra,violet-blaster'), names = files.map(([f]) => f), looks = json(files, 'people/people.json'), { models, weapons } = json(files, 'library/plugin.json')
+  const of = (id: string) => names.filter(f => f.startsWith(`people/${id}.`)).map(f => f.split('.')[1]), all = ['low', 'mid', 'mid10', 'high']
+  expect([of('west-sheriff'), of('west-cowboy')]).toEqual([all, all.slice(0, 2)])
+  const levels = (e: any) => all.filter(q => q in e.tris)
+  expect([looks['west-sheriff'], looks['west-cowboy'], models['hazmat-zombie'], weapons['magnum-revolver'], weapons['violet-blaster']].map(e => levels(e).length)).toEqual([4, 2, 3, 4, 2])
+  // The heavy pictures only come for everybody.
+  const everybody = peopleFiles('sdk', 'west', 'ultra'), full = (l: typeof files) => [l.some(([f]) => f === 'cloth/cloth.webp'), l.some(([f]) => f === `skin/${looks['west-sheriff'].skin}.webp`), json(l, 'cloth/sheet.json').full]
+  expect([full(files), full(everybody)]).toEqual([[false, false, false], [true, true, true]]); expect(everybody.map(([f]) => f)).toContain('people/west-cowboy.high.glb')
+  const size = (l: typeof files) => l.reduce((n, [, data]) => n + data.length, 0); expect(size(peopleFiles('sdk', 'west', 'west-sheriff:ultra')) - size(peopleFiles('sdk', 'west'))).toBeLessThan(7e5)
+  expect(() => peopleFiles('sdk', 'west', 'west-sheriff:best')).toThrow('after it :high or :ultra')
+  // Whoever was fine stays fine after the next run.
+  const dir = tmpTestDir('sdk-people-fine-'), look = (id: string) => JSON.parse(readFileSync(join(dir, 'people/people.json'), 'utf8'))[id]; writePeople('sdk', 'west', dir, 'west-sheriff:ultra'); writePeople('sdk', 'japan', dir)
+  expect([levels(look('west-sheriff')).length, levels(look('west-cowboy')).length, levels(look('japan-ninja')).length]).toEqual([4, 2, 2])
 })
 test('no art command replaces a file that is not its own', () => {
   for (const [name, file, run] of [['town', 'LICENSE.txt', (d: string) => writeArt('sdk', 'west', d)], ['people', 'LICENSE.txt', (d: string) => writePeople('sdk', 'west', d)], ['icons', 'sword.webp', (d: string) => writeIcons('sdk', d, 'boots,sword')]] as const) {

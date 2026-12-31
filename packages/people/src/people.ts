@@ -5,7 +5,9 @@ import { proneOf } from './prone.js'
 
 /** `mainstreet` draws ready-made people like the cartoons of Main Street. Those are cartoons in every style. */
 export type PeopleStyle = 'regular' | 'comic' | 'toon' | 'mainstreet'
-export type PeopleQuality = 'low' | 'medium' | 'high'
+export type PeopleQuality = 'low' | 'medium' | 'high' | 'ultra'
+/** One level for everybody, or a mix: `{ all: 'low', hero: 'ultra', gang: 'medium' }`. The names are yours: put one in `quality` of whoever belongs to it. */
+export type PeopleMix = PeopleQuality | { all: PeopleQuality; [group: string]: PeopleQuality }
 /** Black, white, crimson and one more ink, by name or as a colour of your own. Only for people in a scene without a place view: a place in
  *  noir prints everybody in it already. */
 export type PeopleNoir = 'classic' | 'steel' | 'neon' | 'pulp' | `#${string}`
@@ -18,12 +20,20 @@ export type Want = {
   seed?: number
   /** One outfit by name, or a ready-made person by name. */
   look?: string; ready?: string
+  /** An animal by name instead: see `animals()`. It moves by the same numbers, and holds and wears nothing. */
+  animal?: string
   /** A character of your own instead: a GLB whose skeleton has the usual names, such as Mixamo's. It gets every move and weapon. */
   file?: string
   /** A weapon of the library in their hand. Townspeople carry none, whatever their outfit has. */
   weapon?: string | null
   /** Hats and extras of the library, by name: `['hat-pirate', 'addon-tesla']`. They fit anybody, a goose as well. One thing goes in each place. */
   wears?: string[]
+  /** How fine this one is drawn: a level, which stays whatever the settings say, or a group of the mix. Without one, or with a name the mix does not
+   *  have, they are drawn like `all`. Whoever the art folder does not have that fine gets the best there is. */
+  quality?: PeopleQuality | (string & {})
+  /** Another face for the style `toon`: `sitcom` has small eyes and a big nose, `wacky` has round eyes close together. Every seed gets one of its own.
+   *  Choose a part yourself with `{ face: 'wacky', nose: 'long' }`. It is for outfits, not for ready-made people, and other styles keep the usual face. */
+  toon?: 'sitcom' | 'wacky' | Record<string, unknown>
 }
 /** Who somebody is, as plain data for a save. Hand it back to `make` to get them again. */
 export type Who = Want & { look?: string; seed: number; build?: number; tall?: number; head?: string; dye?: [number, number]; toon?: Record<string, unknown> }
@@ -37,7 +47,7 @@ export type LivePerson = {
   arm(weapon: string | null): Promise<void>
   /** Puts on these hats and extras of the library, and takes off what is not in the list. */
   dress(wears: string[]): Promise<void>
-  /** Where the end of what they hold is, in the scene: a muzzle, the point of a knife, the head of an axe. Null for empty hands, or while they are on their way. */
+  /** Where the end of what they hold is, in the scene: a muzzle, the point of a knife, the head of an axe. The mouth of an animal. Null for empty hands, or while they are on their way. */
   muzzle(): any
   /** Holds something in the right hand. It must point along +z with its grip at 0. null puts it away. */
   hold(thing: any | null): void
@@ -83,7 +93,7 @@ export type LiveMove = {
   prone?: number
   /** 0 to 1, for somebody prone: the lower legs are up, for a wall close behind their feet. */
   shins?: number
-  /** Only the arms and the back do it. The legs go on walking or standing. */
+  /** Only the arms and the back do it, or the head and neck of an animal. The legs go on walking or standing. */
   upper?: boolean
 }
 export type CrowdWant = Want & {
@@ -97,7 +107,7 @@ export type PeopleOptions = {
   THREE: any; GLTFLoader: any; renderer: any
   /** The folder `xcartridge people-art` wrote. */
   art?: string
-  style?: PeopleStyle; quality?: PeopleQuality; noir?: PeopleNoir | null
+  style?: PeopleStyle; quality?: PeopleMix; noir?: PeopleNoir | null
   /** Metres in one unit of your scene. A square of `places` is 1.2. */
   unit?: number
   /** Things of your own to hold, in the form of `weapons.json`: `{ hold: 'one', grip: [x, y], v, f }`, upright, in millimetres. */
@@ -106,7 +116,7 @@ export type PeopleOptions = {
   mainstreet?: (given: any) => any
 }
 
-const LEVEL = { low: 'low', medium: 'mid', high: 'mid10' } as const, STYLES = ['regular', 'comic', 'toon', 'mainstreet']
+const LEVEL = { low: 'low', medium: 'mid', high: 'mid10', ultra: 'high' } as const, STYLES = ['regular', 'comic', 'toon', 'mainstreet']
 /** The library's era for an era of `places`. The drawn ones wear what their time wears. */
 export const eraOf = (era: string) => /^(comic|cel|toon)$/.test(era) ? 'modern' : era.replace(/^comic/, '')
 /** How people are drawn in a place of this era, with this `art` in its style. */
@@ -137,15 +147,19 @@ const BASIC = ['idle', 'talk', 'walk', 'jog', 'hit', 'fall']
 /** Which moves a person of this kind needs. `people-art` copies these, whoever is asked for. */
 export const movesFor = (kind = 'none') => [...BASIC, 'attack', ...AIMS[kind] ? ['aim'] : []]
 
+const NO_HANDS = 'An animal holds and wears nothing'
+
 /** Loads the people of one art folder. Then `make` gives somebody at once, `dealt` picks a crowd, and `restyle` and `setQuality` change everybody. */
 export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/people/', style = 'regular', quality = 'medium', noir = null, unit = 1.2, weapons = {}, mainstreet }: PeopleOptions) {
   const folder = art.replace(/\/?$/, '/'), lib = makeLibrary({ THREE, more: { GLTFLoader }, art: folder, mainstreet: mainstreet?.({ THREE }) })
   /** How one of them is drawn: a cartoon stays a cartoon, and an outfit of another era has no such body. */
   const artOf = (who: Who, how = style) => who.look && people.looks[who.look]?.art ? 'mainstreet' : how === 'mainstreet' && who.look ? 'toon' : how
-  const load = async () => { const all = await lib.People.load(renderer, folder, { texture: quality === 'high' ? 512 : 256 }); Object.assign(all.weapons, weapons); for (const h of Object.values<any>(all.holds)) h.attacks ??= [h.attack] /* an art folder from before 2.0.0-alpha.30 */; all.keep = keep; return all }
+  const load = async () => { const all = await lib.People.load(renderer, folder); Object.assign(all.weapons, weapons); for (const h of Object.values<any>(all.holds)) h.attacks ??= [h.attack] /* an art folder from before 2.0.0-alpha.30 */; all.keep = keep; return all }
   if (!STYLES.includes(style)) throw Error('style is one of ' + STYLES.join(', '))
   const inks = (n = noir) => n && (n[0] === '#' ? { palette: 'custom', accent: n } : n)
-  if (!LEVEL[quality]) throw Error('quality is one of ' + Object.keys(LEVEL).join(', '))
+  const mixed = (q: PeopleMix) => { const all = typeof q === 'string' ? { all: q } : { ...q }; for (const level of [all.all, ...Object.values(all)]) if (!Object.hasOwn(LEVEL, level ?? '')) throw Error('quality is one of ' + Object.keys(LEVEL).join(', ')); return all as { all: PeopleQuality; [group: string]: PeopleQuality } }
+  let mix = mixed(quality)
+  const levelOf = ({ quality: q }: Want): PeopleQuality => !q ? mix.all : Object.hasOwn(LEVEL, q) ? q as PeopleQuality : Object.hasOwn(mix, q) ? mix[q] : mix.all, detailed = (level: PeopleQuality) => level === 'high' || level === 'ultra'
   /** A weapon is kept out of its owner's body and the floor by turning the arm a little. How much takes a search of some milliseconds for each
    *  move, so it is done once for each shape, weapon and move, between frames. Until it is known a move goes without. */
   const arms = new Map<string, any[] | null>(), asked = new Map<string, { who: Who; names: Set<string> }>()
@@ -177,12 +191,13 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     }
   }
   let people = await load()
-  let extras: Promise<void> | null = null, queue: Promise<unknown> = Promise.resolve(), over = false
-  const alive = new Set<{ rebuild(): Promise<void>; redraw(): void; dispose(): void; mend(key: string, name: string, arm: any[]): void }>(), strides = new Map<string, Stride>()
+  let extras: Promise<void> | null = null, zoo: Promise<void> | null = null, queue: Promise<unknown> = Promise.resolve(), over = false
+  const alive = new Set<{ who: Who; rebuild(): Promise<void>; redraw(): void; dispose(): void; mend(key: string, name: string, arm: any[]): void }>(), strides = new Map<string, Stride>()
   const roomy = new WeakMap<object, unknown>(), unshaded = { value: new THREE.Color(1, 1, 1) }
   const score = (key: string) => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ h >>> 15, 0x2c1b3c6d); h = Math.imul(h ^ h >>> 12, 0x297a2d39); return ((h ^ h >>> 15) >>> 0) / 4294967296 }
   const fits = (w: Want) => { const era = w.era && eraOf(w.era); return Object.keys(people.looks).filter(id => { const l = people.looks[id]; return (!era || l.era === era) && (w.role ? l.role === w.role : l.role !== 'monster' || era === 'monsters') && (!w.sex || l.sex === w.sex) }) }
   const readyMade = () => extras ??= people.plugin('library').then(() => undefined, (e: Error) => { extras = null; throw e })
+  const beasts = () => zoo ??= people.plugin('beasts').then(() => undefined, (cause: Error) => { zoo = null; throw Error('There are no animals in the art folder. Name them for people-art', { cause }) })
 
   function wearable(names: string[] = []) {
     const lost = names.find(n => !people.gear[n]); if (lost) throw Error(`Nothing to wear is called ${lost}`)
@@ -190,7 +205,8 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
   }
 
   function whoIs(want: Want | Who): Who {
-    const { era, role, sex, ready, file, weapon, wears, seed = 1, look } = want, { build, tall, head, dye, toon } = want as Who, same = { ...era && { era }, ...role && { role }, ...sex && { sex }, ...weapon && { weapon }, ...wears?.length && { wears: [...wears] } }
+    const { era, role, sex, ready, file, animal, weapon, wears, seed = 1, look, quality } = want, { build, tall, head, dye, toon } = want as Who, same = { ...era && { era }, ...role && { role }, ...sex && { sex }, ...weapon && { weapon }, ...wears?.length && { wears: [...wears] }, ...quality && { quality } }
+    if (animal) { if (weapon || wears?.length) throw Error(NO_HANDS); return { animal, seed, ...quality && { quality } } }
     if (ready) return { ready, seed, ...same }
     if (file) return { file, seed, ...same }
     // Somebody saved whose outfit is gone turns into somebody like them.
@@ -198,21 +214,34 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     if (look && !known && !era && !role) throw Error(`Nobody is called ${look}`)
     const cartoon = known && people.looks[known].art
     if ((cartoon || era && eraOf(era) === 'mainstreet') && !mainstreet) throw Error('Main Street people come from a module of their own: loadPeople({ ..., mainstreet })')
-    const c = people.choose({ ...from, seed, ...cartoon && toon && { toon } })
+    // The face of a Main Street cartoon only fits one of those.
+    const c = people.choose({ ...from, seed, ...toon && (cartoon || typeof toon === 'string' || toon.face) && { toon } })
     return { ...same, look: c.look, seed, build: (known && build) || c.build, tall: (known && tall) || c.tall, head: known && head && people.looks[head] ? head : c.head, ...known && dye && { dye }, ...c.toon && { toon: c.toon } }
   }
 
-  type Acts = Map<string, { arms: any; legs: any; long: number; from: string }>
+  type Acts = Map<string, { arms: any; legs: any; long: number; from: string; since?: number }>
   const start = (p: any, clip: any) => { const a = p.mixer.clipAction(clip); a.setLoop(THREE.LoopRepeat).play(); a.setEffectiveWeight(0); return a }
+  /** What an animal has of its own for a move. It gallops where people jog. */
+  function beastly(p: any, name: string): string {
+    const { list, as } = p.clips, real = name === 'jog' ? as.run ?? 'run' : list[name] ? name : as[name]
+    if (!real) throw Error(`${p.config.name} has no move called ${name}`)
+    return real
+  }
   /** The moves somebody needs with what is in their hand, each in two halves, so that the arms can do one thing and the legs another. */
   async function learn(p: any, weapon: string | null, more: readonly string[]): Promise<Acts> {
     const kind = weapon ? people.weapons[weapon].hold : 'none', acts: Acts = new Map(), above = new Set<string>(), half = (clip: any, low: boolean) => start(p, new THREE.AnimationClip(`${clip.name} ${low ? 'legs' : 'arms'}`, clip.duration, clip.tracks.filter((t: any) => above.has(t.name.split('.')[0]) !== low)))
     // Everything over the hips is the upper half. Ready-made people have bone names of their own, so the skeleton is asked and not the name.
-    p.bones.spine_01.traverse((b: any) => above.add(b.name))
+    // Of an animal it is the neck and the head: up to where the front legs begin.
+    let top = p.beast ? p.bones.head : p.bones.spine_01
+    if (p.beast) while (top.parent.children.filter((b: any) => b.isBone).length < 2) top = top.parent
+    top.traverse((b: any) => above.add(b.name))
     await Promise.all([...movesFor(kind), ...more].map(async name => {
       const other = name.startsWith('other-'), plain = other ? name.slice(6) : name
-      const real = name === 'aim' ? AIMS[kind] : people.suit(plain, kind, weapon), clip = await p.fitted(real), own = other ? mirrored(p, clip) : clip
-      acts.set(name, { arms: half(own, false), legs: half(own, true), long: clip.duration, from: other ? '' : real })
+      // Monsters have blows of their own. A folder from before they had, or one without that move, gives them a punch.
+      const blow = plain === 'attack' && kind === 'none' && [p.habits.attack].flat().find((m?: string) => m && p.about(m))
+      const real = p.beast ? beastly(p, name) : name === 'aim' ? AIMS[kind] : blow || people.suit(plain, kind, weapon), clip = await p.fitted(real), own = other ? mirrored(p, clip) : clip
+      // A dog that is hit shakes itself, which takes four seconds. One turn of the head is enough for a flinch.
+      acts.set(name, { arms: half(own, false), legs: half(own, true), long: clip.duration, from: other ? '' : real, ...name === 'hit' && real === 'shake-off' && { since: 0.85, long: 0.6 } })
     }))
     return acts
   }
@@ -234,14 +263,18 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
 
   /** Somebody of the library itself, before they have learned to move by numbers. */
   async function bodyOf(who: Who, how = style, print = noir) {
+    if (who.animal) {
+      await beasts(); if (!people.models[who.animal]?.beast) throw Error(`No animal is called ${who.animal}`)
+      return people.model(who.animal, { quality: LEVEL[levelOf(who)], art: how, ...print && { noir: inks(print) } })
+    }
     // The ready-made people and the second half of the weapons come in one list, which most games never need.
     if (who.ready || who.wears || who.weapon && !people.weapons[who.weapon]) await readyMade()
-    if (who.ready && !people.models[who.ready]) throw Error(`Nobody ready-made is called ${who.ready}`)
+    if (who.ready && (!people.models[who.ready] || people.models[who.ready].beast)) throw Error(`Nobody ready-made is called ${who.ready}`)
     const weapon = who.weapon ?? null, gear = wearable(who.wears), more = { weapon, gear, ...print && { noir: inks(print) } }
     if (weapon && !people.weapons[weapon]) throw Error(`No weapon is called ${weapon}`)
     const p = await (who.ready || who.file
-      ? people.model(who.ready ?? who.file, { quality: LEVEL[quality], art: how, ...more })
-      : people.person({ look: who.look, seed: who.seed, build: who.build, tall: who.tall, head: who.head, dye: who.dye, ...who.toon && { toon: who.toon }, ...more, quality: LEVEL[quality], art: artOf(who, how) }))
+      ? people.model(who.ready ?? who.file, { quality: LEVEL[levelOf(who)], art: how, ...more })
+      : people.person({ look: who.look, seed: who.seed, build: who.build, tall: who.tall, head: who.head, dye: who.dye, ...who.toon && { toon: who.toon }, ...more, quality: LEVEL[levelOf(who)], art: artOf(who, how) }))
     if ((who.ready || who.file) && (how !== 'regular' || print)) await lib.drawn(p)
     return p
   }
@@ -249,21 +282,23 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     const p = await bodyOf(who), weapon = who.weapon ?? null; p.shape = shapeOf(who)
     const acts = await learn(p, weapon, more)
     // Every body has legs of its own length, so how far one round of steps goes is measured once for each.
-    const key = `${who.ready ?? who.file ?? who.look} ${who.tall ?? 1} ${weapon ? people.weapons[weapon].hold : ''}`
+    const key = `${who.animal ?? who.ready ?? who.file ?? who.look} ${who.tall ?? 1} ${weapon ? people.weapons[weapon].hold : ''}`
     if (!strides.has(key)) strides.set(key, { walk: strideOf(p, acts.get('walk')!), jog: strideOf(p, acts.get('jog')!) })
     return { p, acts, stride: strides.get(key)! }
   }
   /** What decides how a weapon goes past somebody: not their colours or their seed. */
-  const shapeOf = (who: Who) => ({ who: { ...who }, key: JSON.stringify([who.ready ?? who.file ?? who.look, who.build, who.tall, who.head, who.weapon]) })
+  const shapeOf = (who: Who) => ({ who: { ...who }, key: JSON.stringify([who.animal ?? who.ready ?? who.file ?? who.look, who.build, who.tall, who.head, who.weapon]) })
   /** Metres a foot goes back under the body in one round of a move, taken while it is on the ground. */
   function strideOf(p: any, { legs: act, long }: { legs: any; long: number }) {
-    const N = 64, feet = ['l', 'r'].map(n => p.bones['ball_' + n] ?? p.bones['foot_' + n]), at = Array.from({ length: N + 1 }, (_, i) => {
+    const N = 64, feet = p.beast ? Object.keys(p.bones).filter(n => /^(front|back)_(leg|toes)_tip_[lr]$/.test(n)).map(n => p.bones[n]) : ['l', 'r'].map(n => p.bones['ball_' + n] ?? p.bones['foot_' + n]), at = Array.from({ length: N + 1 }, (_, i) => {
       act.setEffectiveWeight(1); act.time = Math.min(i / N, 0.9999) * long; p.mixer.update(0); p.updateMatrixWorld(true)
       return feet.map(f => p.worldToLocal(f.getWorldPosition(new THREE.Vector3())))
-    }), low = [0, 1].map(s => Math.min(...at.map(f => f[s].y))), speeds: number[] = []
+    }), low = feet.map((_, s) => Math.min(...at.map(f => f[s].y))), speeds: number[] = []
     act.setEffectiveWeight(0)
-    for (let i = 1; i <= N; i++) for (const s of [0, 1]) if (at[i][s].y < low[s] + 0.025 && at[i - 1][s].y < low[s] + 0.025) speeds.push(at[i - 1][s].z - at[i][s].z)
-    return Math.max(0.3, speeds.sort((a, b) => a - b)[speeds.length >> 1] * N || 0)
+    for (let i = 1; i <= N; i++) for (const s of feet.keys()) if (at[i][s].y < low[s] + 0.025 && at[i - 1][s].y < low[s] + 0.025) speeds.push(at[i - 1][s].z - at[i][s].z)
+    // Paws brush the ground on their way forward too. So for an animal it is also how far each one goes back, for the part of the round that takes.
+    const back = p.beast ? feet.reduce((sum, _, s) => { const z = at.map(f => f[s].z), going = z.filter((v, i) => i && v < z[i - 1]).length; return sum + (Math.max(...z) - Math.min(...z)) / Math.max(1, going) * N / feet.length }, 0) : 0
+    return Math.max(0.3, back, speeds.sort((a, b) => a - b)[speeds.length >> 1] * N || 0)
   }
 
   /** Somebody, at once. They show when their files are there: `ready` tells when, or what is missing.
@@ -298,6 +333,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       body.p.root.traverse((m: any) => {
         if (!m.isSkinnedMesh || shared.has(m) || Array.isArray(m.material)) return
         const was = m.material, copy = was.clone()
+        copy.defines = was.defines // three.js leaves these out, and the cloth does not draw without them
         copy.onBeforeCompile = (s: any, r: any) => { was.onBeforeCompile(s, r); s.uniforms.shadeOfOne = shade }
         copy.customProgramCacheKey = () => was.customProgramCacheKey()
         shared.set(m, was); m.material = copy
@@ -327,13 +363,13 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       if (!body) return
       const { p, acts, stride } = body
       for (const [bone, q] of bent.splice(0).reverse()) bone.quaternion.copy(q)
-      const walked = num(m.walked) * unit / Math.max(0.01, root.scale.x), aim = acts.has('aim') ? clamp(num(m.aim)) : 0, prone = clamp(num(m.prone))
+      const walked = num(m.walked) * unit / Math.max(0.01, root.scale.x), aim = acts.has('aim') ? clamp(num(m.aim)) : 0, prone = p.beast ? 0 : clamp(num(m.prone))
       const mix = mixOf({ ...m, ...prone && { pace: num(m.pace) * (1 - prone) }, walked, aim }, stride, { idle: acts.get('idle')!.long, talk: acts.get('talk')!.long }), quick = gap > 0 && gap < 0.25 ? 1 - Math.exp(-gap * 26) : 1
       // One move runs into the next over a few frames. A jump in time shows the moment as it is.
-      for (const [name, { arms, legs, long }] of acts) {
+      for (const [name, { arms, legs, long, since = 0 }] of acts) {
         const x = mix.find(o => o.name === name), was = share.get(name) ?? [0, 0], now: [number, number] = [was[0] + ((x?.weight ?? 0) - was[0]) * quick, was[1] + ((x?.legs ?? 0) - was[1]) * quick]
         share.set(name, now)
-        for (const [i, act] of [arms, legs].entries()) { act.enabled = true; act.setEffectiveWeight(now[i] < 0.002 ? 0 : now[i]); if (x) act.time = Math.min(x.at, 0.9999) * long }
+        for (const [i, act] of [arms, legs].entries()) { act.enabled = true; act.setEffectiveWeight(now[i] < 0.002 ? 0 : now[i]); if (x) act.time = since + Math.min(x.at, 0.9999) * long }
       }
       p.mixer.update(0); p.strings()
       settle(m)
@@ -418,17 +454,19 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       p.bones.head.add(box)
     }
     async function arrive() {
-      const next = await build(who, moves)
+      const knew = new Set(arms.keys()), next = await build(who, moves)
       if (gone || over) return next.p.dispose()
       if (body) { paint(false); held?.removeFromParent(); worn?.removeFromParent(); round?.removeFromParent(); body.p.dispose() }
       bent.length = 0; share.clear(); body = next; room(); if (tinted) paint(true)
       if (headless) for (const n of headless === 'legs' ? ['spine_01'] : ['neck_01', 'head']) next.p.bones[n]?.scale.setScalar(0.001)
       move({ ...last }); inner.add(next.p); attach()
+      // What the search found while they were on the way came too early for `mend`.
+      for (const { from } of [...next.acts.values()]) { const { key } = next.p.shape, id = `${key} ${from}`, arm = arms.get(id); if (arm && !knew.has(id)) me.mend(key, from, arm) }
     }
     // One at a time, with a breath between, so a street that fills up does not hold a frame.
     const inTurn = () => { const turnOf = queue.then(arrive); queue = turnOf.then(() => {}, () => {}).then(() => new Promise(done => setTimeout(done))); return turnOf }
     const me = {
-      rebuild: inTurn,
+      get who() { return who }, rebuild: inTurn,
       redraw() { if (!body) return; paint(false); body.p.config.noir = inks(); body.p.art(artOf(who)); room(); if (tinted) paint(true) },
       mend(key: string, name: string, arm: any[]) {
         if (body?.p.shape.key !== key) return
@@ -438,10 +476,11 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
       dispose() { if (gone) return; gone = true; alive.delete(me); root.removeFromParent(); held?.removeFromParent(); worn?.removeFromParent(); if (body) { paint(false); body.p.dispose(); body = null } },
     }
     alive.add(me)
-    const ready = inTurn(); ready.catch(() => {})
+    const ready = inTurn(), handless = (thing: unknown) => { if (who.animal && thing) throw Error(NO_HANDS) }; ready.catch(() => {})
     return {
       who, root, ready, move, dispose: me.dispose,
       async arm(weapon) {
+        if (who.animal) return handless(weapon)
         if (weapon && !people.weapons[weapon]) await readyMade()
         if (weapon && !people.weapons[weapon]) throw Error(`No weapon is called ${weapon}`)
         const name = who.weapon = weapon
@@ -449,6 +488,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
         queue = arming.catch(() => {}); await arming
       },
       async dress(wears) {
+        if (who.animal) return handless(wears.length)
         await readyMade(); who.wears = wearable(wears)
         const dressing = queue.then(async () => {
           if (gone || !body || who.wears !== wears) return
@@ -460,9 +500,9 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
         })
         queue = dressing.catch(() => {}); await dressing
       },
-      muzzle() { inner.updateWorldMatrix(true, true); const gun = barrel(); return gun ? point.copy(gun.userData.end).applyMatrix4(gun.matrixWorld).clone() : null },
-      crown(thing) { round?.removeFromParent(); round = thing; if (body && round) fit(body.p) },
-      hold(thing) { held?.removeFromParent(); held = thing; attach() }, wear(thing) { worn?.removeFromParent(); worn = thing; attach() },
+      muzzle() { inner.updateWorldMatrix(true, true); if (body?.p.mouth) return body.p.mouth.getWorldPosition(new THREE.Vector3()); const gun = barrel(); return gun ? point.copy(gun.userData.end).applyMatrix4(gun.matrixWorld).clone() : null },
+      crown(thing) { handless(thing); round?.removeFromParent(); round = thing; if (body && round) fit(body.p) },
+      hold(thing) { handless(thing); held?.removeFromParent(); held = thing; attach() }, wear(thing) { handless(thing); worn?.removeFromParent(); worn = thing; attach() },
       tint(r, g, b) { shade.value.setRGB(r, g, b); if (!tinted && (r !== 1 || g !== 1 || b !== 1)) { tinted = true; paint(true) } },
     }
   }
@@ -483,16 +523,30 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     roles: (era?: string) => [...new Set(fits({ era }).map(id => people.looks[id].role))] as string[],
     looks: (want: Want = {}) => fits(want),
     async weapons() { await readyMade(); return Object.keys(people.weapons) },
-    async readyMade() { await readyMade(); return Object.keys(people.models) },
+    /** The ready-made people, or those with one tag: `civilian`, `soldier`, `monsters`, `werewolf`, `wasteland` and so on. */
+    async readyMade(tag?: string) { await readyMade(); return Object.keys(people.models).filter(id => !people.models[id].beast && (!tag || people.models[id].tags?.includes(tag))) },
+    /** The animals in the art folder, and the moves each has of its own: name them in `make`. A blow lands `strike` seconds into its move, so `at` is `strike / seconds` then. */
+    async animals() {
+      await beasts()
+      return Object.fromEntries(Object.entries<any>(people.models).filter(([, m]) => m.beast).map(([id, m]) => [id, { name: m.name, tags: m.tags, moves: m.clips.list }])) as Record<string, { name: string; tags: string[]; moves: Record<string, { label: string; loop: boolean; seconds: number; strike?: number | number[] }> }>
+    },
     /** The hats and extras anybody can wear, with the place each goes to. */
     async wears() { await readyMade(); return Object.fromEntries(Object.entries<any>(people.gear).map(([id, g]) => [id, { name: g.name, on: g.on }])) as Record<string, { name: string; on: string }> },
-    /** The moves that suit a weapon, best first. `swing` makes the first. Name the others in `make`, and in `people-art`. */
-    async attacks(weapon: string | null = null) { if (weapon && !people.weapons[weapon]) await readyMade(); if (weapon && !people.weapons[weapon]) throw Error(`No weapon is called ${weapon}`); return [...people.attacks(weapon)] as string[] },
+    /** The moves that suit a weapon, best first. Or how an outfit, somebody ready-made or an animal strikes without one. `swing` makes the first. Name the others in `make`, and in `people-art`. */
+    async attacks(name: string | null = null) {
+      if (name && !people.weapons[name] && !people.looks[name]) await readyMade()
+      if (!name || people.weapons[name]) return [...people.attacks(name)] as string[]
+      if (!people.looks[name] && !people.models[name]) await beasts().catch(() => {})
+      const who = people.looks[name] ?? people.models[name]
+      if (!who) throw Error(`No weapon is called ${name}, and nobody either`)
+      if (who.beast) return Object.keys(who.clips.list).filter(m => who.clips.list[m].strike !== undefined)
+      return [...new Set([who.moves?.attack ?? []].flat().filter((m: string) => people.moves[m] || who.clips?.list[m]).concat(people.attacks(null)))] as string[]
+    },
     /** Random fighters: a body, a hat, an extra and an odd weapon each. No part comes back before its list is used up. The same seed deals the same ones. */
     async fighters({ count, seed = 1, ...lists }: FighterWant): Promise<Who[]> {
       await readyMade()
       const gear = Object.keys(people.gear), hat = lists.hats ?? gear.filter(n => people.gear[n].on === 'head'), addon = lists.extras ?? gear.filter(n => people.gear[n].on !== 'head')
-      const body = lists.bodies ?? Object.keys(people.models), weapon = lists.weapons ?? Object.keys(people.weapons).filter(n => people.weapons[n].tags?.includes('odd'))
+      const body = lists.bodies ?? Object.keys(people.models).filter(n => !people.models[n].beast), weapon = lists.weapons ?? Object.keys(people.weapons).filter(n => people.weapons[n].tags?.includes('odd'))
       if (!body.length) throw Error('There is no body to deal. Copy ready-made people with people-art')
       people.kits.mix = { body, hat, addon, weapon }
       const none = Object.fromEntries(Object.entries({ hat, addon, weapon }).filter(([, l]) => !l.length).map(([k]) => [k, null]))
@@ -510,19 +564,24 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
     kit: { THREE, renderer, library: lib },
     /** Draws everybody in another style. `print` is noir over it, null for none, and stays as it was when you leave it out. */
     restyle(next: PeopleStyle, print = noir) { if (!STYLES.includes(next)) throw Error('style is one of ' + STYLES.join(', ')); style = next; noir = print; for (const p of alive) p.redraw() },
-    async setQuality(next: PeopleQuality) { if (!LEVEL[next]) throw Error('quality is one of ' + Object.keys(LEVEL).join(', ')); const old = people, bigger = (next === 'high') !== (quality === 'high'); quality = next
-      if (bigger) { people = await load(); extras = null }
-      await Promise.all([...alive].map(p => p.rebuild()))
-      if (bigger) clean(old)
+    /** One level for everybody, or a mix. Only those who change are made again. */
+    async setQuality(next: PeopleMix) {
+      const was = new Map([...alive].map(p => [p, levelOf(p.who)])); mix = mixed(next)
+      await Promise.all([...alive].filter(p => levelOf(p.who) !== was.get(p)).map(p => p.rebuild()))
+      // The full pictures go when nobody is left who shows them.
+      if (people.richly && ![...alive].some(p => detailed(levelOf(p.who)))) { const rich = people.richly; people.rich = people.richly = null; clean(rich, takeFull(people)) }
     },
-    dispose() { over = true; for (const p of [...alive]) p.dispose(); clean(people) },
+
+    dispose() { over = true; for (const p of [...alive]) p.dispose(); if (people.richly) clean(people.richly, []); clean(people, people.skins.values()) },
   }
 }
-/** The pictures everybody shares. */
-function clean(people: any) {
-  people.weave.dispose(); people.bits.dispose(); people.stubble.dispose()
+/** The skins in full size, taken out of the library. */
+const takeFull = ({ skins }: any) => [...skins.keys()].filter((k: string) => k.endsWith(' full')).map(k => { const skin = skins.get(k); skins.delete(k); return skin })
+/** Gives back pictures: those everybody shares, and the skins. */
+function clean(shared: any, skins: Iterable<any>) {
+  shared.weave.dispose(); shared.bits.dispose(); shared.stubble.dispose()
   // Pictures come as files. A cartoon's is drawn on the spot.
-  for (const s of people.skins.values()) Promise.resolve(s).then((m: any) => { m.map?.dispose(); m.bumpMap?.dispose(); m.dispose() }, () => {})
+  for (const s of skins) Promise.resolve(s).then((m: any) => { m.map?.dispose(); m.bumpMap?.dispose(); m.dispose() }, () => {})
 }
 export type People = Awaited<ReturnType<typeof loadPeople>>
 

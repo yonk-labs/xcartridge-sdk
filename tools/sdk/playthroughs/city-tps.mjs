@@ -505,7 +505,7 @@ async function desk({ context, url, code, assert }) {
   await press(rest, [])
   assert.deepEqual(seen, { walks: true, turns: true, fires: true }, 'the gamepad plays')
   // Down on the knees, down on the ground, up to the knees and up again: with the gamepad, then with the keys.
-  const low = async () => { await page.waitForTimeout(80); const p = (await view()).run.fps.player; return p.flat ? 2 : p.duck ? 1 : 0 }, stances = []
+  const low = async () => { await page.waitForTimeout(80); await page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) }); /* a busy computer draws slower than 80 ms */ const p = (await view()).run.fps.player; return p.flat ? 2 : p.duck ? 1 : 0 }, stances = []
   if (await low()) { await press(rest, [13]); await press(rest, []) }
   for (const b of [13, 14, 13, 13]) { await press(rest, [b]); await press(rest, []); stances.push(await low()) }
   for (const k of ['KeyC', 'KeyZ', 'KeyC', 'KeyC']) { await page.keyboard.press(k); stances.push(await low()) }

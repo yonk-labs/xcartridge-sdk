@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0-alpha.31",
+  "version": "2.0.0-alpha.32",
   "modules": {
     "contracts": {},
     "opponents": {},
@@ -228,6 +228,28 @@
     "people-mainstreet": {
       "seeds": [
         "people/src/mainstreet"
+      ]
+    },
+    "people-fire": {
+      "seeds": [
+        "people/src/fire",
+        "people/src/flames"
+      ]
+    },
+    "vehicles": {
+      "seeds": [
+        "vehicles/src/vehicles",
+        "fps-core/src/fps",
+        "common/src/rng"
+      ]
+    },
+    "vehicles-view": {
+      "seeds": [
+        "vehicles/src/view",
+        "vehicles/src/engine",
+        "vehicles/src/vehicles",
+        "fps-core/src/fps",
+        "common/src/rng"
       ]
     },
     "sprites": {

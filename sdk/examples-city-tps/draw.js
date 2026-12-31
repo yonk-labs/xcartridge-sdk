@@ -15,7 +15,7 @@ const LOOKS = {
   spitter: { who: { ready: 'toxic-zombie' }, idle: 'zombie-idle', does: { lob: 'zombie-yell' }, made: SLIME },
   hulk: { who: { ready: 'brute-zombie' }, size: 1.06, idle: 'zombie-idle', does: { brute: 'overhead' }, made: SLIME },
   trooper: { who: { ready: 'swat-officer', weapon: 'smg' } }, grenadier: { who: { ready: 'special-forces', weapon: 'grenade' }, does: { lob: 'overhead' } },
-  captain: { who: { ready: 'armoured-trooper', weapon: 'm4' }, size: 1.05 },
+  captain: { who: { ready: 'armoured-trooper', weapon: 'm4', quality: 'lead' }, size: 1.05 },
   subject: { who: { file: './art/people/subject.glb' }, size: 1.3, does: { brute: 'overhead', lob: 'cast-burst', shoot: 'cast-blast' }, made: ICE },
 }
 /** How far through a move an attack is when the warning starts, just before it lands, when it lands, and at its end. */
@@ -603,7 +603,7 @@ export function bossOf(run) {
   return f ? { name: FOES[f.kind].name, part: f.hp / worldOf(run).foes[f.kind].hp } : null
 }
 /** How people are drawn in each look, and how finely. They are never many or close enough to need the finest. */
-const inked = look => library.styleOf('nineties', STYLES[look][1].art), detail = quality => quality === 'high' ? 'medium' : quality
+const inked = look => library.styleOf('nineties', STYLES[look][1].art), detail = quality => ({ all: quality === 'high' ? 'medium' : quality, lead: { low: 'medium', medium: 'high', high: 'ultra' }[quality] })
 /** Somebody who has not done anything yet. */
 const still = () => ({ walked: Math.random(), pace: 0, aim: 0, legs: 0, back: false, bent: null, hit: -1e9, struck: -1e9, shot: -1e9, fell: 0, seed: Math.random() * 9 })
 /** A thing of our own in the form the people library holds: corners in millimetres, then faces by colour. */

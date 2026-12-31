@@ -8,7 +8,7 @@ import { ALLEYS, FOES, S, WEAPONS, alleyOf, groundOf, kings, placeOf } from './r
 const HALF = Math.PI / 2, mix = (a, b, t) => a + (b - a) * t, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 /** Who everybody is: somebody of the people library, what is in their hand, and what they wear on their head. */
 const CAST = {
-  dee: { who: { ready: 'scout' } },
+  dee: { who: { ready: 'scout', quality: 'lead' } },
   punk: { some: ['nineties-street-thug', 'nineties-grunge-kid', 'fifties-greaser', 'modern-hooded-thug'] },
   blade: { who: { ready: 'crimson-renegade', weapon: 'knife' } },
   bottler: { who: { look: 'nineties-skater', weapon: 'bottle' } },
@@ -19,7 +19,7 @@ const CAST = {
   deuce: { who: { ready: 'leather-guardian', weapon: 'bottle' }, crown: 1 },
   moose: { who: { look: 'seventies-biker' }, crown: 1, antlers: true },
   lady: { who: { ready: 'roxy', weapon: 'gold-lid' }, crown: 1 },
-  king: { who: { ready: 'old-boss', weapon: 'cane' }, crown: 1.4 },
+  king: { who: { ready: 'old-boss', weapon: 'cane', quality: 'lead' }, crown: 1.4 },
 }
 /** The move of each blow and how far through it the blow lands. What shows before that is the warning. */
 const ACTS = {
@@ -86,7 +86,7 @@ export async function painter(host, look, quality) {
     shovel: { ...upright(partsOf('tool-shovel')), grip: [0, 0.14] }, pan: { ...upright(partsOf('pan'), (x, y, z) => [y, z + 0.185, x]), grip: [0, 0.05] },
     cane: { ...upright(own.cane, (x, y, z) => [x, 0.95 - y, z]), grip: [0, 0.12] }, lid: strapped('#9aa7b2'), 'gold-lid': strapped('#f2c53d'),
   }
-  const drawn = look => library.styleOf('modern', STYLES[look][1].art), detail = quality => quality === 'high' ? 'medium' : quality
+  const drawn = look => library.styleOf('modern', STYLES[look][1].art), detail = quality => ({ all: quality === 'high' ? 'medium' : quality, lead: { low: 'medium', medium: 'high', high: 'ultra' }[quality] })
   const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer, art: './art/townspeople/', style: drawn(look), quality: detail(quality), weapons })
   // Everybody is made ready before the first fight, so nobody comes late to one. The town loads at the same time: `show` waits for both.
   const gather = () => folk.prepare(Object.values(CAST).flatMap(c => c.some?.map(look => ({ look })) ?? [c.who]).map(who => ({ who, moves: MOVES })))

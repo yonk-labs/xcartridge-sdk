@@ -1,7 +1,7 @@
 // The 3D picture of a region from `place-maps`, for a game that draws every frame. It only reads the rules.
 // Everything handed in is in small squares (1.2 m), on the street and inside. Map x and y become scene x and z.
 import { makeEngine } from './engine.js'
-import { mapAt, placeAt, walkable, PLACE_KINDS, PLACE_LIGHTS, PLACE_LOOKS, type Building, type PlaceMap, type Region, type Spot } from '../../place-maps/src/places.js'
+import { groundAt, mapAt, placeAt, walkable, PLACE_KINDS, PLACE_LIGHTS, PLACE_LOOKS, type Building, type PlaceMap, type Region, type Spot, type Town } from '../../place-maps/src/places.js'
 import { makeFollow, type FollowOptions } from './follow.js'
 import { checkStyle, noirParts, ROOM_SURFACES, roomParts, roomStyle, type PlaceStyle, type SurfaceStyle } from './style.js'
 
@@ -27,7 +27,8 @@ export type ViewOptions = {
   /** Your own look: sky, haze, colours, surfaces, lamps and models. Start from one of STYLES. */
   style?: PlaceStyle
   /** Leaves houses out of the picture, for a camera from the side or from above. The rules still have them. Their size is in small squares.
-   *  In the setting `factory` it is asked about the hall, and leaves out its roof and upper walls. */
+   *  In the setting `factory` it is asked about the hall, and leaves out its roof and upper walls. On a battlefield, in a forest
+   *  and with open halls all roofs go as soon as it leaves out one of those you can walk into. */
   open?: (house: Building, region: Region) => boolean
 }
 /** Where the camera is, in small squares and radians. A yaw of 0 looks right along the map, a quarter turn looks down it. */
@@ -171,9 +172,10 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (at.getX(i) + x0) / tile, (at.getZ(i) + z0) / tile)
     plane.setAttribute('color', new THREE.BufferAttribute(new Float32Array(uv.count * 3).map((_, i) => colour.toArray()[i % 3]), 3))
     const mesh = new THREE.Mesh(plane, material)
-    mesh.position.set(x0, -0.62, z0)
+    mesh.position.set(x0, region.map.land ? -1.48 : -0.62, z0) // below the floor of a trench
     mesh.receiveShadow = false
     world.group.add(mesh)
+    return world.dress(mesh) // A town without a meadow has not fetched its picture.
   }
   // The ways underground: a manhole in the street, or a timber frame over steps in open ground.
   function hatches() {
@@ -184,7 +186,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     }
     for (const d of region.doors) if (d.hatch) {
       const g = new THREE.Group()
-      g.position.set(d.tile[0] + 0.5, 0, d.tile[1] + 0.5)
+      g.position.set(d.tile[0] + 0.5, groundAt(region.map, d.spot.x, d.spot.y) / 2, d.tile[1] + 0.5)
       if (d.place?.kind === 'sewer') {
         const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 20), new THREE.MeshStandardMaterial({ color: '#3c4044', metalness: 0.5, roughness: 0.6 }))
         lid.position.y = 0.055
@@ -230,10 +232,13 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       else {
         // Another town, or the room a game was opened in. The engine's own cleaning knows neither rooms nor hatches.
         drop(world.group); world.group = null
-        const hall = next.town.factory, roofless = !!hall && !!leaveOut?.({ name: 'Factory', kind: 'factory', landmark: true, floors: 1, x: hall.left * 2, y: hall.front * 2, w: (hall.right - hall.left + 1) * 2, h: (hall.back - hall.front + 1) * 2, door: [hall.left * 2, hall.bay * 2] }, next)
-        const drawing = { ...next.town, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
+        const hall = next.town.factory
+        let roofless = !!hall && !!leaveOut?.({ name: 'Factory', kind: 'factory', landmark: true, floors: 1, x: hall.left * 2, y: hall.front * 2, w: (hall.right - hall.left + 1) * 2, h: (hall.back - hall.front + 1) * 2, door: [hall.left * 2, hall.bay * 2] }, next)
+        const drawing: Town & { art?: string; open?: Set<Building> } = { ...next.town, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
+        // Those you walk into keep their walls and floor, and lose the roof.
+        for (const b of drawing.open ?? []) if (next.map.land || b.hall) { roofless = true; drawing.open!.delete(b) }
         await engine.show3d(host, drawing, !roofless, light, quality, plants ?? (engine.artOf(drawing) ? 'off' : { high: 'lush', medium: 'simple', low: 'off' }[quality]), 0, Number(style.exaggerate ?? 0))
-        land()
+        await land()
         hatches()
         daylight()
         flashes(true)
