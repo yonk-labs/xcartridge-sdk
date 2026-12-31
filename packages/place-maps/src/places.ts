@@ -107,6 +107,9 @@ export type RegionOptions = {
   flooding?: 'dry' | 'mixed' | 'wet'
   /** Opens the large halls of a factory district, so you walk through them from yard to yard. They have no door then. */
   warehouses?: boolean
+  /** Where police cars and fire engines wait. `grass`, the usual, finds some of them no place in a paved street. `kerb` parks them there too, and never two where
+   *  they block a road. It is the better choice for a new game. It moves things in a map, so a game that is out already keeps what it has. */
+  stations?: 'grass' | 'kerb'
   /** The ground around a harbor, a factory district, a camp, a base or a battlefield. It changes the picture and how thick the trees stand. */
   terrain?: 'woodland' | 'desert' | 'jungle'
   size?: 'small' | 'standard' | 'large' | 'huge'

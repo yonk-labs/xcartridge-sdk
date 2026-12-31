@@ -374,7 +374,9 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   // Another tab took the save while the locker was open. The game stops, instead of going on without saving.
   await page.locator('#offer').tap(); await screen('goods'); await takeOver(page); await page.locator('[data-key="bag shell"]').tap(); await page.locator('.it-card .it-main').tap()
   await page.waitForFunction(() => document.querySelector('#save.bad')); await shut(); await screen('paused')
-  await jump('12-door', { until: `${at('street')} && rules.offer(s.run)?.kind === 'enter' && !rules.offer(s.run).shut` }); await takeOver(page); await page.locator('#offer').tap(); await page.waitForFunction(() => document.querySelector('#save.bad')); await screen('paused')
+  await jump('12-door', { until: `${at('street')} && rules.offer(s.run)?.kind === 'enter' && !rules.offer(s.run).shut` }); await takeOver(page)
+  // The game saves by itself every few seconds as well. When that comes before the tap it has stopped already, and the button is gone.
+  await page.locator('#offer').tap({ timeout: 6000 }).catch(() => {}); await page.waitForFunction(() => document.querySelector('#save.bad')); await screen('paused')
   await jump('13-boss', { until: "s.run.fps.foes.some(f => f.kind === 'subject' && f.phase === 1) && s.run.fps.marks.length > 1" })
   // A fight in real time.
   await page.evaluate(() => { window.gaps = []; let last = 0; const each = now => { if (last) window.gaps.push(now - last); last = now; requestAnimationFrame(each) }; requestAnimationFrame(each) })

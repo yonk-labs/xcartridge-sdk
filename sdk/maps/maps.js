@@ -42,7 +42,8 @@ try {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), styleName = () => Object.keys(STYLES).find(n => same(STYLES[n], style)) ?? (same(style, {}) ? '' : 'mine')
 const options = () => ({ seed: asked.seed, era: asked.era, setting: asked.setting, size: asked.size, ...(asked.type !== 'any' && { type: asked.type }), ...(asked.terrain !== 'any' && { terrain: asked.terrain }), ...(asked.water !== 'none' && { water: asked.water }),
   ...(asked.condition !== 'intact' && { condition: asked.condition }), ...(asked.vehicles !== '1' && { vehicles: Number(asked.vehicles) }), ...(asked.density !== 'medium' && { density: asked.density }),
-  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }) })
+  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }),
+  ...(['downtown', 'city', 'street'].includes(asked.setting) && { stations: 'kerb' }) }) // what is picked here is for a new game
 const light = () => asked.light === 'lightning' ? 'storm' : asked.light, noir = () => typeof style.noir === 'string' ? { ink: style.noir } : style.noir
 const own = () => ({ id: 'my-place', name: title(asked.kind), place: { kind: asked.kind, size: asked.room, seed: asked.dig, ...(asked.look && { look: asked.look }), ...(asked.lamps && { light: asked.lamps }) } })
 

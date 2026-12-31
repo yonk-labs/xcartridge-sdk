@@ -43,6 +43,7 @@ console.log(checkRegion(region).length)                                  // => 0
 | `civic` | `auto`, or a list of `church`, `court`, `police`, `fire` |
 | `flooding` | `dry`, `mixed`, `wet`: how many trenches of a battlefield have water in them |
 | `warehouses` | `true` opens the large halls of an `industrial` district, to walk through |
+| `stations` | `'kerb'` parks police cars and fire engines at paved streets too. Best for a new game. It changes the map of a seed, so leave it out of a game that is out |
 | `vehicles` | 0 to 1, the share of parked vehicles, carts and barrels to keep |
 | `under` | What is underground. `[]` for nothing |
 | `inside` | A function that changes or locks what is behind a door |

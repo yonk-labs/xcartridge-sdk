@@ -2,6 +2,17 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.33
+
+Added:
+
+- **`stations: 'kerb'`** in `makeRegion` parks police cars and fire engines at paved streets too, and never two where they block a road. It is the better choice for a new
+  game, so the map page uses it. Without it every map stays as it was.
+
+Fixed:
+
+- **Sunlit roofs were almost black** in towns at Medium and High. They show their colour now, and flat ground still has no stripes. Maps and saves are the same.
+
 ## 2.0.0-alpha.32
 
 Added:

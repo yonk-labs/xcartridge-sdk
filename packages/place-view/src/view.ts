@@ -243,8 +243,6 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
         daylight()
         flashes(true)
         sun.castShadow = quality !== 'low'
-        // A shadow needs an offset of a little more than one dot of its picture, or flat ground gets stripes. Dots grow with the map.
-        sun.shadow.normalBias = 1.2 * 2 * sun.shadow.camera.right / sun.shadow.mapSize.x
       }
       map = null
       engine.freeRoom()

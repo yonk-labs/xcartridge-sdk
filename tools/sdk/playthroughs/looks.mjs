@@ -32,8 +32,8 @@ export async function titleLooks({ page, assert, screen }) {
   const label = page.locator('[data-option=look] b'), first = await label.textContent()
   await screen('title')
   for (let now = '', i = 0; now !== first; i++) {
-    await page.waitForTimeout(500) // The curtain fades.
-    const seen = await colours(page)
+    let seen = 0
+    for (let i = 0; i < 12 && seen <= 20; i++) { await page.waitForTimeout(500); seen = await colours(page) } // The curtain fades, slowly on a busy computer.
     assert.ok(seen > 20, `${now || first}: the title has a view behind it, ${seen} colours`)
     await page.locator('#settings-open').tap(); await screen('settings')
     await page.locator('[data-option=look]').tap(); now = await label.textContent()

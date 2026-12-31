@@ -113,7 +113,7 @@ const CIVIC = {
 };
 const CIVIC_SIZES = { church: [9, 10, 8, 9], court: [9, 10, 7, 8], police: [7, 8, 6, 7], fire: [7, 9, 6, 7] };
 
-function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry' } = {}) {
+function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry', stations = 'grass' } = {}) {
   const S = SETTINGS[setting], strip = S.strip, area = SIZE_AREA[size];
   // In a strip the size is its length; how wide it is depends only on what runs down it.
   const W = Math.round((strip ? 112 : 72) * Math.sqrt(area));
@@ -598,22 +598,27 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
   }
 
   // Police cars and fire engines wait at the kerb nearest their station, leaving a lane free.
-  const isRoad = (c, r) => g[r]?.[c] === T.ROAD;
-  for (const b of buildings) {
-    if (!MOTOR.includes(base) || (b.civic !== 'police' && b.civic !== 'fire')) continue;
-    const [dx, dy] = b.door;
-    let best;
-    for (let r = dy - 9; r <= dy + 9; r++)
-      for (let c = dx - 9; c <= dx + 9; c++) {
-        const d = Math.hypot(c - dx, r - dy);
-        const near = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-        // Grass or road on every side, so it can never stand across a path or a door.
-        if (isRoad(c, r) && (!best || d < best.d) && near.every(([x, y]) => isRoad(c + x, r + y) || g[r + y]?.[c + x] === T.GRASS)
-          && near.some(([x, y]) => !isRoad(c + x, r + y) && isRoad(c - x, r - y)))
-          best = { c, r, d };
-      }
-    if (best) { g[best.r][best.c] = T.COVER; b.parking = [best.c, best.r]; }
-  }
+  const isRoad = (c, r) => g[r]?.[c] === T.ROAD, near = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const parkStations = fits => {
+    for (const b of buildings) {
+      if (b.parking || !MOTOR.includes(base) || (b.civic !== 'police' && b.civic !== 'fire')) continue;
+      const [dx, dy] = b.door;
+      let best;
+      for (let r = dy - 9; r <= dy + 9; r++)
+        for (let c = dx - 9; c <= dx + 9; c++) {
+          const d = Math.hypot(c - dx, r - dy);
+          if (isRoad(c, r) && (!best || d < best.d) && fits(c, r)) best = { c, r, d };
+        }
+      if (best) { g[best.r][best.c] = T.COVER; b.parking = [best.c, best.r]; }
+    }
+  };
+  // Games save the seed and not the map, so both newer rules only come with stations: 'kerb'.
+  const kerb = stations === 'kerb';
+  // Grass or road on every side, so it can never stand across a path or a door. Never corner to corner with
+  // another vehicle, which would fill both lanes.
+  parkStations((c, r) => near.every(([x, y]) => isRoad(c + x, r + y) || g[r + y]?.[c + x] === T.GRASS)
+    && !(kerb && [-1, 1].some(y => [-1, 1].some(x => g[r + y]?.[c + x] === T.COVER)))
+    && near.some(([x, y]) => !isRoad(c + x, r + y) && isRoad(c - x, r - y)));
 
   // Fenced fields (yards, lots or farm domes depending on era) on the outskirts.
   let fields = 0;
@@ -686,6 +691,13 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
 
   if (condition === 'wartorn') damage(buildings);
 
+  // In a paved quarter the kerb is a sidewalk: wait along a straight piece of it, clear of doors, other vehicles and the
+  // teams. Parked last, so the rest of the map stays as it was.
+  const five = [-2, -1, 0, 1, 2], teams = new Set([...spawns.A, ...spawns.B].map(String));
+  if (kerb) parkStations((c, r) => !five.some(y => five.some(x => [T.COVER, T.DOOR].includes(g[r + y]?.[c + x])))
+    && near.some(([x, y]) => g[r + y]?.[c + x] === T.PLAZA && isRoad(c - x, r - y)
+      && five.every(n => isRoad(c + y * n, r + x * n) && !teams.has(`${c + y * n},${r + x * n}`))));
+
   // Fewer vehicles (and carts and barrels) for slower machines: take them off the map itself, so
   // nothing invisible is left in the way. Station vehicles stay. Its own dice, so streets don't change.
   const players = spread(g, spawns.A[0], 16); // before any vehicle goes, so the setting never moves a start
@@ -698,7 +710,7 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
         g[r][c] = beside(T.ROAD) ? T.ROAD : beside(T.PLAZA) ? T.PLAZA : T.GRASS;
       }
 
-  const town = { seed, era, density, type, setting, water, size, condition, width: W, height: H, lot, tiles: g, buildings, spawns, players };
+  const town = { seed, era, density, type, setting, water, size, condition, ...(kerb && { stations }), width: W, height: H, lot, tiles: g, buildings, spawns, players };
   if (area >= 1.5 && !strip && (era === 'modern' || era === 'nineties')) town.parks = sportsParks(town);
   return town;
 }

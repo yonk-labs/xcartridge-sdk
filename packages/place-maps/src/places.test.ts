@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { createState, explore, makeWorld, step, trace, walkField, walkStep, bearing, type FpsState, type World } from '../../fps-core/src/fps.js'
 import { readFileSync } from 'node:fs'
@@ -579,5 +580,30 @@ describe('for a game seen from the side', () => {
     expect(kept.length).toBeLessThan(full.props.length)
     expect(bare.props).toEqual(kept)
     expect(reachable(bare, bare.start.x, bare.start.y).size).toBeGreaterThan(reachable(full, full.start.x, full.start.y).size)
+  })
+})
+
+describe('maps that are out', () => {
+  // A game saves the seed and not the map. These are fingerprints of maps in 0.6.30. When one changes, players find another town in their save: put what is new behind an option.
+  const PRINTS: Record<string, string> = {
+    'rural modern': '08b570eb', 'rural west': '0b64d08e', 'rural cel': 'f027c93e', 'town modern': '8c852744', 'town west': 'e76a28d3',
+    'town cel': '56d9b867', 'harbor modern': 'd04399e5', 'harbor west': '6b721f3a', 'harbor cel': 'd04399e5', 'industrial modern': '206c3a23',
+    'industrial west': '1b3f7853', 'industrial cel': '206c3a23', 'factory modern': 'c76cf779', 'factory cel': 'c76cf779', 'camp modern': '1a279e74',
+    'camp west': 'a570c877', 'camp cel': '5744396d', 'base modern': 'bbc0a369', 'base west': '1e805392', 'base cel': '417863cf',
+    'battlefield modern': 'a2ad430b', 'battlefield west': 'a2ad430b', 'battlefield cel': 'a2ad430b', 'forest modern': 'b55e0ee3',
+    'forest west': 'b55e0ee3', 'forest cel': 'b55e0ee3', 'jungle modern': '4906132a', 'jungle west': '4906132a', 'jungle cel': '4906132a',
+    'downtown modern': '4f28cfd4', 'downtown west': 'c47f505d', 'downtown cel': '7e25ca00', 'city modern': '4f28cfd4', 'city west': 'c47f505d',
+    'city cel': '7e25ca00', 'street modern': '1bd84edc', 'street west': '4dab712a', 'street cel': 'b54c3e1a', 'alley modern': '95b1cb36',
+    'alley west': 'd340d0cf', 'alley cel': '212154be',
+  }
+  it('stay as they are, whatever the builders learn', () => {
+    const now = Object.fromEntries(Object.keys(PRINTS).map(name => { const [setting, era] = name.split(' ') as [any, any], r = makeRegion({ seed: 40, era, setting, size: 'small', civic: ['police', 'fire'] })
+      return [name, createHash('sha256').update(JSON.stringify([r.map.tiles, r.doors.map(d => [d.id, d.name]), r.start])).digest('hex').slice(0, 8)] }))
+    expect(now).toEqual(PRINTS)
+  })
+  it('get their police car at a paved street only when a game asks for it', () => {
+    let moved = 0
+    for (let seed = 1; seed <= 12; seed++) { const ask = { seed, era: 'nineties', setting: 'downtown', size: 'small', civic: ['police', 'fire'] } as RegionOptions, r = makeRegion({ ...ask, stations: 'kerb' }); expect(checkRegion(r)).toEqual([]); if (JSON.stringify(r.map.tiles) !== JSON.stringify(makeRegion(ask).map.tiles)) moved++ }
+    expect(moved).toBeGreaterThan(3)
   })
 })

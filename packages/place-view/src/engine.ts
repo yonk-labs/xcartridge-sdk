@@ -4186,6 +4186,7 @@ function thunderstorm(world) {
   function setActive(on) {
     if (active === on) return;
     active = on;
+    // A flash goes back to the light it found, which a page may have set itself.
     if (on) calm = [scene.background, sun.intensity, hemi.intensity, scene.environmentIntensity];
     if (on) timer = setTimeout(flash,1800);
     else {
@@ -4273,7 +4274,7 @@ async function setup(el) {
   const paint = () => world.comic || world.noir
     ? (ink ||= inkPass(THREE, renderer))(scene, camera, world.fine ? 4 : 0, world.look, world.noir, world.light)
     : renderer.render(scene, camera);
-  paint.free = () => ink?.free();
+  paint.free = () => ink?.free(); // the ink's page is as large as the screen, up to 100 MB
   const draw = () => {  };
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -4295,7 +4296,6 @@ async function setup(el) {
   sun.target.position.set(36, 0, 26);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
-  sun.shadow.normalBias = 0.03;
   Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, far: 220 });
   const hemi = new THREE.HemisphereLight('#cfe4ff', '#5a4c38', 1);
   scene.add(sun, sun.target, hemi);
@@ -4383,7 +4383,8 @@ async function setup(el) {
   };
   // One change at a time: a slow High must not finish after, and override, the Low picked later.
   let changing = Promise.resolve();
-  const quality = next => changing = changing.catch(() => {}).then(() => apply(next));
+  // The interiors project copies these materials, so by default they come with all their pictures. A town dresses its own.
+  const quality = (next, all = true) => changing = changing.catch(() => {}).then(() => apply(next)).then(() => all && dress({ traverse: each => materials.forEach(material => each({ material })) }));
 
   const resize = () => {
     if (!el.clientWidth) return;
@@ -4428,7 +4429,8 @@ function builder(THREE, materials, lit = 0, low = false, plants = null, grass = 
     const corners = [a, b, c].map((p, n) => [p, rgb(Array.isArray(tint) ? tint[n] : tint)]);
     api.warp ? bend(mat, corners) : emit(mat, corners);
   }
-  // Bending a long edge needs points along it, so cut the triangle until every edge is short.
+  // Cut an edge only where the bend moves its middle off the straight line. It asks about the edge alone, so two triangles
+  // that share one cut it the same way and leave no gap.
   function bend(mat, v, depth = 0) {
     const len = i => {
       const p = v[i][0], q = v[(i + 1) % 3][0], long = Math.hypot(...p.map((x, n) => x - q[n])), [a, b, m] = [p, q, p.map((x, n) => (x + q[n]) / 2)].map(api.warp);
@@ -4909,7 +4911,7 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   world.storm?.setActive(false);
   world.look = printOf(town); world.comic = !!world.look;
   if (world.comic) await world.drawnTiles(town);
-  await world.quality(level);
+  await world.quality(level, false);
   await Promise.all(fleet.map(world.load));
   if (ticket !== latest) return; // a newer town was asked for while models loaded
   const { THREE, scene, materials } = world;
@@ -5186,10 +5188,11 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
   await world.dress(group);
   if (ticket !== latest) return; // the old town stays up until the newest one is ready
   if (world.group) {
-    world.group.children.forEach(m => m.isInstancedMesh ? m.dispose() : m.userData.shared || m.geometry.dispose()); // models and signs are reused
+    world.group.traverse(o => { if (o.isMesh && !o.userData.shared) o.geometry.dispose(); o.dispose?.(); }); // a room, in the interiors project, has groups inside
     scene.remove(world.group);
   }
   Object.assign(world, { group, backdrop });
+  if (!world.comic && !world.noir) world.paint.free();
   starts.forEach(([x, y], i) => {
     const sign = new THREE.Sprite(badge(THREE, i));
     sign.position.set(x + 0.5, 3.1+groundHeight(town,x+.5,y+.5), y + 0.5);
@@ -5261,7 +5264,12 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
     scene.fog.far = 330 * f;
   }
   const f = town.width / 72;
-  world.sun.shadow.bias = main ? -0.0003 : 0;
+  world.sun.castShadow = !low; // a room turns it off, and holds the camera closer
+  world.controls.maxDistance = Infinity;
+  // Lift the light by two squares of the shadow map, or a surface shades itself in stripes. A square covers more ground on a
+  // large map and at Medium. Not normalBias: some roofs have normals that point inwards, and it would push those into the dark.
+  const { camera: lamp, mapSize } = world.sun.shadow;
+  world.sun.shadow.bias = -2 * (lamp.right - lamp.left) / mapSize.x / (lamp.far - lamp.near);
   world.sun.position.set(80 * f, height * f, 55 * f);
   world.renderer.shadowMap.needsUpdate = true;
   world.draw();
@@ -7460,7 +7468,7 @@ async function show(el, map, own) {
   if (!drawn && map.era !== 'mainstreet') for (const p of map.props) { const m = pieces.model(p.piece, map.era, map.name, map.kind); if (m) { modelled.set(p, m[0]); wanted.set(m[0], [...(wanted.get(m[0]) || []), { ...p, model: m }]); } }
   L.quality = quality;
   if (drawn) for (const k of ['wall', 'ceil']) if (L[k][0] === 'corrugated') L[k] = ['metal', L[k][1]]; // the drawn corrugated tile is floor plate
-  await world.quality(quality); // the town's own switch: model folder, sharpness, shared textures
+  await world.quality(quality, false); // the town's own switch: model folder, sharpness, shared textures
   for (const name of wanted.keys()) PROPS[name] ||= [1, 0.7];
   await Promise.all([...wanted.keys()].map(world.load));
   // An indoor square is half a town square, so textures cover twice as many squares.
@@ -7636,5 +7644,5 @@ Object.assign(window.indoors, { show, stage, swing, noir, leave: () => comic?.le
 })();
 
 return { setup: async el => world = await (loading ||= setup(el)), show3d, show: indoors.show, stage: indoors.stage, swing: indoors.swing, shown: () => shownNow(), sky, environment, look: looks.look, freeStreet: () => world.paint.free(), freeRoom: indoors.leave,
-  noir: ({ name, accent, dots, grain }) => indoors.noir(world.noir = name && noir.options(name, accent, dots, grain)), lightning: on => world.storm?.setActive(on), artOf, ground: town => swapsOf(town)[landOf(town).dry ? 'dirt' : 'grass'], landOf };
+  noir: ({ name, accent, dots, grain }) => indoors.noir(world.noir = name && noir.options(name, accent, dots, grain)), lightning: on => world.storm?.setActive(on), artOf, tilesOf, ground: town => swapsOf(town)[landOf(town).dry ? 'dirt' : 'grass'], landOf };
 }
