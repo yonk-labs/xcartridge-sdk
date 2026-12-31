@@ -2,8 +2,8 @@
 // Copied by tools/sdk/import-maps.mjs. Do not edit: change the original and copy it again.
 // Seeded town generator: water, roads, square, walls, buildings, farms, cover, trees.
 const T = { GRASS: 0, ROAD: 1, PATH: 2, FLOOR: 3, WALL: 4, DOOR: 5, TREE: 6,
-  WATER: 7, BRIDGE: 8, PLAZA: 9, FIELD: 10, FENCE: 11, COVER: 12, RAMPART: 13, RUBBLE: 14, CRATER: 15 };
-const WALKABLE = new Set([T.GRASS, T.ROAD, T.PATH, T.FLOOR, T.DOOR, T.BRIDGE, T.PLAZA, T.FIELD, T.RUBBLE, T.CRATER]);
+  WATER: 7, BRIDGE: 8, PLAZA: 9, FIELD: 10, FENCE: 11, COVER: 12, RAMPART: 13, RUBBLE: 14, CRATER: 15, CLIFF: 16, FORD: 17 };
+const WALKABLE = new Set([T.GRASS, T.ROAD, T.PATH, T.FLOOR, T.DOOR, T.BRIDGE, T.PLAZA, T.FIELD, T.RUBBLE, T.CRATER, T.FORD]);
 const BLOCKS_SIGHT = new Set([T.WALL, T.DOOR, T.TREE, T.RAMPART]); // doors count as closed
 
 // Landmark names run in the same order as SIZES. floors = [min, max].
@@ -72,6 +72,8 @@ const TYPES = ['village', 'crossroads', 'walled'];
 const TERRAINS = ['woodland', 'desert', 'jungle'];
 const WATERS = ['none', 'river', 'canals', 'lake', 'coast'];
 const SIZE_AREA = { small: 0.5, standard: 1, large: 1.5, huge: 2 }; // map area against the standard 72x52
+// Open land has two larger sizes, a landscape of its own, and a choice of hills.
+const LAND_AREA = { ...SIZE_AREA, giant: 4, vast: 8 }, LANDSCAPES = [...TERRAINS, 'alien'], HILLS = ['plateaus', 'rolling', 'hilly'];
 // Downtown and city are street grids cut into lots. street/bw/bh are tiles; fill is indexed by density.
 const SETTINGS = {
   rural:    { houses: { low: 4, medium: 9, high: 15 }, fields: { low: 20, medium: 16, high: 12 } },
@@ -84,6 +86,7 @@ const SETTINGS = {
   battlefield: { battlefield: true },
   forest:   { wilderness: true },
   jungle:   { wilderness: true },
+  openland: { open: true },
   downtown: { grid: true, street: 2, bw: 14, bh: 14, lot: [5, 8], tall: 0.6, fill: { low: 0.55, medium: 0.8, high: 1 } },
   city:     { grid: true, street: 3, bw: 20, bh: 14, lot: [6, 10], tall: 1, fill: { low: 0.65, medium: 0.85, high: 1 } },
   // Long narrow battle maps: one corridor with buildings down both sides, fought from end to end.
@@ -113,8 +116,8 @@ const CIVIC = {
 };
 const CIVIC_SIZES = { church: [9, 10, 8, 9], court: [9, 10, 7, 8], police: [7, 8, 6, 7], fire: [7, 9, 6, 7] };
 
-function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry', stations = 'grass' } = {}) {
-  const S = SETTINGS[setting], strip = S.strip, area = SIZE_AREA[size];
+function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry', hills = 'plateaus', stations = 'grass' } = {}) {
+  const S = SETTINGS[setting], strip = S.strip, area = (S.open ? LAND_AREA : SIZE_AREA)[size] || SIZE_AREA.huge;
   // In a strip the size is its length; how wide it is depends only on what runs down it.
   const W = Math.round((strip ? 112 : 72) * Math.sqrt(area));
   const H = strip ? 2 * (strip.depth + strip.walk) + strip.road + 2 * strip.walk + 8 + (water === 'coast' ? 6 : 0) : Math.round(52 * Math.sqrt(area));
@@ -164,6 +167,14 @@ function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'vill
           else if (d <= radius + 1.2 && rand() < 0.18) g[r][c] = T.RUBBLE;
         }
     }
+  }
+
+  if (S.open) {
+    const town = { seed, era, density, type: 'village', setting, water: water === 'canals' ? 'river' : water, size, condition: 'intact',
+      terrain: LANDSCAPES.includes(terrain) ? terrain : 'woodland', hills: HILLS.includes(hills) ? hills : 'plateaus',
+      width: W, height: H, lot: null, tiles: g, buildings: [] };
+    openMap(town, rand, int);
+    return town;
   }
 
   if (S.wilderness) {
@@ -1287,6 +1298,226 @@ function wildernessMap(town, rand, int) {
 const BATTLE_POSTS = { small: [0.5, 1], standard: [0.33, 0.67], large: [0, 0.5], huge: [0, 0.25] };
 
 // Two opposing lines, each with rear-entry pillboxes, towers and three ways out of the trench.
+// Open land: hills, water, trees and rocks with nothing built, for a game to fill. The order matters: water first, then the starts,
+// then the hills around both, then what grows on them. Ground is only ever opened up after that, so nothing gets cut off.
+const STEP = 2, STEEP = .8; // one plateau above the next; a square whose corners differ by more than STEEP is a cliff
+function openMap(town, rand, int) {
+  const { width: W, height: H, tiles: g, hills, terrain, water } = town, cells = W * H, side = Math.sqrt(cells / (72 * 52));
+  const corners = make => Array.from({ length: H + 1 }, (_, y) => Array.from({ length: W + 1 }, (_, x) => make(x, y)));
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // Smooth noise from 0 to 1: random values on a coarse grid, eased from one to the next.
+  function noise(scale) {
+    const cols = Math.ceil(W / scale) + 2, at = Array.from({ length: cols * (Math.ceil(H / scale) + 2) }, rand), ease = t => t * t * (3 - 2 * t);
+    return (x, y) => {
+      const i = Math.floor(x / scale), j = Math.floor(y / scale), u = ease(x / scale - i), v = ease(y / scale - j), n = j * cols + i;
+      return (at[n] * (1 - u) + at[n + 1] * u) * (1 - v) + (at[n + cols] * (1 - u) + at[n + cols + 1] * u) * v;
+    };
+  }
+  // Every corner's distance to the nearest one that passes the test, in whole steps of a fifth of a square, so it is the same everywhere.
+  function distance(test) {
+    const d = corners((x, y) => test(x, y) ? 0 : 1e6), look = (x, y, i, j, n) => { const v = d[y + j]?.[x + i]; if (v + n < d[y][x]) d[y][x] = v + n; };
+    for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) { look(x, y, -1, 0, 5); look(x, y, 0, -1, 5); look(x, y, -1, -1, 7); look(x, y, 1, -1, 7); }
+    for (let y = H; y >= 0; y--) for (let x = W; x >= 0; x--) { look(x, y, 1, 0, 5); look(x, y, 0, 1, 5); look(x, y, 1, 1, 7); look(x, y, -1, 1, 7); }
+    return d.map(row => row.map(v => v / 5));
+  }
+  // Shrink a shape and grow it back: whatever is thinner than twice r is gone.
+  const open = (shape, r) => { const inside = distance((x, y) => !shape(x, y)), back = distance((x, y) => inside[y][x] > r); return (x, y) => back[y][x] <= r; };
+
+  // Water, in squares: 1 deep, 2 a shallow place to cross.
+  let wet = Array.from({ length: H }, () => new Array(W).fill(0));
+  const pour = (cx, cy, r, kind) => { for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(H - 1, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(W - 1, cx + r); x++) if (Math.hypot(x + .5 - cx, y + .5 - cy) <= r) wet[y][x] = kind(x, y); };
+  if (water === 'river') {
+    const across = rand() < .6 && town.size !== 'small', long = across ? W : H, wide = across ? H : W, bend = noise(13), swing = Math.min(16, wide * .25), mid = wide * (.44 + .12 * rand()), r = 1.9 + .5 * side;
+    const count = Math.max(2, Math.round(long / 24)), fords = Array.from({ length: count }, (_, i) => long * (i + .5) / count + rand() * 8 - 4);
+    const shallow = t => fords.some(f => Math.abs(t + .5 - f) <= 2.1) ? 2 : 1;
+    for (let t = 0; t <= long; t += .5) { const c = mid + (bend(across ? t : 3, across ? 3 : t) - .5) * swing; across ? pour(t, c, r, x => shallow(x)) : pour(c, t, r, (x, y) => shallow(y)); }
+  } else if (water === 'lake') {
+    for (let n = Math.max(1, Math.round(side * side * .8)), i = 0; i < n; i++) {
+      const cx = W * (.3 + .4 * rand()), cy = H * (.3 + .4 * rand()), r = 5 + 2.5 * side * rand(), lean = rand() - .5;
+      for (let k = 0; k < 5; k++) pour(cx + (rand() - .5) * r * 1.5, cy + (rand() - .5) * r, r * (.5 + .3 * rand()), (x, y) => Math.abs(x + .5 - cx + lean * (y - cy)) <= 1.8 ? 2 : 1);
+    }
+  } else if (water === 'coast') {
+    const shore = noise(9), where = int(0, 3), deep = 4 + 2 * side;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ([y, H - 1 - y, x, W - 1 - x][where] < deep + (shore(x, y) - .5) * 7) wet[y][x] = 1;
+  }
+  // Nothing narrower than two squares: each piece of water then has a corner to be deep at.
+  const wide = (x, y) => [[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([i, j]) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => wet[y + j + b]?.[x + i + a]));
+  wet = wet.map((row, y) => row.map((w, x) => w && wide(x, y) ? w : 0));
+  const around = (x, y) => [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x, y]].filter(([i, j]) => i >= 0 && j >= 0 && i < W && j < H).map(([i, j]) => wet[j][i]);
+  const shore = distance((x, y) => around(x, y).some(w => w)), bank = distance((x, y) => around(x, y).some(w => !w));
+
+  // Starts: as far from each other as the land allows, with a little chance in it.
+  const starts = [], spots = [];
+  for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) if (shore[y][x] >= 9) spots.push([x, y, 4 * rand()]);
+  const room = spots.map(([x, y]) => Math.hypot(x - W / 2, y - H / 2));
+  while (starts.length < (town.size === 'small' ? 4 : 8)) {
+    let best = 0;
+    spots.forEach((s, i) => { if (room[i] + s[2] > room[best] + spots[best][2]) best = i; });
+    const [x, y] = spots[best];
+    starts.push([x, y]);
+    spots.forEach(([i, j], n) => { const d = Math.hypot(i - x, j - y); room[n] = starts.length === 1 ? d : Math.min(room[n], d); });
+  }
+  const home = (x, y) => Math.min(...starts.map(([i, j]) => Math.hypot(x - i - .5, y - j - .5)));
+
+  // The ground, by corner.
+  let heights;
+  const ramps = [];
+  if (hills === 'plateaus') {
+    const broad = noise(15), fine = noise(7), lie = corners((x, y) => broad(x, y) * .7 + fine(x, y) * .3);
+    const homes = corners(home), up = (x, y) => shore[y][x] > 3.5 && (homes[y][x] <= 6.6 || lie[y][x] > .52);
+    const solid = open(up, 2.6), gaps = open((x, y) => !solid(x, y), 2.6), first = (x, y) => !gaps(x, y);
+    const rim = distance((x, y) => !first(x, y)), second = open((x, y) => rim[y][x] > 4.5 && homes[y][x] > 8 && lie[y][x] > .6, 2.6);
+    const level = corners((x, y) => first(x, y) ? second(x, y) ? 2 : 1 : 0);
+    // Ramps, straight and four squares wide: first where they join two places, then a few more for each plateau.
+    const zone = corners(() => -1), zones = [], flat = (x, y) => x < W && y < H && wet[y][x] !== 1 && [level[y][x + 1], level[y + 1][x], level[y + 1][x + 1]].every(l => l === level[y][x]);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (zone[y][x] < 0 && flat(x, y)) {
+      const todo = [[x, y]], n = zones.length;
+      zone[y][x] = n;
+      for (const [i, j] of todo) for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (zone[b]?.[a] === -1 && flat(a, b)) { zone[b][a] = n; todo.push([a, b]); }
+      zones.push({ size: todo.length, group: n, ramps: 0 });
+    }
+    const group = n => zones[n].group === n ? n : zones[n].group = group(zones[n].group), found = [];
+    for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) if (level[y][x]) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const top = level[y][x], point = (t, s) => [x + dx * t - dy * s, y + dy * t + dx * s];
+      let fits = true;
+      for (let t = -2; fits && t <= 7; t++) for (let s = -2; fits && s <= 2; s++) {
+        const [i, j] = point(t, s), l = level[j]?.[i];
+        fits = i > 0 && j > 0 && i < W && j < H && shore[j][i] >= 1 && (t <= 0 ? l === top : t >= 5 ? l === top - 1 : l === top || l === top - 1) && (t <= 0 || homes[j][i] > 5.8);
+      }
+      if (!fits) continue;
+      const [a, b] = point(-1, 0), [c, d] = point(6, 0);
+      found.push({ x, y, dx, dy, top, from: zone[b][a], to: zone[d][c], order: rand() });
+    }
+    found.sort((a, b) => a.order - b.order);
+    const apart = (r, n) => ramps.every(o => Math.hypot(r.x - o.x, r.y - o.y) >= n);
+    const add = r => { ramps.push(r); zones[r.from].ramps++; zones[group(r.from)].group = group(r.to); };
+    for (const r of found) if (group(r.from) !== group(r.to) && apart(r, 9)) add(r);
+    for (const r of found) if (zones[r.from].ramps < Math.max(2, Math.round(zones[r.from].size / 170)) && apart(r, 13)) add(r);
+    heights = corners((x, y) => level[y][x] * STEP);
+    for (const { x, y, dx, dy, top } of ramps) for (let t = 0; t <= 5; t++) for (let s = -2; s <= 2; s++) heights[y + dy * t + dx * s][x + dx * t - dy * s] = (top - t / 5) * STEP;
+  } else {
+    const ford = distance((x, y) => around(x, y).includes(2)), steep = hills === 'hilly', broad = noise(steep ? 15 : 21), fine = noise(steep ? 7 : 10), slope = .4;
+    heights = corners((x, y) => {
+      const b = broad(x, y), h = steep ? 8.5 * clamp((b - .28) / .6, 0, 1) ** 1.5 + 1.5 * fine(x, y) : 3.4 * b + 1.1 * fine(x, y) - .8;
+      return Math.min(Math.max(0, h) * Math.min(1, shore[y][x] / (steep ? 12 : 9)), slope * ford[y][x]);
+    });
+    // Level each start, and let the ground run up to it no steeper than a walk.
+    const seats = starts.map(([x, y]) => ({ x, y, h: Math.min(heights[y][x], slope * (.92 * shore[y][x] - 5.9)) })); // the distances run up to 8% long
+    for (let n = 0; n < seats.length; n++) for (const a of seats) for (const b of seats) if (a !== b) a.h = Math.min(a.h, b.h + slope * Math.max(0, Math.hypot(a.x - b.x, a.y - b.y) - 11.4));
+    heights = heights.map((row, y) => row.map((h, x) => {
+      for (const s of seats) { const reach = slope * Math.max(0, Math.hypot(x - s.x - .5, y - s.y - .5) - 5.7); h = clamp(h, s.h - reach, s.h + reach); }
+      return Math.min(h, .4 * shore[y][x]);
+    }));
+  }
+  // The bed of the water: a step down from the bank, deeper towards the middle, and level where people can wade.
+  // A point of land stays just dry and a nook of it just wet, which rounds the waterline off.
+  const edge = near => { const dry = near.filter(w => !w).length; return near.length < 4 || dry === 2 ? -.12 : dry === 3 ? -.06 : -.2; };
+  heights = heights.map((row, y) => row.map((h, x) => Math.round(100 * (shore[y][x] ? h : bank[y][x] ? around(x, y).includes(2) ? -.25 : -.12 - .45 * Math.min(3, bank[y][x]) : edge(around(x, y)))) / 100));
+  const span = (x, y) => { const c = [heights[y][x], heights[y][x + 1], heights[y + 1][x], heights[y + 1][x + 1]]; return Math.max(...c) - Math.min(...c); };
+  const key = (x, y) => y * W + x, spot = n => [n % W, Math.floor(n / W)], sides = (x, y) => [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
+  const flood = ([x, y]) => {
+    const mark = new Uint8Array(cells), list = [key(x, y)], see = (i, j) => { if (i >= 0 && j >= 0 && i < W && j < H && !mark[j * W + i] && WALKABLE.has(g[j][i])) { mark[j * W + i] = 1; list.push(j * W + i); } };
+    mark[list[0]] = 1;
+    for (const n of list) { const i = n % W, j = (n - i) / W; see(i + 1, j); see(i - 1, j); see(i, j + 1); see(i, j - 1); }
+    return { list, size: list.length, has: n => mark[n] === 1 };
+  };
+  const lay = () => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) g[y][x] = wet[y][x] ? wet[y][x] === 2 ? T.FORD : T.WATER : span(x, y) > STEEP ? T.CLIFF : T.GRASS; };
+  lay();
+  const clear = new Set(); // squares that stay free of trees and rocks
+  for (const { x, y, dx, dy } of ramps) for (let t = -2; t <= 6; t++) for (let s = -3; s <= 2; s++) clear.add(key(x + dx * t - dy * s - (dx < 0 || dy > 0), y + dy * t + dx * s - (dy < 0)));
+  // A sizeable place that nobody can walk to gets a gentle pass, cut along the shortest line from it to other ground.
+  for (let left = true, round = 0; left && round < 60; round++) {
+    const part = new Map(), parts = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (WALKABLE.has(g[y][x]) && !part.has(key(x, y))) { const p = flood([x, y]); for (const n of p.list) part.set(n, parts.length); parts.push(p); }
+    const main = part.get(key(...starts[0])), level = (x, y) => (heights[y][x] + heights[y + 1][x + 1]) / 2;
+    let best;
+    for (const [n, p] of parts.entries()) if (n !== main && (p.size >= 40 || starts.some(s => p.has(key(...s))))) for (const c of p.list) {
+      const [x, y] = spot(c);
+      if (sides(x, y).every(([i, j]) => p.has(key(i, j)))) continue; // only from its rim
+      for (let j = Math.max(1, y - 12); j < Math.min(H - 1, y + 13); j++) for (let i = Math.max(1, x - 12); i < Math.min(W - 1, x + 13); i++) {
+        const long = Math.hypot(i - x, j - y), other = part.get(key(i, j));
+        if (long < 3 || other === undefined || other === n || (best && long >= best.long) || Math.abs(level(x, y) - level(i, j)) > .42 * long) continue;
+        let fits = true; // dry, and straight out from a start instead of along its edge
+        for (let t = 0; fits && t <= long; t++) { const a = Math.round(x + (i - x) * t / long), b = Math.round(y + (j - y) * t / long); fits = shore[b][a] > 2 && home(a, b) > (t > 1 ? 6.6 : t ? 5.9 : 5); }
+        if (fits) best = { x, y, i, j, long };
+      }
+    }
+    left = !!best;
+    if (!left) break;
+    const { x, y, i, j, long } = best, u = (i - x) / long, v = (j - y) / long, from = level(x, y), to = level(i, j);
+    for (let b = Math.max(0, Math.min(y, j) - 3); b <= Math.min(H, Math.max(y, j) + 4); b++) for (let a = Math.max(0, Math.min(x, i) - 3); a <= Math.min(W, Math.max(x, i) + 4); a++) {
+      const t = (a - x - .5) * u + (b - y - .5) * v;
+      if (t < -.8 || t > long + .8 || Math.abs((a - x - .5) * v - (b - y - .5) * u) > 1.8) continue;
+      heights[b][a] = Math.round(100 * (from + (to - from) * clamp(t / long, 0, 1))) / 100;
+      clear.add(key(Math.min(a, W - 1), Math.min(b, H - 1)));
+    }
+    lay();
+  }
+
+  // Woods in groves and rocks in small groups. Starts, ramps and crossings stay clear.
+  g.forEach((row, y) => row.forEach((t, x) => { if (t === T.FORD) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) clear.add(key(x + i, y + j)); }));
+  const free = (x, y) => g[y]?.[x] === T.GRASS && !clear.has(key(x, y)) && starts.every(([i, j]) => Math.hypot(x - i, y - j) > 5.2);
+  const grove = noise(6), lie = g.map((row, y) => row.map((_, x) => grove(x, y))), dice = g.map(row => row.map(() => rand()));
+  const cover = { low: .15, medium: .27, high: .4 }[town.density] * { woodland: 1, jungle: 1.3, desert: .4, alien: .7 }[terrain];
+  const cut = lie.flat().sort((a, b) => b - a)[Math.floor(cells * cover)];
+  g.forEach((row, y) => row.forEach((_, x) => { if (free(x, y) && dice[y][x] < (lie[y][x] > cut ? .75 : .05 * cover)) row[x] = T.TREE; }));
+  for (let n = Math.round(cells / 130 * { woodland: 1, jungle: .8, desert: 1.7, alien: 1.5 }[terrain]); n > 0; n--) {
+    const x = int(1, W - 2), y = int(1, H - 2);
+    for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]].slice(0, int(1, 4))) if (free(x, y) && free(x + i, y + j)) g[y + j][x + i] = T.RAMPART;
+  }
+  // Each start has wood and stone of its own within ten squares, on a side where they do not close it in.
+  const kept = new Set();
+  for (const start of starts) for (const [kind, need] of [[T.RAMPART, 8], [T.TREE, 16]]) {
+    const [x, y] = start, ring = [], reach = flood(start).size;
+    let have = 0;
+    for (let j = y - 10; j <= y + 10; j++) for (let i = x - 10; i <= x + 10; i++) {
+      const d = Math.hypot(i - x, j - y), t = g[j]?.[i];
+      if (d <= 10 && t === kind) { have++; kept.add(key(i, j)); }
+      if (d <= 9.5 && (free(i, j) || (kind === T.RAMPART && d > 5.2 && t === T.TREE))) ring.push([i, j, t]);
+    }
+    if (have >= need) continue;
+    for (let turn = rand() * 6.283, tries = 0; tries < 9; tries++, turn += .7) {
+      const far = ([i, j]) => Math.hypot(i - x - 7.2 * Math.cos(turn), j - y - 7.2 * Math.sin(turn)), picked = ring.sort((a, b) => far(a) - far(b)).slice(0, need - have);
+      for (const [i, j] of picked) g[j][i] = kind;
+      if (tries === 8 || flood(start).size > reach - need - 12) { for (const [i, j] of picked) kept.add(key(i, j)); break; }
+      for (const [i, j, was] of picked) g[j][i] = was;
+    }
+  }
+
+  // Everything on foot from the first start. A sizeable place behind trees or rocks gets a way in; a small one grows over.
+  let main = flood(starts[0]);
+  // The way back to it through whatever can be cleared. Only a start that is shut in may clear a start's own trees, and its rocks last.
+  const past = new Map(main.list.map(n => [n, -1])), spread = own => { for (const [n] of past) for (const [i, j] of sides(...spot(n))) if (!past.has(key(i, j)) && (!kept.has(key(i, j)) || own > (g[j][i] === T.RAMPART)) && (WALKABLE.has(g[j]?.[i]) || g[j]?.[i] === T.TREE || g[j]?.[i] === T.RAMPART)) past.set(key(i, j), n); };
+  spread(0);
+  const easy = new Set(past.keys());
+  spread(1);
+  spread(2);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (WALKABLE.has(g[y][x]) && !main.has(key(x, y))) {
+    const part = flood([x, y]);
+    if (starts.some(s => part.has(key(...s))) || (part.size >= 12 && easy.has(key(x, y)))) {
+      for (let n = key(x, y); n >= 0; n = past.get(n) ?? -1) if (!WALKABLE.has(g[Math.floor(n / W)][n % W])) g[Math.floor(n / W)][n % W] = T.GRASS;
+      main = flood(starts[0]);
+    } else for (const n of part.list) g[Math.floor(n / W)][n % W] = T.TREE;
+  }
+
+  const depth = (x, y) => Math.round(100 * (-.1 - (heights[y][x] + heights[y][x + 1] + heights[y + 1][x] + heights[y + 1][x + 1]) / 4)) / 100;
+  town.openland = { heights, wet: g.flatMap((row, y) => row.map((_, x) => wet[y][x] ? depth(x, y) : 0)) };
+  town.players = starts;
+  const team = ([x, y]) => [[x, y], ...sides(x, y)];
+  town.spawns = { A: team(starts[0]), B: team(starts[1]) };
+}
+
+// Can something w by h squares stand here? Clear, dry and level enough. True to the map as it is now, also after destroy().
+function canBuild(town, x, y, w = 1, h = 1) {
+  if (!(w >= 1 && h >= 1 && town.tiles[y]?.[x] === T.GRASS)) return false; // also when one of them is not a number
+  let low = Infinity, high = -Infinity;
+  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) {
+    if (town.tiles[j]?.[i] !== T.GRASS) return false;
+    if (town.battlefield || town.wilderness || town.openland) for (const c of fieldCorners(town, i, j)) { low = Math.min(low, c); high = Math.max(high, c); }
+  }
+  return !(high - low > .4);
+}
+
 function battlefieldMap(town, rand, int, flooding) {
   const { width:W, height:H, tiles:g, buildings } = town;
   const depth = -.92, level = ['low','medium','high'].indexOf(town.density);
@@ -1436,7 +1667,7 @@ function battlefieldMap(town, rand, int, flooding) {
 }
 
 function fieldCorners(town,x,y) {
-  const {heights:h, trenches} = town.battlefield || town.wilderness;
+  const {heights:h, trenches} = town.battlefield || town.wilderness || town.openland;
   if (town.battlefield && town.tiles[y][x]===T.PLAZA) {
     const inRow=r=>y>=r.y && y<r.y+r.h;
     const tower=town.battlefield.towers.find(t=>inRow(t) || inRow(t.stairs));
@@ -1452,7 +1683,7 @@ function fieldCorners(town,x,y) {
 
 // Interpolate the two rendered triangles on either side of the NW-SE diagonal.
 function groundHeight(town,x,y) {
-  if (!town.battlefield && !town.wilderness) return 0;
+  if (!town.battlefield && !town.wilderness && !town.openland) return 0;
   const i=Math.floor(x), j=Math.floor(y), u=x-i, v=y-j;
   const [a,b,c,d]=fieldCorners(town,i,j);
   return a*(1-Math.max(u,v)) + c*Math.min(u,v) + (u>v ? d*(u-v) : b*(v-u));
@@ -1496,7 +1727,7 @@ function sportsParks(town) {
 // Bresenham line of sight. Endpoints are ordered so A sees B exactly when B sees A.
 function lineOfSight(town, ax, ay, bx, by) {
   if (by < ay || (by === ay && bx < ax)) [ax, ay, bx, by] = [bx, by, ax, ay];
-  if (town.battlefield || town.wilderness) {
+  if (town.battlefield || town.wilderness || town.openland) {
     const on = (t,x,y) => x>=t.x && x<t.x+t.w && y>=t.y && y<t.y+t.h;
     const decks = (town.battlefield?.towers || []).filter(t=>on(t,ax,ay) || on(t,bx,by));
     const eye = groundHeight(town,ax+.5,ay+.5)+.72, end = groundHeight(town,bx+.5,by+.5)+.72;
@@ -1525,4 +1756,37 @@ function lineOfSight(town, ax, ay, bx, by) {
   return true;
 }
 
-export { DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA };
+// Something is hit or cleared away at (x, y). 'blast' leaves rubble, or a crater in open ground. 'bulldoze' leaves clean ground.
+// A building goes whole, and stays in town.buildings marked ruined or gone: how a building looks depends on its place in that list.
+// Changes the town and returns the squares that are different now.
+// ponytail: what is drawn from a fixed layout stays: a port's basin, cranes and cargo, a works' tanks, a base's vehicles, a factory hall.
+function destroy(town, x, y, how = 'blast') {
+  if (how !== 'blast' && how !== 'bulldoze') throw new Error(`destroy: use 'blast' or 'bulldoze', not ${how}`);
+  const { tiles: g, harbor, battlefield: field } = town, blast = how === 'blast', changed = [], tile = g[y]?.[x];
+  const on = r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+  // town.before keeps what stood on each changed tile, so a car does not turn when the road or the car beside it goes.
+  const put = (i, j, to) => { if (g[j][i] !== to) { (town.before ||= {})[`${i},${j}`] ??= g[j][i]; g[j][i] = to; changed.push([i, j]); } };
+  const clear = r => { for (let j = r.y; j < r.y + r.h; j++) for (let i = r.x; i < r.x + r.w; i++) put(i, j, blast ? T.RUBBLE : T.GRASS); };
+  if (tile === undefined || town.factory || [T.WATER, T.FORD, T.CLIFF].includes(tile) || (harbor && y >= harbor.shore)) return changed;
+  const b = town.buildings.find(b => !b.gone && on(b)), tower = field?.towers.find(t => on(t) || on(t.stairs));
+  if (b) {
+    b[blast ? 'ruined' : 'gone'] = true;
+    delete b.hall; // its machines go with it
+    clear(b);
+  } else if (tower) {
+    field.towers.splice(field.towers.indexOf(tower), 1);
+    clear(tower); clear(tower.stairs);
+  } else if (tile === T.BRIDGE) put(x, y, T.WATER);
+  else if ((tile === T.COVER && (harbor || town.industrial || town.military)) || (tile === T.RAMPART && (town.industrial || y > harbor?.road)) || (field && tile === T.PATH)) return changed; // the last is a trench
+  else if (!WALKABLE.has(tile)) put(x, y, blast ? T.RUBBLE : lie());
+  else if (tile === T.RUBBLE || tile === T.CRATER) { if (!blast) put(x, y, lie()); }
+  else if (blast) put(x, y, T.CRATER);
+  return changed;
+  // Clean ground matches what is round it. Where the land has heights it is grass: paving there is the deck of a tower.
+  function lie() {
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, j]) => g[y + j]?.[x + i]);
+    return !field && !town.wilderness && !town.openland && [T.ROAD, T.PLAZA, T.PATH].find(t => near.filter(n => n === t).length > 1) || T.GRASS;
+  }
+}
+
+export { DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA, LANDSCAPES, LAND_AREA, HILLS, canBuild, destroy };

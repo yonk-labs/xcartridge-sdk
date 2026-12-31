@@ -1,7 +1,7 @@
 // Towns you can walk, and what is behind each door. Rules only: nothing here draws.
 // A square is about 1.2 m everywhere, the scale of the interiors. The town generator works in squares twice that size,
 // so `region.map` is its town with every square split in four. Every position below is in small squares.
-import { CIVIC, ERAS as TOWN_ERAS, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, fieldCorners, generate, groundHeight, lineOfSight } from './town.js'
+import { CIVIC, ERAS as TOWN_ERAS, HILLS, LANDSCAPES, LAND_AREA, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, canBuild, destroy, fieldCorners, generate, groundHeight, lineOfSight } from './town.js'
 import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior, sees } from './interior.js'
 import { MILITARY, MOTORED, PROPS, SERVICE, SHAPE, VEHICLES } from './vehicles.js'
 
@@ -35,7 +35,9 @@ export type Turn = 0 | 1 | 2 | 3
 export const TURN_YAW = [Math.PI / 2, 0, -Math.PI / 2, Math.PI]
 /** Where someone stands: the street when `door` is null, or a floor of the place behind that door. Plain values, made to be saved. */
 export type Spot = { door: string | null; level: number; x: number; y: number; turn: Turn }
-export type Building = { name: string; landmark: boolean; civic?: string; kind?: string; x: number; y: number; w: number; h: number; floors: number; door: [number, number]; ruined?: boolean; yard?: boolean; parking?: [number, number]
+export type Building = { name: string; landmark: boolean; civic?: string; kind?: string; x: number; y: number; w: number; h: number; floors: number; door: [number, number]; ruined?: boolean
+  /** Cleared away by `destroyAt`. It stays in the list, because how a house looks depends on its place there. Skip it. */
+  gone?: boolean; yard?: boolean; parking?: [number, number]
   /** The second way out of a cave in a forest. */
   exit?: [number, number]
   /** A factory hall or warehouse that stands open, from the option `warehouses`: its machines, and a catwalk when it is large enough. */
@@ -57,7 +59,11 @@ export type Town = { seed: number; era: Era; setting: string; size: string; cond
   /** What a battlefield is made of. Heights are in large squares. `groundAt` reads them for you. */
   battlefield?: { flooding: string; wet: Record<number, number>; heights: number[][]; hills: { x: number; y: number; rx: number; ry: number; peak: number }[]; towers: { x: number; y: number; w: number; h: number; height: number }[]; sandbags: [number, number][]; [more: string]: unknown }
   /** The ground of a forest or a jungle, and its rocks. */
-  wilderness?: { heights: number[][]; outcrops: { x: number; y: number; r: number }[] } }
+  wilderness?: { heights: number[][]; outcrops: { x: number; y: number; r: number }[] }
+  /** Hills, cliffs and water of `openland`, where nothing is built. */
+  openland?: { heights: number[][]; wet: number[] | Record<number, number> }
+  /** What stood on each square that `destroyAt` changed, by `x,y`. It is not there until something is destroyed. */
+  before?: Record<string, number> }
 /** Any map a player walks on. `tiles[y][x]` is one of `TILE`. */
 export type PlayMap = { width: number; height: number; tiles: number[][]
   /** Only when the ground has hills: the town it belongs to, which knows how high they are. `groundAt`, `floorAt`, `canSee` and `shooterMap` read it. */
@@ -103,6 +109,8 @@ export type RegionOptions = {
     | 'battlefield'
     /** Trails over uneven ground between three open huts and two caves you walk through. No doors here either. `density` is how thick the trees stand. */
     | 'forest' | 'jungle'
+    /** Hills, cliffs, trees, rocks and water with nothing built on them, to build on yourself. No doors. A small one has 4 player starts, the others 8. */
+    | 'openland'
   /** Shallow water in the trenches of a battlefield: in none, in the southern line, or in both. You can wade through it. */
   flooding?: 'dry' | 'mixed' | 'wet'
   /** Opens the large halls of a factory district, so you walk through them from yard to yard. They have no door then. */
@@ -110,9 +118,13 @@ export type RegionOptions = {
   /** Where police cars and fire engines wait. `grass`, the usual, finds some of them no place in a paved street. `kerb` parks them there too, and never two where
    *  they block a road. It is the better choice for a new game. It moves things in a map, so a game that is out already keeps what it has. */
   stations?: 'grass' | 'kerb'
-  /** The ground around a harbor, a factory district, a camp, a base or a battlefield. It changes the picture and how thick the trees stand. */
-  terrain?: 'woodland' | 'desert' | 'jungle'
-  size?: 'small' | 'standard' | 'large' | 'huge'
+  /** The ground around a harbor, a factory district, a camp, a base or a battlefield. It changes the picture and how thick the trees stand.
+   *  `alien` is for `openland` only: giant mushrooms, crystals and glowing water. */
+  terrain?: 'woodland' | 'desert' | 'jungle' | 'alien'
+  /** The shape of `openland`: flat steps with ramps between them, a gentle roll, or steep hills. */
+  hills?: 'plateaus' | 'rolling' | 'hilly'
+  /** `giant` and `vast` are for `openland` only: 288 by 208 and 408 by 294 squares. */
+  size?: 'small' | 'standard' | 'large' | 'huge' | 'giant' | 'vast'
   type?: 'village' | 'crossroads' | 'walled'; density?: 'low' | 'medium' | 'high'
   water?: 'none' | 'river' | 'canals' | 'lake' | 'coast'; condition?: 'intact' | 'wartorn'
   /** Church, courthouse, police and fire station. 'auto' lets the seed choose. */
@@ -132,7 +144,7 @@ export type PlaceThing = { id: string; kind: string; x: number; y: number; to?: 
   seat?: { turn: Turn; high: number } }
 
 /** Tile numbers by name. */
-export const TILE: Readonly<Record<'GRASS' | 'ROAD' | 'PATH' | 'FLOOR' | 'WALL' | 'DOOR' | 'TREE' | 'WATER' | 'BRIDGE' | 'PLAZA' | 'FIELD' | 'FENCE' | 'COVER' | 'RAMPART' | 'RUBBLE' | 'CRATER', number>> = T
+export const TILE: Readonly<Record<'GRASS' | 'ROAD' | 'PATH' | 'FLOOR' | 'WALL' | 'DOOR' | 'TREE' | 'WATER' | 'BRIDGE' | 'PLAZA' | 'FIELD' | 'FENCE' | 'COVER' | 'RAMPART' | 'RUBBLE' | 'CRATER' | 'CLIFF' | 'FORD', number>> = T
 /** Every era a town can have. */
 export const ERAS = Object.keys(TOWN_ERAS) as Era[]
 /** Every kind of place that can be behind a door or underground. */
@@ -144,7 +156,9 @@ export const PLACE_LOOKS = ['lava', 'stone', 'sandstone', 'canyon', 'marble', 'o
 /** What can light a place instead of its era's lamps: `light` in a PlaceAsk. */
 export const PLACE_LIGHTS = ['torch', 'candle', 'lantern', 'paper', 'gas', 'bulb', 'fluorescent', 'worklight', 'daylight', 'moonlight', 'neon', 'lava', 'crystal', 'toxic', 'arcane', 'alarm']
 /** Every choice of the town options, for a menu or a test that tries them all. */
-export const TOWN_SHAPES = { settings: Object.keys(TOWN_SETTINGS), sizes: Object.keys(SIZE_AREA), types: TYPES as string[], terrains: TERRAINS as string[], waters: TOWN_WATERS as string[], floodings: ['dry', 'mixed', 'wet'], civic: Object.keys(CIVIC) }
+export const TOWN_SHAPES = { settings: Object.keys(TOWN_SETTINGS), sizes: Object.keys(SIZE_AREA), types: TYPES as string[], terrains: TERRAINS as string[], waters: TOWN_WATERS as string[], floodings: ['dry', 'mixed', 'wet'], civic: Object.keys(CIVIC),
+  /** `openland` has more of these. */
+  openland: { hills: HILLS as string[], terrains: LANDSCAPES as string[], sizes: Object.keys(LAND_AREA) } }
 
 const NAMES = PLACE_NAMES as Partial<Record<PlaceKind, Partial<Record<PlaceEra, string[]>>>>
 const build = interior as unknown as (ask: PlaceAsk & { era: Era; level: number }) => PlaceMap, lay = generate as unknown as (ask: object) => Town
@@ -165,10 +179,10 @@ export const canSee = (map: PlayMap, a: { x: number; y: number; z?: number }, b:
   if (map.land) return lineOfSight(map.land, p[0] >> 1, p[1] >> 1, q[0] >> 1, q[1] >> 1)
   return p[2] || q[2] ? sees(map, p, q) : lineOfSight(map, p[0], p[1], q[0], q[1])
 }
-/** How high the ground is at a point, in squares. It is 0 everywhere but on a battlefield and in a forest or jungle. Put whoever stands there on it. */
+/** How high the ground is at a point, in squares. It is 0 everywhere but on a battlefield, in a forest or jungle, and on open land. Put whoever stands there on it. */
 export const groundAt = (map: PlayMap, x: number, y: number): number => map.land ? groundHeight(map.land, clamp(x, 0, map.width - 1e-6) / 2, clamp(y, 0, map.height - 1e-6) / 2) * 2 : 0
-/** How deep the water in a trench is at a point, in squares, and 0 where it is dry. Slow down whoever wades. */
-export const waterAt = (map: PlayMap, x: number, y: number): number => (map.land?.battlefield?.wet[(y >> 1) * map.land.width + (x >> 1)] ?? 0) * 2
+/** How deep the water in a trench or on open land is at a point, in squares, and 0 where it is dry. Slow down whoever wades. */
+export const waterAt = (map: PlayMap, x: number, y: number): number => ((map.land?.battlefield ?? map.land?.openland)?.wet[(y >> 1) * map.land!.width + (x >> 1)] ?? 0) * 2
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v))
 /** The heights at the corners of one square, going round from the lowest x and y by the highest y. A large square is two halves, tilted
  *  each its own way, and both run through the middle of its four quarters or along their edges, so nothing is lost. */
@@ -314,7 +328,8 @@ export function vehicleAt(town: Town, x: number, y: number): Vehicle | null {
   if (town.setting === 'street') list = list.filter(n => lengthOf(n) < 4) // a long truck would reach into a wall where the street bends
   // It points the way the road runs.
   const road = (tile: number) => tile === T.ROAD || tile === T.BRIDGE || tile === T.COVER
-  const across = road(at(x - 1, y)) && road(at(x + 1, y)) || !(road(at(x, y - 1)) && road(at(x, y + 1))) && noise(4) < 0.5
+  const stood = (i: number, j: number) => town.before?.[`${i},${j}`] ?? at(i, j) // the road as it was, or a car turns when the one beside it goes
+  const across = road(stood(x - 1, y)) && road(stood(x + 1, y)) || !(road(stood(x, y - 1)) && road(stood(x, y + 1))) && noise(4) < 0.5
   const name = list[Math.floor(noise(5) * list.length)], [long, , wide] = (SHAPE as Record<string, number[]>)[name], size = lengthOf(name) * 2
   return { name, tile: [x, y], x: x * 2 + 1, y: y * 2 + 1, long: long * size, wide: wide * size, turn: (parking || !across ? Math.PI / 2 : 0) + (noise(7) < 0.5 ? Math.PI : 0) }
 }
@@ -348,17 +363,27 @@ function deckOf(town: Town, shut: number[][]): Pick<PlayMap, 'deck'> {
   return { deck: { height: halls[0].height * 2, tiles: tiles.flatMap(row => { const wide = row.flatMap(t => [t, t]); return [wide, [...wide]] }), stairs, props: [], spots: [] } }
 }
 
+const isLand = (town: Town) => !!(town.battlefield || town.wilderness || town.openland)
+// Ruins, open halls, and all that stands on a battlefield or in a forest are walked into from outside. The rest is closed, and has a door.
+const walkIn = (town: Town, b: Building) => isLand(town) || !!b.ruined || !!b.gone || !!b.hall
+/** The squares of a town with its closed buildings filled in. */
+function shutOf(town: Town): number[][] {
+  const shut = town.tiles.map(row => [...row])
+  for (const b of town.buildings) if (!walkIn(town, b)) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) shut[y][x] = town.era === 'mainstreet' && OPEN_LOTS.has(b.name) ? T.FENCE : T.WALL
+  return shut
+}
+/** How far a vehicle reaches from its middle, along the map and down it. */
+const half = (v: Vehicle) => { const along = Math.abs(Math.cos(v.turn)) > 0.5; return [(along ? v.long : v.wide) / 2, (along ? v.wide : v.long) / 2] }
+const near = (x: number, y: number, s: Spot) => Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) < 1.8
+
 /** Builds a town, the doors in it, and the ways underground. The same options always give the same region. */
 export function makeRegion(options: RegionOptions = {}): Region {
-  const { under, inside, ...ask } = options
-  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', TOWN_SHAPES.sizes], ['terrain', TOWN_SHAPES.terrains], ['flooding', TOWN_SHAPES.floodings]] as [keyof RegionOptions, string[]][])
+  const { under, inside, ...ask } = options, more = options.setting === 'openland' ? TOWN_SHAPES.openland : TOWN_SHAPES
+  for (const [name, list] of [['era', ERAS], ['setting', TOWN_SHAPES.settings], ['size', more.sizes], ['terrain', more.terrains], ['hills', TOWN_SHAPES.openland.hills], ['flooding', TOWN_SHAPES.floodings]] as [keyof RegionOptions, string[]][])
     if (options[name] !== undefined && !list.includes(options[name] as string)) throw Error(`Unknown ${name}: ${options[name]}. Pick one of ${list.join(', ')}`)
   const town = lay({ civic: 'auto', ...ask })
   if (options.setting === 'factory') needsFactories(town.era)
-  // Ruins, open halls, and all that stands on a battlefield or in a forest are walked into from outside. The rest is closed, and has a door.
-  const land = !!(town.battlefield || town.wilderness), walkIn = (b: Building) => land || !!b.ruined || !!b.hall
-  const shut = town.tiles.map(row => [...row])
-  for (const b of town.buildings) if (!walkIn(b)) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) shut[y][x] = town.era === 'mainstreet' && OPEN_LOTS.has(b.name) ? T.FENCE : T.WALL
+  const land = isLand(town), shut = shutOf(town)
   const coarse = { width: town.width, height: town.height, tiles: shut }
   const map = { width: town.width * 2, height: town.height * 2, tiles: shut.flatMap(row => { const wide = row.flatMap(t => [t, t]); return [wide, [...wide]] }), ...(land && { land: town }), ...deckOf(town, shut) }
   const [sx, sy] = town.spawns.A[0], open = reachable(coarse, sx, sy)
@@ -366,7 +391,7 @@ export function makeRegion(options: RegionOptions = {}): Region {
   const doors: Door[] = [], seedOf = (n: number) => (Math.imul(town.seed + 1, 7919) + n * 104729) >>> 0
 
   town.buildings.forEach((b, i) => {
-    if (walkIn(b)) return
+    if (walkIn(town, b)) return
     const [x, y] = b.door, turn = DIRS.findIndex(([a, c]) => { const nx = x + a, ny = y + c; return nx < b.x || ny < b.y || nx >= b.x + b.w || ny >= b.y + b.h }) as Turn
     const [a, c] = DIRS[turn], place = guess(town, b, seedOf(i))
     if (!open.has((y + c) * town.width + x + a)) return
@@ -395,10 +420,10 @@ export function makeRegion(options: RegionOptions = {}): Region {
 
   // A vehicle is longer than its own square, so the ones it reaches are in the way too. One that would cut off a door or a corner gives way.
   // Nobody starts under a parked car: then the nearest square clear of them all will do. Not on the edge, which a shooter closes.
-  const vehicles = town.tiles.flatMap((row, y) => row.flatMap((_, x) => vehicleAt(town, x, y) ?? [])), half = (v: Vehicle) => { const along = Math.abs(Math.cos(v.turn)) > 0.5; return [(along ? v.long : v.wide) / 2, (along ? v.wide : v.long) / 2] }
+  const vehicles = town.tiles.flatMap((row, y) => row.flatMap((_, x) => vehicleAt(town, x, y) ?? []))
   const clear = (s: Spot) => vehicles.every(v => { const [w, h] = half(v); return Math.abs(s.x - v.x) > w + 0.7 || Math.abs(s.y - v.y) > h + 0.7 })
   const first = street(sx, sy, 1), start = clear(first) ? first : [...open].map(c => [c % town.width, Math.floor(c / town.width)]).filter(([x, y]) => x > 0 && y > 0 && x < town.width - 1 && y < town.height - 1).map(([x, y]) => street(x, y, 1)).filter(clear).sort((a, b) => Math.hypot(a.x - first.x, a.y - first.y) - Math.hypot(b.x - first.x, b.y - first.y))[0] ?? first
-  const extra = new Map<Vehicle, number[]>(), near = (x: number, y: number, s: Spot) => Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) < 1.8
+  const extra = new Map<Vehicle, number[]>()
   for (const v of vehicles) {
     const [w, h] = half(v), cells: number[] = []
     for (let j = Math.floor(v.y - h); j < v.y + h; j++) for (let i = Math.floor(v.x - w); i < v.x + w; i++)
@@ -425,6 +450,51 @@ export function makeRegion(options: RegionOptions = {}): Region {
     extra.delete(closest)
   }
   return { town, map, doors, vehicles, start }
+}
+
+/** Destroys what stands on a square of the street, and changes the region to match: its map, its doors and its vehicles. `blast` leaves rubble, or
+ *  a crater in open ground. `bulldoze` leaves clean ground, also where there was rubble. A building or a watchtower goes whole. Water, cliffs and
+ *  trenches stay, and so do the hall of a `factory`, the cranes and cargo of a harbor, the hoops and nets of a park,
+ *  and what a camp or a factory district has parked.
+ *  It returns the squares that changed on the town generator's own map, for `redraw` of the 3D view: none when nothing happened.
+ *  A save keeps the options and the list of calls. Make the region again and repeat them. */
+export function destroyAt(region: Region, x: number, y: number, how: 'blast' | 'bulldoze' = 'blast'): [number, number][] {
+  const { town, map, doors, vehicles } = region, was = new Map<number, number>()
+  const body = (v: Vehicle) => {
+    const [w, h] = half(v), cells: number[] = []
+    for (let j = Math.max(0, Math.floor(v.y - h)); j < Math.min(map.height, v.y + h); j++) for (let i = Math.max(0, Math.floor(v.x - w)); i < Math.min(map.width, v.x + w); i++)
+      if (Math.abs(i + 0.5 - v.x) < w + 0.2 && Math.abs(j + 0.5 - v.y) < h + 0.2) cells.push(j * map.width + i)
+    return cells
+  }
+  const at = (c: number) => map.tiles[Math.floor(c / map.width)][c % map.width]
+  const put = (c: number, tile: number) => { if (!was.has(c)) was.set(c, at(c)); map.tiles[Math.floor(c / map.width)][c % map.width] = tile }
+  const plain = (c: number) => put(c, town.tiles[Math.floor(c / map.width) >> 1][(c % map.width) >> 1])
+  // A car is longer than its own square, so a hit on its bonnet is a hit on the car.
+  const hit = Math.floor(y) * map.width + Math.floor(x), car = map.tiles[Math.floor(y)]?.[Math.floor(x)] === T.COVER && vehicles.find(v => body(v).includes(hit))
+  const [a, b] = car ? car.tile : [Math.floor(x / 2), Math.floor(y / 2)], four = (i: number, j: number) => [0, 1, map.width, map.width + 1].map(c => j * 2 * map.width + i * 2 + c)
+  // The posts of a hoop and a net are in the picture for good.
+  const posts = town.parks?.length && town.tiles[b]?.[a] !== undefined && town.tiles[b][a] !== T.COVER ? four(a, b).filter(c => at(c) === T.COVER && !vehicles.some(v => body(v).includes(c))) : []
+  const changed = (destroy as (...ask: unknown[]) => [number, number][])(town, a, b, how)
+  if (!changed.length) return changed
+  for (const v of [...vehicles]) if (!vehicleAt(town, ...v.tile)) {
+    for (const c of body(v)) if (at(c) === T.COVER) plain(c)
+    vehicles.splice(vehicles.indexOf(v), 1)
+  }
+  for (const [i, j] of changed) four(i, j).forEach(plain)
+  for (const c of posts) put(c, T.COVER)
+  town.buildings.forEach((b, i) => { const n = b.ruined || b.gone ? doors.findIndex(d => d.id === 'b' + i) : -1; if (n >= 0) doors.splice(n, 1) })
+  // What reached over those squares and still stands covers them again.
+  for (const v of vehicles) for (const c of body(v)) if (was.get(c) === T.COVER && walkable(map, c % map.width, Math.floor(c / map.width))) put(c, T.COVER)
+  if (map.deck) { delete map.deck; Object.assign(map, deckOf(town, shutOf(town))) } // the hall it was in may be gone
+  return changed
+}
+/** True when a building of w by h squares can stand with its corner at x, y: on grass, nearly level, and not on a door or a way down. It reads
+ *  the map as it is now, so rubble has to be cleared first with `destroyAt`. Put what you build in `region.map.tiles` yourself, as `TILE.WALL`. */
+export function canBuildAt(region: Region, x: number, y: number, w = 1, h = 1): boolean {
+  const { town, map, doors } = region, i = Math.floor(x), j = Math.floor(y), a = Math.floor(i / 2), b = Math.floor(j / 2)
+  if (!(w >= 1 && h >= 1) || doors.some(({ spot }) => spot.x > i - 1 && spot.x < i + w + 1 && spot.y > j - 1 && spot.y < j + h + 1)) return false
+  for (let v = j; v < j + h; v++) for (let u = i; u < i + w; u++) if (map.tiles[v]?.[u] !== T.GRASS) return false
+  return canBuild(town, a, b, Math.ceil((i + w) / 2) - a, Math.ceil((j + h) / 2) - b) as boolean
 }
 
 /** The door with this id. */
@@ -597,10 +667,10 @@ export function shooterMap(map: PlayMap, things: { kind: string; x: number; y: n
 /** Player sizes for the `fps` module at this scale: about 1.8 m tall, walking at a quick 4 m a second. */
 export const PERSON = { radius: 0.27, tall: 1.5, eye: 1.44, step: 0.3, speed: 0.056 }
 
-/** The same map as rows of letters, for turn-based and tile games: `#` blocks sight and steps, `o` is low cover, `=` a fence
- *  or bars, `~` water, `+` a door, `.` open floor. Give `area` to cut out a part, such as one street for a fight. */
+/** The same map as rows of letters, for turn-based and tile games: `#` blocks sight and steps, `o` is low cover, `=` a fence,
+ *  bars or a cliff, `~` water, `+` a door, `.` open floor. Give `area` to cut out a part, such as one street for a fight. */
 export function textMap(map: PlayMap, area: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: map.width, h: map.height }): string[] {
   const letter = (tile: number | undefined) => tile === undefined || tile === T.WALL || tile === T.TREE || tile === T.RAMPART ? '#'
-    : tile === T.COVER ? 'o' : tile === T.FENCE ? '=' : tile === T.WATER ? '~' : tile === T.DOOR ? '+' : '.'
+    : tile === T.COVER ? 'o' : tile === T.FENCE || tile === T.CLIFF ? '=' : tile === T.WATER ? '~' : tile === T.DOOR ? '+' : '.'
   return Array.from({ length: area.h }, (_, j) => Array.from({ length: area.w }, (_, i) => letter(map.tiles[area.y + j]?.[area.x + i])).join(''))
 }

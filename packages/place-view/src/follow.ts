@@ -40,12 +40,12 @@ function solidIn(region: Region, at: Pick<Spot, 'door' | 'level'>): (x: number, 
   return (x, y) => x <= 0 || y <= 0 || x >= map.width || y >= map.height || full.has(Math.floor(y) * map.width + Math.floor(x))
 }
 
-/** One camera for one view. `reset` is for a new map. */
+/** One camera for one view. `reset` is for a new map. With `still` it is the same map with something gone from it, and the camera stays where it is. */
 export function makeFollow({ THREE, camera, renderer, look }: { THREE: any; camera: any; renderer: any; look: (eye: Eye) => void }) {
   const cam = { back: 3, side: 0.45, want: 0.45, top: 2.24, down: FREE, up: FREE, fresh: true }, cut = { normal: new THREE.Vector3(1, 0, 0), constant: 1e6 }
   let solid: ((x: number, y: number) => boolean) | null = null
   return {
-    reset() { solid = null; cam.fresh = true; cam.down = cam.up = FREE; cut.constant = 1e6 },
+    reset(still = false) { solid = null; if (still) return; cam.fresh = true; cam.down = cam.up = FREE; cut.constant = 1e6 },
     follow(region: Region, at: Pick<Spot, 'door' | 'level'>, who: { x: number; y: number; z?: number }, yaw: number, { pitch = 0, distance = 2.9, seconds = 1 / 60, lens = 62, low = 0, nearest = NEAREST }: FollowOptions = {}): Eye & { back: number } {
       // Always on once it is used and only moved: switching it on makes every material compile again, which would stop a fight.
       if (renderer.clippingPlanes[0] !== cut) renderer.clippingPlanes = [cut]

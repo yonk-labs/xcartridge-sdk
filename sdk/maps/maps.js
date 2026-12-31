@@ -4,21 +4,23 @@ import { input, places, placesview } from './sdk.js'
 import * as THREE from './three.js'
 
 const $ = id => document.getElementById(id), coarse = matchMedia('(pointer: coarse)').matches
-const WORDS = { mainstreet: 'Main Street' }, title = text => WORDS[text] ?? text[0].toUpperCase() + text.slice(1)
+const WORDS = { mainstreet: 'Main Street', openland: 'Open land' }, title = text => WORDS[text] ?? text[0].toUpperCase() + text.slice(1)
 
 // ---- What is asked for. It lives in the address, so a link shows the same map to somebody else. ----
 const CHOICES = {
-  era: places.ERAS, setting: places.TOWN_SHAPES.settings, size: places.TOWN_SHAPES.sizes, type: ['any', ...places.TOWN_SHAPES.types],
-  terrain: ['any', ...places.TOWN_SHAPES.terrains], water: places.TOWN_SHAPES.waters, condition: ['intact', 'wartorn'], vehicles: ['1', '0.5', '0.1', '0'],
+  era: places.ERAS, setting: places.TOWN_SHAPES.settings, size: places.TOWN_SHAPES.openland.sizes, type: ['any', ...places.TOWN_SHAPES.types],
+  hills: places.TOWN_SHAPES.openland.hills, terrain: ['any', ...places.TOWN_SHAPES.openland.terrains], water: places.TOWN_SHAPES.waters, condition: ['intact', 'wartorn'], vehicles: ['1', '0.5', '0.1', '0'],
   density: ['low', 'medium', 'high'], halls: ['closed', 'open'], flooding: places.TOWN_SHAPES.floodings,
 }
 // These change the picture, not the map.
 const VIEWS = { light: ['day', 'sunset', 'night', 'storm', 'lightning'], quality: ['', 'high', 'medium', 'low'], plants: ['', 'lush', 'simple', 'off'] }
 const LABELS = { type: 'Shape', terrain: 'Land', vehicles: 'Vehicles', density: 'Houses, trees or ruins', halls: 'Large halls', flooding: 'Trenches', light: 'Light', plants: 'Grass and flowers' }, VEHICLES = { 1: 'All', 0.5: 'Half', 0.1: 'A few', 0: 'None' }, LIGHT = { lightning: 'Storm with lightning' }
 const NAMED = { vehicles: VEHICLES, density: { low: 'Few', medium: 'Some', high: 'Many' }, halls: { open: 'Open, to walk through' }, flooding: { mixed: 'South flooded', wet: 'Both flooded' } }
-// Only these places have halls or trenches.
-const ONLY = { halls: 'industrial', flooding: 'battlefield' }
-const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', density: 'medium', halls: 'closed', flooding: 'dry', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
+// Only these places have halls, trenches or a choice of hills.
+const ONLY = { halls: 'industrial', flooding: 'battlefield', hills: 'openland' }
+/** What only open land has, and what every other place gets instead. */
+const WILD = { size: { giant: 'huge', vast: 'huge' }, terrain: { alien: 'any' } }
+const asked = { era: 'west', setting: 'town', size: 'standard', type: 'any', terrain: 'any', water: 'none', condition: 'intact', vehicles: '1', density: 'medium', hills: 'plateaus', halls: 'closed', flooding: 'dry', light: 'day', quality: '', plants: '', seed: 5, kind: 'dungeon', room: 'medium', dig: 1, look: '', lamps: '' }
 for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
   if ((CHOICES[key] ?? VIEWS[key])?.includes(value)) asked[key] = value
   else if ((key === 'seed' || key === 'dig') && /^\d{1,9}$/.test(value)) asked[key] = Number(value)
@@ -42,13 +44,15 @@ try {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), styleName = () => Object.keys(STYLES).find(n => same(STYLES[n], style)) ?? (same(style, {}) ? '' : 'mine')
 const options = () => ({ seed: asked.seed, era: asked.era, setting: asked.setting, size: asked.size, ...(asked.type !== 'any' && { type: asked.type }), ...(asked.terrain !== 'any' && { terrain: asked.terrain }), ...(asked.water !== 'none' && { water: asked.water }),
   ...(asked.condition !== 'intact' && { condition: asked.condition }), ...(asked.vehicles !== '1' && { vehicles: Number(asked.vehicles) }), ...(asked.density !== 'medium' && { density: asked.density }),
-  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }),
+  ...(asked.setting === ONLY.halls && asked.halls === 'open' && { warehouses: true }), ...(asked.setting === ONLY.flooding && asked.flooding !== 'dry' && { flooding: asked.flooding }), ...(asked.setting === ONLY.hills && asked.hills !== 'plateaus' && { hills: asked.hills }),
   ...(['downtown', 'city', 'street'].includes(asked.setting) && { stations: 'kerb' }) }) // what is picked here is for a new game
 const light = () => asked.light === 'lightning' ? 'storm' : asked.light, noir = () => typeof style.noir === 'string' ? { ink: style.noir } : style.noir
 const own = () => ({ id: 'my-place', name: title(asked.kind), place: { kind: asked.kind, size: asked.room, seed: asked.dig, ...(asked.look && { look: asked.look }), ...(asked.lamps && { light: asked.lamps }) } })
 
 // ---- The map on the screen ----
 let region = null, here = null, view = null, drawn = '', busy = Promise.resolve(), walking = false, waiting = 0, free = false, roof = false, near = null, leap = null
+/** What was blown up or cleared away in this town, in order: with the options, all a save needs. */
+let calls = []
 const eye = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, bird = { x: 0, y: 0, high: 60 }
 const say = text => { $('said').textContent = text }
 const map = () => places.mapAt(region, here)
@@ -81,7 +85,9 @@ async function show(spot) {
 }
 /** A new town from the options. */
 function town() {
+  if (asked.setting !== 'openland') for (const [key, other] of Object.entries(WILD)) asked[key] = other[asked[key]] ?? asked[key]
   change(async () => {
+    calls = []
     try { region = places.makeRegion(options()) } catch (error) { say(error.message); return }
     say('')
     await show(region.start)
@@ -94,6 +100,31 @@ function alone() {
     region = { ...region, doors: region.doors.filter(d => d.id !== 'my-place') }
     region = places.withPlace(region, own())
     await show(places.enterPlace(region, 'my-place'))
+  })
+}
+/** The square under a point of the screen, or null past the edge of the map. */
+function under(clientX, clientY) {
+  const box = field.getBoundingClientRect(), { camera } = view, { width, height, tiles } = map(), from = camera.position
+  const to = new THREE.Vector3((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2, 0.5).unproject(camera).sub(from).normalize()
+  for (let far = 0; far < 700; far += 0.2) { // The street is drawn in squares twice the size.
+    const x = (from.x + to.x * far) * 2, y = (from.z + to.z * far) * 2, tile = tiles[Math.floor(y)]?.[Math.floor(x)]
+    // ponytail: a rough height for whatever stands there. Ask the picture itself when a tap has to be exact.
+    const tall = { [places.TILE.WALL]: 6, [places.TILE.TREE]: 4, [places.TILE.COVER]: 1.6, [places.TILE.RAMPART]: 1.6 }[tile] ?? 0
+    if ((from.y + to.y * far) * 2 <= places.groundAt(map(), x, y) + tall) return x >= 0 && y >= 0 && x < width && y < height ? { x: Math.floor(x), y: Math.floor(y) } : null
+  }
+  return null
+}
+function tap(at) {
+  const how = $('tap').value
+  if (!how || !free || !at || here.door !== null) return
+  if (how === 'fits') { $('where').textContent = places.canBuildAt(region, at.x - 1, at.y - 1, 4, 4) ? 'A house of 4 by 4 squares fits here.' : 'No house of 4 by 4 squares fits here.'; return }
+  change(async () => {
+    const squares = places.destroyAt(region, at.x, at.y, how)
+    if (!squares.length) { $('where').textContent = how === 'blast' ? 'Nothing here breaks.' : 'There is nothing to clear here.'; return }
+    calls.push([at.x, at.y, how])
+    await view.redraw(squares)
+    if (!places.walkable(map(), eye.x, eye.y)) { const { x, y } = places.safeSpot(region, { ...here, x: eye.x, y: eye.y }); Object.assign(eye, { x, y, z: places.groundAt(map(), x, y) }) } // the bridge they stood on
+    panel()
   })
 }
 function mode(walk) {
@@ -131,9 +162,10 @@ $('fold').onclick = () => {
 }
 const code = () => {
   const inside = here?.door === 'my-place', from = here && here.door !== null
-  return `import { makeRegion${inside ? ', withPlace' : ''}${from ? ', enterPlace, placeAt' : ''} } from '@xcartridge/places'\n\n`
+  return `import { makeRegion${calls.length ? ', destroyAt' : ''}${inside ? ', withPlace' : ''}${from ? ', enterPlace, placeAt' : ''} } from '@xcartridge/places'\n\n`
     + (inside ? 'let' : 'const') + ` region = makeRegion(${JSON.stringify(options())})\n`
     + (inside ? `region = withPlace(region, ${JSON.stringify(own())})\n` : '')
+    + (calls.length ? `for (const [x, y, how] of ${JSON.stringify(calls)}) destroyAt(region, x, y, how)\n` : '')
     + (from ? `const here = enterPlace(region, '${here.door}')\nconst map = placeAt(region, '${here.door}', ${here.level})\n` : '')
 }
 function panel() {
@@ -142,11 +174,12 @@ function panel() {
   history.replaceState(null, '', '#' + params)
   $('seed').value = asked.seed
   for (const [key, setting] of Object.entries(ONLY)) document.querySelector(`[data-key="${key}"]`).parentElement.hidden = asked.setting !== setting
+  for (const [key, other] of Object.entries(WILD)) { const select = document.querySelector(`[data-key="${key}"]`); select.value = asked[key]; for (const o of select.options) o.hidden = o.disabled = asked.setting !== 'openland' && o.value in other }
   $('code').textContent = code()
   if (!region || !here) return
   const inside = here.door !== null, now = map(), door = inside && places.doorOf(region, here.door)
-  $('where').textContent = inside ? `${door.name === 'House' ? 'A home' : door.name}${now.levels > 1 ? `, floor ${here.level + 1} of ${now.levels}` : ''} · ${now.width} × ${now.height}` : `${title(asked.era)} ${asked.setting} · ${now.width} × ${now.height} squares · ${region.doors.length} doors`
-  $('out').hidden = !inside
+  $('where').textContent = inside ? `${door.name === 'House' ? 'A home' : door.name}${now.levels > 1 ? `, floor ${here.level + 1} of ${now.levels}` : ''} · ${now.width} × ${now.height}` : `${title(asked.era)} ${(WORDS[asked.setting] ?? asked.setting).toLowerCase()} · ${now.width} × ${now.height} squares · ${region.doors.length} doors`
+  $('out').hidden = !inside; $('taps').hidden = inside
   feel()
   $('floors').replaceChildren(...inside && now.levels > 1 ? Array.from({ length: now.levels }, (_, level) => {
     const button = document.createElement('button')
@@ -274,6 +307,11 @@ for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) field.a
   looks.delete(e.pointerId)
   if (e.pointerId === stick.id) { Object.assign(stick, { id: null, x: 0, y: 0 }); $('pad').hidden = true }
 })
+// A tap is a touch that goes nowhere. A drag still looks round.
+let down = null
+field.addEventListener('pointerdown', e => { down = down ? { many: true } : { x: e.clientX, y: e.clientY, at: e.timeStamp } })
+field.addEventListener('pointerup', e => { if (down && !down.many && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && e.timeStamp - down.at < 500) tap(under(e.clientX, e.clientY)); down = null })
+field.addEventListener('pointercancel', () => { down = null })
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0] }, TURNS = { ArrowLeft: -1, ArrowRight: 1 }
 addEventListener('keydown', e => {
   if (e.target.closest('input, select, textarea') || e.ctrlKey || e.metaKey) return

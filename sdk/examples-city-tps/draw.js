@@ -3,7 +3,7 @@
 import * as THREE from './three.js'
 import { fps, people as library, places, placesview } from './sdk.js'
 import { GUN_LIST, STYLES } from './data.js'
-import { FOES, home, KNOCKED, nameAt, onJob, people, PHONE, regionOf, ROLL, SAFE, SWITCH, thingsHere, worldOf } from './rules.js'
+import { FOES, hiding, home, KNOCKED, nameAt, onJob, people, PHONE, regionOf, ROLL, SAFE, SWITCH, thingsHere, worldOf } from './rules.js'
 
 const HALF = Math.PI / 2, mix = (a, b, t) => a + (b - a) * t, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const SLIME = ['#b8ff3d', '#7ddc1f', '#e4ffa0', '#4b7a1c'], ICE = ['#5ff5ff', '#19c8e6', '#d8ffff', '#2a7fa0'], DUST = '#b9b3c9'
@@ -364,17 +364,19 @@ export async function painter(host, sight, rim, look, quality) {
       // Every attack can be seen coming: a light on the gun, or over the head of who has none, that grows and turns white just before.
       if (ready) { const gun = shoots && c.person.muzzle(); fx.glint(gun ? local(gun) : v3(gx, fy, fz + kind.tall + 0.24), calm ? k * 0.7 : k, '#ff3a5a') }
     })
-    const around = people(run), buying = around.some(b => b.pays)
+    const ducked = hiding(run), around = [...people(run), ...ducked], buying = around.some(b => b.pays)
     around.forEach((who, i) => {
       const id = 'p' + who.id, c = resident(who, around), far = Math.hypot(x - who.x, y - who.y), to = Math.atan2(y - who.y, x - who.x)
       alive.add(id)
+      // A keeper gets up from behind the counter when the shooting stops.
+      c.down = mix(c.down ?? +ducked.includes(who), +ducked.includes(who), Math.min(1, dt * 3))
       // Whoever sits stays that way, and only turns the head.
       const face = who.seat ? places.TURN_YAW[who.seat.turn] : who.yaw ?? (far < 6 ? to : c.face ?? to)
       c.face ??= face
       c.face += fps.turnTo(c.face, talking === who.id && !who.seat ? to : face) * Math.min(1, dt * 6)
       // What was bought is in the hands on the way out.
       if (who.holds !== undefined && c.holds !== who.holds) { c.holds = who.holds; c.person.hold(who.holds ? parcel(who.holds) : null) }
-      pose(c, who.x, who.y, 0, c.face, now, dt, { talk: talking === who.id || who.pays || who.shop && buying ? 1 : 0, glance: who.seat && far < 6 ? clamp(-fps.turnTo(c.face, to), -1.1, 1.1) : far < 6 ? 0 : Math.sin(now / 1900 + i * 2) * 0.5, sit: who.seat?.high })
+      pose(c, who.x, who.y, 0, c.face, now, dt, { talk: talking === who.id || who.pays || who.shop && buying ? 1 : 0, glance: who.seat && far < 6 ? clamp(-fps.turnTo(c.face, to), -1.1, 1.1) : far < 6 ? 0 : Math.sin(now / 1900 + i * 2) * 0.5, sit: who.seat?.high, kneel: c.down, duck: c.down })
     })
     for (const [id, c] of crew) if (!alive.has(id)) {
       c.gone ??= now
@@ -544,7 +546,7 @@ export async function painter(host, sight, rim, look, quality) {
         if (run) {
           // Everybody here stands in place when the curtain lifts.
           enter(run)
-          const here = people(run)
+          const here = [...people(run), ...hiding(run)]
           await Promise.all([...here.map(who => resident(who, here)), ...run.fps.foes.map(f => member('f' + f.id, LOOKS[f.kind], f.x, f.y))].map(c => c.person.ready))
         }
         // The graphics chip gets ready behind the curtain too, or the first steps in a new place stand still.

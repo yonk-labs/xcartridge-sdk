@@ -140,10 +140,64 @@ try {
         if (over && places.groundAt(map, x, y) < -1.8) { Object.assign(eye, { x: over.x, y: over.y, z: over.z, yaw: Math.PI / 2, pitch: -0.3 }); return over.z }
       }
     })
-    const jump = async text => { await page.waitForFunction(t => !document.querySelector('#use').hidden && document.querySelector('#use').textContent === t, text); if (phone) await press('#use'); else await page.keyboard.press('Space'); await page.waitForTimeout(700); return page.evaluate(() => window.mapTable.eye.z) }
+    const jump = async text => { await page.waitForFunction(t => !document.querySelector('#use').hidden && document.querySelector('#use').textContent === t, text); if (phone) await press('#use'); else await page.keyboard.press('Space'); return page.evaluate(async () => { const { eye } = window.mapTable, from = eye.z; for (let z = from, calm = 0, n = 0; calm < 12 && n < 600; n++) { await new Promise(requestAnimationFrame); calm = eye.z === z && z !== from ? calm + 1 : 0; z = eye.z } return eye.z }) } // until they have landed, however slow the picture is
     assert.ok(await jump('Jump down') < -1.8, 'in the trench'); await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: -Math.PI / 2 }))
     assert.ok(Math.abs(await jump('Climb out') - edge) < 0.4, 'and out again'); await page.evaluate(() => Object.assign(window.mapTable.eye, { yaw: Math.PI / 2, pitch: -0.35 })); await shot('trench'); await tools(true)
     for (const setting of ['camp', 'harbor', 'forest', 'jungle']) { await page.selectOption('[data-key=setting]', setting); await settled(); await shot(setting); assert.ok(await colours() > 60, `the ${setting} is drawn`) }
+    // Open land: every landscape is drawn. A tap blows up, clears, and says where a house fits, and the camera never moves.
+    await press('#above'); await page.selectOption('[data-key=setting]', 'openland'); await page.selectOption('[data-key=water]', 'river'); await settled(); await shot('openland'); assert.match(await where(), /^Modern open land · 144 × 104 squares · 0 doors$/)
+    for (const [key, value] of [['hills', 'hilly'], ['terrain', 'desert'], ['terrain', 'alien']]) { await page.selectOption(`[data-key=${key}]`, value); await settled(); assert.ok(await colours() > 60, `${value} open land is drawn`) }
+    await shot('alien')
+    const tapped = async (how, find) => {
+      await tools(true); await page.selectOption('#tap', how); await tools(false)
+      const at = await page.evaluate(async find => {
+        const { places } = await import('./sdk.js'), { region, view, bird } = window.mapTable, { map, town } = region(), { camera, renderer } = view(), box = renderer.domElement.getBoundingClientRect()
+        // The square of that kind that is nearest to the middle of the picture, and where it is on the screen.
+        const all = map.tiles.flatMap((row, y) => row.flatMap((t, x) => t === places.TILE[find] ? [[x, y]] : [])).sort((a, b) => Math.hypot(a[0] - bird.x, a[1] - bird.y) - Math.hypot(b[0] - bird.x, b[1] - bird.y)), tall = [places.TILE.TREE, places.TILE.WALL, places.TILE.RAMPART]
+        // With nothing tall in front of it, or the tap would rightly go to that.
+        const [x, y] = all.find(([x, y]) => find === 'WALL' || Array.from({ length: 12 }, (_, i) => y + 2 + i).every(j => [-2, -1, 0, 1, 2].every(i => !tall.includes(map.tiles[j]?.[x + i]))))
+        const p = camera.position.clone().set((x + 0.5) / 2, places.groundAt(map, x + 0.5, y + 0.5) / 2 + 0.02, (y + 0.5) / 2).project(camera)
+        return { x: box.left + (p.x + 1) / 2 * box.width, y: box.top + (1 - p.y) / 2 * box.height, eye: camera.matrixWorld.elements.join(), pieces: view().scene.children.length }
+      }, find)
+      if (phone) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y)
+      await settled()
+      assert.deepEqual(await page.evaluate(() => { const { camera, scene } = window.mapTable.view(); return [camera.matrixWorld.elements.join(), scene.children.length] }), [at.eye, at.pieces], `${how}: the camera stays, and nothing is left behind`)
+    }
+    const count = tile => page.evaluate(async t => { const { places } = await import('./sdk.js'); return window.mapTable.region().map.tiles.flat().filter(v => v === places.TILE[t]).length }, tile), trees = await count('TREE')
+    await tapped('blast', 'TREE'); assert.deepEqual([await count('TREE'), await count('RUBBLE')], [trees - 4, 4], 'one tree is rubble')
+    await tapped('blast', 'GRASS'); assert.equal(await count('CRATER'), 4); await shot('blown-up'); await tapped('bulldoze', 'CRATER'); await tapped('bulldoze', 'RUBBLE')
+    assert.deepEqual([await count('CRATER'), await count('RUBBLE')], [0, 0], 'and cleared away')
+    await tapped('blast', 'WATER'); assert.equal(await where(), 'Nothing here breaks.'); await tapped('fits', 'WATER'); assert.equal(await where(), 'No house of 4 by 4 squares fits here.')
+    // The code it hands out makes the same map again.
+    const same = () => page.evaluate(async () => { const { places } = await import('./sdk.js'), text = document.querySelector('#code').textContent.replace(/^import .*$/m, '') + '\nreturn region'; return JSON.stringify(new Function('makeRegion', 'destroyAt', text)(places.makeRegion, places.destroyAt).map.tiles) === JSON.stringify(window.mapTable.region().map.tiles) })
+    assert.match(await page.locator('#code').textContent(), /destroyAt\(region, x, y, how\)/); assert.ok(await same(), 'the code gives this map')
+    await tools(true); await page.selectOption('[data-key=size]', 'vast'); await settled(); assert.match(await where(), / · 408 × 294 squares/); assert.ok(await colours() > 60, 'the largest is drawn'); await shot('vast')
+    // Back in a town the sizes and the ground of open land are gone. A house goes with its door.
+    await page.selectOption('[data-key=setting]', 'town'); await settled(); assert.deepEqual(await page.evaluate(() => ['size', 'terrain'].map(k => document.querySelector(`[data-key=${k}]`).value)), ['huge', 'any'])
+    await page.selectOption('[data-key=size]', 'small'); await settled()
+    const doors = () => page.evaluate(() => [window.mapTable.region().doors.length, document.querySelectorAll('#doors li').length]), [some] = await doors()
+    await tapped('blast', 'WALL'); const [left, listed] = await doors(); assert.deepEqual([left, listed], [some - 1, some - 1], 'the door is gone from the list as well'); assert.ok(await colours() > 60, 'the town is drawn'); await shot('town-hit'); assert.ok(await same(), 'the code gives this town')
+    // The road round every car is blown up, and every fifth car. The others still stand where the rules have them, and point the way they did.
+    await tools(true); await page.selectOption('[data-key=setting]', 'downtown'); await settled()
+    const cars = await page.evaluate(async () => {
+      const { places } = await import('./sdk.js'), { region, view } = window.mapTable, r = region(), v = view(), round = n => Math.round(n * 100) / 100, { tiles } = r.town
+      const drawn = () => { const out = []; v.scene.traverse(o => { if (o.isInstancedMesh && o.userData.block === 'vehicles') for (let i = 0; i < o.count; i++) { const m = o.instanceMatrix.array.slice(i * 16, i * 16 + 16); out.push([m[12] * 2, m[14] * 2, m[0], m[2]].map(round).join()) } }); return out }
+      const before = new Set(drawn()), all = [...r.vehicles], hits = all.flatMap((c, n) => [...n % 5 ? [] : [[c.x, c.y]], ...[[-1, 0], [1, 0], [0, -1], [0, 1]].map(([i, j]) => [c.tile[0] + i, c.tile[1] + j]).filter(([i, j]) => tiles[j]?.[i] === places.TILE.ROAD).map(([i, j]) => [i * 2 + 1, j * 2 + 1])])
+      await v.redraw(hits.flatMap(([x, y]) => places.destroyAt(r, x, y)))
+      const now = drawn(), bare = { ...r.town, before: undefined }
+      return { all: all.length, left: r.vehicles.length, atRisk: r.vehicles.filter(c => places.vehicleAt(bare, ...c.tile).turn !== c.turn).length, turned: now.filter(c => !before.has(c)).length, astray: r.vehicles.filter(c => !now.some(d => d.startsWith([c.x, c.y].map(round).join() + ','))).length }
+    })
+    assert.ok(cars.left < cars.all && cars.atRisk > 0, 'some would turn if nothing remembered the road: ' + JSON.stringify(cars)); assert.deepEqual([cars.turned, cars.astray], [0, 0], 'cars that still stand do not turn or move: ' + JSON.stringify(cars))
+    // A hit while somebody is inside shows when they come out, the same as for somebody who saw it happen.
+    const [seen, later, untouched] = await page.evaluate(async () => {
+      const { places } = await import('./sdk.js'), v = window.mapTable.view(), ask = { seed: 9, era: 'west', size: 'small' }, sum = () => { let n = 0, all = 0; v.scene.traverse(o => { if (o.isMesh && o.userData.block !== undefined) { const p = o.geometry.attributes.position; n++; all += p.count; for (let i = 0; i < p.array.length; i += 7) all += Math.abs(p.array[i]) } }); return [n, Math.round(all)].join() }
+      const hit = r => r.doors.filter(d => !d.hatch).slice(0, 3).flatMap(d => { const b = r.town.buildings[Number(d.id.slice(1))]; return places.destroyAt(r, b.x * 2 + 2, b.y * 2 + 2) })
+      const a = places.makeRegion(ask); await v.show(a, a.start); const whole = sum(); await v.redraw(hit(a)); const out = sum()
+      const b = places.makeRegion(ask), door = b.doors.findLast(d => d.place && !d.hatch).id; await v.show(b, b.start); await v.show(b, { door, level: 0 }); await v.redraw(hit(b)); await v.show(b, b.start); const back = sum()
+      await v.show(window.mapTable.region(), window.mapTable.here()); return [out, back, whole]
+    })
+    assert.equal(later, seen); assert.notEqual(seen, untouched)
+    await page.selectOption('#tap', '')
     await page.selectOption('[data-key=setting]', 'industrial'); await page.selectOption('[data-key=halls]', 'open'); await settled(); await shot('halls')
     assert.ok(await page.evaluate(() => window.mapTable.region().town.buildings.some(b => b.hall)), 'the halls are open')
     // Three places asked for at once leave one standing.

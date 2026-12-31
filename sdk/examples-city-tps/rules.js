@@ -139,18 +139,26 @@ function strollers(run) {
   return places.walkersAt(plan, run.fps.t / 60 + run.seed % 50).map((at, i) => ({ ...at, n: i, name: 'A neighbour', reach: 1.6, says: [STROLL[i]] }))
 }
 const STAFF = { Mall: ['The night manager', 'nineties-office-woman'], Arcade: ['Vic, who runs the arcade', 'nineties-hip-hop-fan'], 'Coffee Shop': ['The cook', 'fifties-soda-jerk'] }
+function keeperOf(run) {
+  const shop = nameAt(run), [name, look] = STAFF[shop], { x, y } = places.thingsIn(regionOf(run), run.at).find(t => t.kind === 'keeper')
+  return { id: 'keeper', look, name, x, y, says: [KEEPERS[shop]], shop }
+}
+/** The keeper of a shop with a fight in it: down behind the counter until it is over. */
+export const hiding = run => SHOPS[nameAt(run)] && trouble(run) && run.at.door !== jobOf(run)?.id ? [keeperOf(run)] : []
 /** Everyone who can be talked to on this map: id, look, place and what they say. Customers and walkers also have a yaw. */
 export function people(run) {
   const name = nameAt(run), region = regionOf(run), door = places.doorOf(region, run.at.door)
   if (name === 'street' && !run.away && run.step >= 4 && !trouble(run)) return strollers(run)
   if (!door || trouble(run) || run.at.door === jobOf(run)?.id) return []
   const things = places.thingsIn(region, run.at), keeper = things.find(t => t.kind === 'keeper')
+  // Guests come back when the player does. Nobody appears out of nowhere where there was a fight a moment ago.
+  const quiet = !run.fps.foes.length
   if (name === 'Video Rental') return [run.away ? { id: 'local', n: 3, name: 'The clerk', x: keeper.x, y: keeper.y, says: ['You came all this way for us? In that van?'] } : { id: 'dana', look: 'nineties-video-clerk', name: 'Dana', x: keeper.x, y: keeper.y, says: DANA[run.step] }, ...customers(run, name, keeper)]
   if (SHOPS[name]) {
-    const [title, look] = STAFF[name], guests = name === 'Coffee Shop' ? things.filter(t => t.kind === 'customer').filter((_, i) => i % 9 === 4).slice(0, 4).map((t, i) => ({ id: 'guest' + i, n: i, name: 'A guest', x: t.x, y: t.y, seat: t.seat, says: [(run.step > 3 ? FOLKS.calm : FOLKS.scared)[i]] })) : []
-    return [{ id: 'keeper', look, name: title, x: keeper.x, y: keeper.y, says: [KEEPERS[name]], shop: name }, ...guests, ...CUSTOMERS[name] ? customers(run, name, keeper) : []]
+    const guests = name === 'Coffee Shop' && quiet ? things.filter(t => t.kind === 'customer').filter((_, i) => i % 9 === 4).slice(0, 4).map((t, i) => ({ id: 'guest' + i, n: i, name: 'A guest', x: t.x, y: t.y, seat: t.seat, says: [(run.step > 3 ? FOLKS.calm : FOLKS.scared)[i]] })) : []
+    return [keeperOf(run), ...guests, ...CUSTOMERS[name] && quiet ? customers(run, name, keeper) : []]
   }
-  if (name === 'City Hall' && !run.away && run.step > 1) return things.filter(t => t.kind === 'worker').filter((_, i) => i % 12 === 3).slice(0, 3).map((t, i) => ({ id: 'worker' + i, look: ['nineties-office-woman', 'nineties-mum', 'nineties-grunge-kid'][i], name: 'A clerk', x: t.x, y: t.y, seat: t.seat, says: [WORKERS[i]] }))
+  if (name === 'City Hall' && !run.away && run.step > 1) return !quiet ? [] : things.filter(t => t.kind === 'worker').filter((_, i) => i % 12 === 3).slice(0, 3).map((t, i) => ({ id: 'worker' + i, look: ['nineties-office-woman', 'nineties-mum', 'nineties-grunge-kid'][i], name: 'A clerk', x: t.x, y: t.y, seat: t.seat, says: [WORKERS[i]] }))
   if (door.place.kind !== 'home') return []
   const at = things.find(t => t.kind === 'customer'), n = Number(door.id.slice(1)), says = run.step > 3 && !run.away ? FOLKS.calm : FOLKS.scared.slice(0, run.away ? 1 : 9)
   return at ? [{ id: 'home', n, name: 'A neighbour', x: at.x, y: at.y, seat: at.seat, says: [says[n % says.length]] }] : []

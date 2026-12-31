@@ -130,6 +130,16 @@ test('a fall costs a little and never undoes a win, so nobody gets stuck', () =>
   expect(h.run.fps.foes.length).toBe(gang - 1)
 })
 
+test('nobody appears out of nowhere when a fight ends indoors: Vic was behind his counter, and the clerks come back later', () => {
+  const ids = (list: any[]) => list.map(w => w.id), over = (q: any) => !q.run.fps.foes.some((f: any) => f.mode !== 'broken')
+  let s = begin(3); s.run.step = 3; s = enter(s, 'Arcade'); expect(s.run.fps.foes.length).toBeGreaterThan(0)
+  expect([ids(R.people(s.run)), ids(R.hiding(s.run))]).toEqual([[], ['keeper']])
+  s = play(s, { seed: 3 }, over); expect([R.nameAt(s.run), ids(R.people(s.run)), R.hiding(s.run)]).toEqual(['Arcade', ['keeper'], []])
+  s = begin(3); s.run.step = 1; s = enter(s, 'City Hall'); s = play(s, { seed: 3 }, (q: any) => q.run.step === 2)
+  expect([R.nameAt(s.run), over(s), ids(R.people(s.run)), R.hiding(s.run)]).toEqual(['City Hall', true, [], []])
+  s.run.fps.foes = []; expect(ids(R.people(s.run)).length).toBeGreaterThan(0)
+}, 60000)
+
 test('shops sell what they show, refuse with a reason, and other people shop there too', () => {
   let s = begin(4); s.run.step = 1; s = enter(s, 'Mall')
   const keeper = R.people(s.run).find((w: any) => w.shop)

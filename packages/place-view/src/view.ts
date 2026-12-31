@@ -39,6 +39,10 @@ export type PlaceView = {
   actors: any
   /** Shows the map someone at `spot` is on. It builds only when that is another map, and says whether it did. */
   show(region: Region, spot: Pick<Spot, 'door' | 'level'>): Promise<boolean>
+  /** Shows what `destroyAt` changed: hand it the squares that returned, from one hit or from several. The camera stays where it is, and only the parts
+   *  that were hit are drawn again. For somebody inside, it is drawn when they come out. After loading a save, `show` first, then repeat the hits
+   *  and hand all their squares to one `redraw`. The other way round, a field can have another crop than before. */
+  redraw(squares: [number, number][]): Promise<void>
   /** Changes the style and draws the place again. It takes as long as a door. */
   restyle(style: PlaceStyle): Promise<void>
   /** Changes the quality, for a settings menu, and draws the place again. Without `plants` those follow the quality. */
@@ -207,6 +211,8 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
   // ---- One place at a time ----
   // Loads take turns, and each turn builds the newest wish. Two at once would leave one on top of the other, or a room half black.
   let line: Promise<unknown> = Promise.resolve(), wanted: { next: Region; spot: Pick<Spot, 'door' | 'level'> } | null = null, stale = false
+  /** What was destroyed outside while the picture is of a room. */
+  let owed: [number, number][] = []
   function queue(still = () => true): Promise<boolean> {
     const turn = line.then(() => wanted && still() ? build(wanted.next, wanted.spot) : false)
     line = turn.catch(() => {})
@@ -228,13 +234,13 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     renderer.toneMappingExposure = style.brightness ?? 1
     strip()
     if (spot.door === null) {
-      if (street) back()
+      if (street) { back(); if (owed.length) await world.redraw(owed) }
       else {
         // Another town, or the room a game was opened in. The engine's own cleaning knows neither rooms nor hatches.
         drop(world.group); world.group = null
         const hall = next.town.factory
         let roofless = !!hall && !!leaveOut?.({ name: 'Factory', kind: 'factory', landmark: true, floors: 1, x: hall.left * 2, y: hall.front * 2, w: (hall.right - hall.left + 1) * 2, h: (hall.back - hall.front + 1) * 2, door: [hall.left * 2, hall.bay * 2] }, next)
-        const drawing: Town & { art?: string; open?: Set<Building> } = { ...next.town, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
+        const drawing: Town & { art?: string; open?: Set<Building> } = { ...next.town, get before() { return next.town.before }, art: style.art, ...(leaveOut && { open: new Set(next.town.buildings.filter(b => leaveOut({ ...b, x: b.x * 2, y: b.y * 2, w: b.w * 2, h: b.h * 2, door: [b.door[0] * 2, b.door[1] * 2] }, next))) }) }
         // Those you walk into keep their walls and floor, and lose the roof.
         for (const b of drawing.open ?? []) if (next.map.land || b.hall) { roofless = true; drawing.open!.delete(b) }
         await engine.show3d(host, drawing, !roofless, light, quality, plants ?? (engine.artOf(drawing) ? 'off' : { high: 'lush', medium: 'simple', low: 'off' }[quality]), 0, Number(style.exaggerate ?? 0))
@@ -244,6 +250,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
         flashes(true)
         sun.castShadow = quality !== 'low'
       }
+      owed = []
       map = null
       engine.freeRoom()
     } else {
@@ -269,6 +276,16 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     show(next, spot) {
       const mine = wanted = { next, spot }
       return queue(() => wanted === mine)
+    },
+    redraw(squares) {
+      const turn = line.then(async () => {
+        if (!squares.length || !of) return
+        if (map) { owed.push(...squares); return }
+        await world.redraw(squares)
+        dress(); trail.reset(true)
+      })
+      line = turn.catch(() => {})
+      return turn
     },
     async restyle(next) {
       style = valid(next)

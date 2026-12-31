@@ -3,7 +3,7 @@
 import * as THREE from './three.js'
 import { fps, people as library, places, placesview } from './sdk.js'
 import { GUN_LIST, STYLES } from './data.js'
-import { BOARD, FOES, home, KNOCKED, nameAt, onJob, people, regionOf, SAFE, thingsHere, worldOf } from './rules.js'
+import { BOARD, FOES, hiding, home, KNOCKED, nameAt, onJob, people, regionOf, SAFE, thingsHere, worldOf } from './rules.js'
 
 const HALF = Math.PI / 2, mix = (a, b, t) => a + (b - a) * t
 /** Who each kind of outlaw is: somebody of the people library, what is in their hand, and how large they are. */
@@ -231,10 +231,12 @@ export async function painter(host, sight, rim, look, quality) {
       // A lit fuse, a glint on the gun: every attack can be seen coming.
       if (windup) { const end = c.person.muzzle(); if (end) fx.glint(local(end), calm ? k * 0.7 : k) }
     })
-    const around = people(run)
+    const ducked = hiding(run), around = [...people(run), ...ducked]
     around.forEach((who, i) => {
       const id = 'p' + who.id, c = resident(who, around, now), far = Math.hypot(x - who.x, y - who.y), to = Math.atan2(y - who.y, x - who.x)
       alive.add(id)
+      // A keeper gets up from behind the counter when the shooting stops.
+      c.down = mix(c.down ?? +ducked.includes(who), +ducked.includes(who), Math.min(1, dt * 3))
       // Whoever sits stays that way, and only turns the head.
       const face = who.seat ? places.TURN_YAW[who.seat.turn] : who.yaw ?? (far < 6 ? to : c.face ?? to)
       c.face ??= face
@@ -242,7 +244,7 @@ export async function painter(host, sight, rim, look, quality) {
       // What was bought is in the hands on the way out.
       if (who.holds !== undefined && c.holds !== who.holds) { c.holds = who.holds; c.person.hold(who.holds ? parcel(who.holds) : null) }
       const buying = around.some(b => b.pays)
-      pose(c, who.x, who.y, 0, c.face, now, dt, { talk: talking === who.id || who.pays || who.shop && buying ? 1 : 0, glance: who.seat && far < 6 ? Math.max(-1.1, Math.min(1.1, -fps.turnTo(c.face, to))) : far < 6 ? 0 : Math.sin(now / 1900 + i * 2) * 0.5, sit: who.seat?.high })
+      pose(c, who.x, who.y, 0, c.face, now, dt, { talk: talking === who.id || who.pays || who.shop && buying ? 1 : 0, glance: who.seat && far < 6 ? Math.max(-1.1, Math.min(1.1, -fps.turnTo(c.face, to))) : far < 6 ? 0 : Math.sin(now / 1900 + i * 2) * 0.5, sit: who.seat?.high, kneel: c.down, duck: c.down })
     })
     for (const [id, c] of crew) if (!alive.has(id)) {
       c.gone ??= now

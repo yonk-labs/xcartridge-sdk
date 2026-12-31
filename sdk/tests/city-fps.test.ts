@@ -187,6 +187,18 @@ test('whoever falls can be searched once, for what they had on them', () => {
   const old = JSON.parse(JSON.stringify(s)); delete old.run.bodies; expect(R.town.decode(old).run.bodies).toEqual([])
 })
 
+test('nobody appears out of nowhere when the saloon is quiet: the barkeep was behind his bar, and guests come back later', () => {
+  let s = begin(3); s.run.step = 1; s = enter(s, 'Saloon')
+  const ids = (list: any[]) => list.map(w => w.id), door = s.run.at.door, [hid] = R.hiding(s.run)
+  expect([ids(R.people(s.run)), ids(R.hiding(s.run))]).toEqual([[], ['keeper']])
+  s = play(s, { seed: 3 }, (q: any) => q.run.step === 2)
+  expect([s.run.at.door, ids(R.people(s.run)), R.hiding(s.run)]).toEqual([door, ['keeper'], []])
+  expect(R.people(s.run)[0]).toMatchObject({ x: hid.x, y: hid.y, look: hid.look })
+  s.run.bodies = []; s = send(stand(s, R.thingsHere(s.run).find((t: any) => t.kind === 'out')), 'go', USE); expect(s.run.at.door).toBe(null)
+  s.run.fps.foes = []; s = enter(s, 'Saloon')
+  expect(ids(R.people(s.run))).toEqual(['keeper', 'guest0', 'guest1', 'guest2'])
+}, 60000)
+
 test('customers walk in, pay and leave, and only when it is safe', () => {
   let s = begin(5); s = enter(s, 'General Store')
   const map = places.placeAt(R.home, s.run.at.door), said = new Set(), carried = new Set()

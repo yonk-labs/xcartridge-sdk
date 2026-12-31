@@ -2,6 +2,29 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.34
+
+Added:
+
+- **Open land:** `setting: 'openland'` in `makeRegion` is a natural map with nothing built on it, for strategy, survival and city-building games. `hills` gives it
+  plateaus, a gentle roll or steep hills. It can be `alien`, with giant mushrooms, crystals and glowing water, and `giant` or `vast`, up to 408 by 294 squares.
+- **`destroyAt`** blows up or clears away what stands on a square, in any setting, and keeps the map, the doors and the parked cars right.
+- **`canBuildAt`** says whether a building fits on a spot.
+- **`view.redraw`** shows what was destroyed without moving the camera. It draws only the parts of the map that were hit.
+- **On the map page:** open land, and a tap that blows things up, clears them away or says whether a house fits. **Copy code** includes the hits.
+- **`TILE.CLIFF` and `TILE.FORD`.** `textMap` shows a cliff as `=`.
+
+Fixed:
+
+- **The Update button always appears on a slow phone.** It stayed away for a whole visit when the browser found the new version before the game had started.
+- **Nobody appears out of nowhere after a fight** in Dry Creek and Sublevel. The barkeep and the arcade's owner hide behind their counter from the start and get up when it is quiet.
+  Guests and clerks are there when you come back.
+- **Land and water past the edge of a drawn map** are drawn like the map itself.
+
+Changed:
+
+- The four city games may have 20 KB more script. The town generator and its picture grew by 11 KB.
+
 ## 2.0.0-alpha.33
 
 Added:

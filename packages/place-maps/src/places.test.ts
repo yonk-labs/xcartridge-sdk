@@ -4,7 +4,7 @@ import { createState, explore, makeWorld, step, trace, walkField, walkStep, bear
 import { readFileSync } from 'node:fs'
 import { interior } from './interior.js'
 import { T } from './town.js'
-import { PLACE_ARTS, TURN_YAW, beltOf, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot, groundAt, vault, waterAt } from './places.js'
+import { PLACE_ARTS, TURN_YAW, beltOf, canBuildAt, destroyAt, vehicleAt, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot, groundAt, vault, waterAt } from './places.js'
 
 const gun = { pop: { damage: 10, wait: 20 } }
 const shooter = (map: Parameters<typeof shooterMap>[0], at: { x: number; y: number }) => makeWorld({ map: shooterMap(map, [{ kind: 'start', x: at.x, y: at.y }]), guns: gun, foes: {}, items: {}, player: { ...PERSON, guns: ['pop'] } })
@@ -19,7 +19,7 @@ function walkTo(world: World, s: FpsState, to: { x: number; y: number }, most = 
   return -1
 }
 
-const YARDS = ['harbor', 'industrial', 'camp', 'base', 'factory'], WILD = ['battlefield', 'forest', 'jungle'] as const
+const YARDS = ['harbor', 'industrial', 'camp', 'base', 'factory'], WILD = ['battlefield', 'forest', 'jungle', 'openland'] as const
 describe('a region', () => {
   it('is the same every time for the same seed, and another place for another seed', () => {
     const a = makeRegion({ seed: 5, era: 'west' })
@@ -228,8 +228,9 @@ describe('player starts', () => {
     ERAS.forEach((era, i) => TOWN_SHAPES.settings.forEach((setting, k) => {
       if (setting === 'factory' && !FACTORY_ERAS.includes(era)) return
       const r = makeRegion({ seed: i * 7 + k, era, setting: setting as RegionOptions['setting'], size: 'small', condition: k % 2 ? 'wartorn' : 'intact' }), starts = playerStarts(r, r.start), seen = reachable(r.map, r.start.x, r.start.y)
-      expect(starts.length).toBe(16)
-      expect(new Set(starts.map(s => s.x + ' ' + s.y)).size, era + setting).toBe(16)
+      const many = setting === 'openland' ? 4 : 16 // a small one
+      expect(starts.length).toBe(many)
+      expect(new Set(starts.map(s => s.x + ' ' + s.y)).size, era + setting).toBe(many)
       for (const s of starts) expect(safeSpot(r, s), era + setting).toEqual(s)
       for (const s of starts) expect([-1, 0].every(a => [-1, 0].every(b => seen.has((s.y + b) * r.map.width + s.x + a))), era + setting).toBe(true)
       expect(playerStarts(r, r.start, 3)).toEqual(starts.slice(0, 3))
@@ -392,14 +393,14 @@ describe('ground with hills', () => {
       const inside = r.town.buildings.filter(b => !b.ruined).map(middle), up = (r.town.battlefield?.towers ?? []).map(middle)
       // One to three bunkers and towers on each side, as many on one as on the other.
       if (setting === 'battlefield') for (const n of [inside.length, up.length]) expect([2, 4, 6]).toContain(n)
-      else expect(inside.length).toBe(5)
+      else expect(inside.length).toBe(setting === 'openland' ? 0 : 5)
       for (const to of [...inside, ...up, ...starts.slice(1), ...spread(r.map, r.start, 6)]) {
         const way = walkWay(r.map, r.start, to), steep = stroll(r.map, way)
         expect(way.length, `${setting} ${seed} to ${to.x},${to.y}`).toBeGreaterThan(1)
         expect(steep, `${setting} ${seed} to ${to.x},${to.y}`).toBeGreaterThanOrEqual(0); expect(steep).toBeLessThan(0.4)
       }
       for (const t of up) expect(groundAt(r.map, t.x, t.y)).toBeCloseTo(5.6)
-      const { heights } = (r.town.battlefield ?? r.town.wilderness)!
+      const { heights } = (r.town.battlefield ?? r.town.wilderness ?? r.town.openland)!
       expect(Math.max(...heights.flat())).toBeGreaterThan(1)
     }
   })
@@ -605,5 +606,94 @@ describe('maps that are out', () => {
     let moved = 0
     for (let seed = 1; seed <= 12; seed++) { const ask = { seed, era: 'nineties', setting: 'downtown', size: 'small', civic: ['police', 'fire'] } as RegionOptions, r = makeRegion({ ...ask, stations: 'kerb' }); expect(checkRegion(r)).toEqual([]); if (JSON.stringify(r.map.tiles) !== JSON.stringify(makeRegion(ask).map.tiles)) moved++ }
     expect(moved).toBeGreaterThan(3)
+  })
+})
+
+describe('open land', () => {
+  it('comes in every shape and size, with starts that reach each other and nothing built', () => {
+    for (const [n, size] of TOWN_SHAPES.openland.sizes.entries()) {
+      const i = n % 3, hills = TOWN_SHAPES.openland.hills[i], r = makeRegion({ seed: 11 + i, setting: 'openland', size, hills, terrain: TOWN_SHAPES.openland.terrains[i + 1], water: (['river', 'lake', 'coast'] as const)[i] } as RegionOptions)
+      expect([r.doors.length, r.town.buildings.length, r.vehicles.length]).toEqual([0, 0, 0])
+      const seen = reachable(r.map, r.start.x, r.start.y), starts = playerStarts(r, r.start)
+      expect(starts.length).toBe(size === 'small' ? 4 : 8)
+      for (const s of starts) { expect(seen.has(Math.floor(s.y) * r.map.width + Math.floor(s.x)), `${size} ${hills}`).toBe(true); expect(canBuildAt(r, s.x, s.y, 4, 4), `${size} ${hills}`).toBe(true) }
+      expect(checkRegion(r)).toEqual([])
+    }
+    expect([makeRegion({ setting: 'openland', size: 'vast' }).map].map(m => [m.width, m.height])).toEqual([[408, 294]])
+  })
+  it('keeps its own sizes and its alien ground to itself', () => {
+    expect(() => makeRegion({ setting: 'town', size: 'giant' })).toThrow('Unknown size: giant. Pick one of small')
+    expect(() => makeRegion({ setting: 'forest', terrain: 'alien' })).toThrow('Unknown terrain')
+    expect(() => makeRegion({ setting: 'openland', hills: 'flat' as 'hilly' })).toThrow('Unknown hills')
+  })
+  it('has cliffs you see over and fords you wade through', () => {
+    const r = makeRegion({ seed: 4, setting: 'openland', water: 'river' }), find = (tile: number) => { const y = r.map.tiles.findIndex(row => row.includes(tile)); return { x: r.map.tiles[y].indexOf(tile), y } }
+    const cliff = find(TILE.CLIFF), ford = find(TILE.FORD), water = find(TILE.WATER)
+    expect([cliff, ford, water].map(c => walkable(r.map, c.x, c.y))).toEqual([false, true, false])
+    expect([cliff, ford, water].map(c => textMap(r.map, { ...c, w: 1, h: 1 })[0])).toEqual(['=', '.', '~'])
+    expect(waterAt(r.map, ford.x, ford.y)).toBeGreaterThan(0); expect(waterAt(r.map, water.x, water.y)).toBeGreaterThan(waterAt(r.map, ford.x, ford.y) - 0.01); expect(waterAt(r.map, r.start.x, r.start.y)).toBe(0)
+  })
+})
+
+describe('destroying things', () => {
+  const dice = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  /** Hits a region in many places, and gives the calls. */
+  const raze = (r: ReturnType<typeof makeRegion>, seed: number, n = 40) => { const rand = dice(seed), calls: [number, number, 'blast' | 'bulldoze'][] = []
+    for (let k = 0; k < n; k++) { const car = r.vehicles[Math.floor(rand() * r.vehicles.length)], end = car && [Math.cos(car.turn) * car.long, Math.sin(car.turn) * car.long]
+      // Anywhere, on the end of a car, or on the ground right beside that end.
+      const at = k % 4 > 1 || !car ? [rand() * r.map.width, rand() * r.map.height] : k % 4 ? [car.x + end[0] * 0.4 - Math.sin(car.turn) * 1.2, car.y + end[1] * 0.4 + Math.cos(car.turn) * 1.2] : [car.x + end[0] * 0.4, car.y + end[1] * 0.4]
+      const call = [at[0], at[1], k % 3 ? 'blast' : 'bulldoze'] as [number, number, 'blast' | 'bulldoze']; calls.push(call)
+      const over = r.map.tiles.flatMap((row, y) => row.flatMap((tile, x) => tile === TILE.COVER && r.town.tiles[y >> 1][x >> 1] !== TILE.COVER ? [[x, y]] : [])), cars = [...r.vehicles]
+      destroyAt(r, ...call)
+      if (cars.every((v, i) => v === r.vehicles[i])) expect(over.filter(([x, y]) => r.map.tiles[y][x] !== TILE.COVER), 'a car that still stands is still in the way').toEqual([]) }
+    return calls }
+  it('leaves a map, doors and cars that fit what still stands', () => {
+    let gone = 0, wrecks = 0
+    for (const [i, setting] of (['town', 'downtown', 'city', 'street', 'alley', 'harbor', 'industrial', 'base', 'battlefield', 'openland'] as const).entries()) for (const [k, era] of (['modern', 'nineties', 'west', 'mainstreet', 'medieval', 'future'] as const).entries()) {
+      const r = makeRegion({ seed: i * 6 + k, era, setting, warehouses: k === 0 }), doors = r.doors.length, cars = r.vehicles.length, name = `${era} ${setting}`
+      raze(r, i * 100 + k + 1)
+      gone += doors - r.doors.length; wrecks += cars - r.vehicles.length
+      const { town, map } = r, land = !!map.land, closed = (x: number, y: number) => !land && town.buildings.some(b => !b.ruined && !b.gone && !b.hall && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h)
+      const odd = map.tiles.flatMap((row, y) => row.flatMap((tile, x) => {
+        const own = town.tiles[y >> 1][x >> 1]
+        if (closed(x >> 1, y >> 1)) return tile === TILE.WALL || tile === TILE.FENCE ? [] : [`${x},${y} in a house`]
+        if (tile === own) return []
+        // Only a car, a hoop or a net may cover ground that is something else.
+        return tile === TILE.COVER && (town.parks?.length || r.vehicles.some(v => Math.hypot(v.x - x - 0.5, v.y - y - 0.5) < v.long / 2 + 1)) ? [] : [`${x},${y} is ${tile} on ${own}`]
+      }))
+      expect(odd, name).toEqual([])
+      expect(r.vehicles, name).toEqual(town.tiles.flatMap((row, y) => row.flatMap((_, x) => vehicleAt(town, x, y) ?? [])))
+      for (const d of r.doors) if (d.id[0] === 'b') expect(town.buildings[Number(d.id.slice(1))].ruined || town.buildings[Number(d.id.slice(1))].gone, name).toBeFalsy()
+      expect(!!map.deck, name).toBe(town.buildings.some(b => b.hall?.walkways.length))
+    }
+    expect(gone).toBeGreaterThan(50); expect(wrecks).toBeGreaterThan(50)
+  })
+  it('comes out the same when the calls are repeated, and nothing is left over for a new game', () => {
+    const ask = { seed: 21, era: 'nineties', setting: 'downtown' } as const, r = makeRegion(ask), calls = raze(r, 5), again = makeRegion(ask), whole = JSON.stringify(again)
+    expect(whole).not.toBe(JSON.stringify(r))
+    for (const c of calls) destroyAt(again, ...c)
+    expect(JSON.stringify(again)).toBe(JSON.stringify(r))
+    expect(JSON.stringify(makeRegion(ask))).toBe(whole)
+  })
+  it('leaves the hoops and nets of a park, which are always in the picture', () => {
+    const r = [1, 2, 3, 4, 5, 6].map(seed => makeRegion({ seed, era: 'modern', setting: 'town', size: 'large' })).find(r => r.town.parks?.length)!, posts = r.town.parks!.flatMap(p => Array.from({ length: p.w * p.h * 4 }, (_, i) => [p.x * 2 + i % (p.w * 2), p.y * 2 + Math.floor(i / (p.w * 2))]))
+      .filter(([x, y]) => r.map.tiles[y][x] === TILE.COVER && r.town.tiles[y >> 1][x >> 1] !== TILE.COVER)
+    expect(posts.length).toBeGreaterThan(1)
+    for (const [x, y] of posts) { destroyAt(r, x, y); expect([r.map.tiles[y][x], r.town.tiles[y >> 1][x >> 1]]).toEqual([TILE.COVER, TILE.CRATER]) }
+  })
+  it('takes a house with its door, and its ground can be built on once it is cleared', () => {
+    const r = makeRegion({ seed: 5, era: 'west' }), door = r.doors.find(d => d.name === 'Saloon')!, house = r.town.buildings[Number(door.id.slice(1))], at = [house.x * 2 + 2, house.y * 2 + 2] as const
+    expect(canBuildAt(r, ...at, 4, 4)).toBe(false)
+    expect(destroyAt(r, ...at).length).toBe(house.w * house.h)
+    expect(enterPlace(r, door.id)).toBe(null); expect(walkable(r.map, ...at)).toBe(true); expect(canBuildAt(r, ...at, 4, 4)).toBe(false)
+    expect(safeSpot(r, { door: door.id, level: 0, x: 3, y: 3, turn: 0 })).toEqual(r.start)
+    destroyAt(r, ...at, 'bulldoze')
+    expect(canBuildAt(r, ...at, 4, 4)).toBe(true)
+    r.map.tiles[at[1]][at[0]] = TILE.WALL // the game builds there
+    expect(canBuildAt(r, ...at, 4, 4)).toBe(false)
+    expect([canBuildAt(r, -1, 0), canBuildAt(r, NaN, 0), canBuildAt(r, 4, 4, 0, 1)]).toEqual([false, false, false])
+    expect([destroyAt(r, -5, 2), destroyAt(r, NaN, NaN), destroyAt(r, 1e6, 1e6)]).toEqual([[], [], []])
+    const mine = r.doors.find(d => d.hatch)!
+    expect(canBuildAt(r, mine.spot.x - 1, mine.spot.y - 1, 2, 2), 'on the way down').toBe(false)
   })
 })

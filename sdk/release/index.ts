@@ -21,10 +21,13 @@ export async function watchUpdates(ready: (apply: () => void) => void, path = '.
     const next = registration.waiting
     if (next && workers.controller) ready(() => { asked = true; next.postMessage('xcartridge:update') })
   }
-  registration.addEventListener('updatefound', () => {
+  const follow = () => {
     const next = registration.installing
     next?.addEventListener('statechange', () => { if (next.state === 'installed') offer() })
-  })
+  }
+  registration.addEventListener('updatefound', follow)
+  // On a busy phone the browser finds the new build before this line runs, and tells nobody again.
+  follow()
   offer()
 }
 

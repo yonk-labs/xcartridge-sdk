@@ -34,10 +34,11 @@ console.log(checkRegion(region).length)                                  // => 0
 | Option | Choices |
 | --- | --- |
 | `era` | `medieval`, `castle`, `japan`, `west`, `victorian`, `fifties`, `nineties`, `modern`, `future`, and seven that are drawn: `mainstreet` (a cartoon town of the 1950s with thirty shops of its own), `comic` (a city of the 1970s in ink), `comicmedieval`, `comicjapan`, `comicfuture`, `cel` (that city as a cartoon of the 1980s) and `toon` (the modern town in soft, bright colours) |
-| `setting` | `rural`, `town`, `downtown`, `city`, `harbor`, `industrial`, an army's `camp` or `base`, and maps for a fight: a long `street` or `alley`, the hall of a `factory`, a `battlefield`, a `forest` and a `jungle` |
-| `size` | `small`, `standard`, `large`, `huge` |
+| `setting` | `rural`, `town`, `downtown`, `city`, `harbor`, `industrial`, an army's `camp` or `base`, and maps for a fight: a long `street` or `alley`, the hall of a `factory`, a `battlefield`, a `forest` and a `jungle`. `openland` has nothing built on it |
+| `size` | `small`, `standard`, `large`, `huge`, and for `openland` also `giant` and `vast` |
 | `type` | `village`, `crossroads`, `walled` |
-| `terrain` | `woodland`, `desert`, `jungle`: the ground and what grows there. Left out, it suits the era |
+| `terrain` | `woodland`, `desert`, `jungle`, and for `openland` also `alien`: the ground and what grows there. Left out, it suits the era |
+| `hills` | `plateaus`, `rolling`, `hilly`: the shape of `openland` |
 | `water` | `none`, `river`, `canals`, `lake`, `coast` |
 | `condition` | `intact`, `wartorn`. Ruins have no door: you walk in from the street |
 | `civic` | `auto`, or a list of `church`, `court`, `police`, `fire` |
@@ -142,6 +143,68 @@ console.log(walkWay(field.map, field.start, down).length > 1)            // => t
 - **`shooterMap`** hands the hills to the shooter rules as `slopes`. Nothing else changes for the game.
 - **`flooding`** puts water in the trenches, and `waterAt` says how deep it is at a point, in squares. Slow down whoever wades in it.
 - **With a camera that looks down,** use `open` as above, or the huts and bunkers hide who is inside.
+
+### Open land
+
+`openland` is a natural map with nothing built on it, for a strategy, survival or city-building game. It has hills, cliffs, groves of trees, rocks and
+the water you ask for. On `alien` ground the trees are giant mushrooms, the rocks are crystals, and the water glows.
+
+```js
+import { makeRegion, playerStarts, canBuildAt, waterAt, TILE } from '@xcartridge/places'
+
+const land = makeRegion({ seed: 5, setting: 'openland', hills: 'plateaus', terrain: 'alien', water: 'river' })
+const [home, ...others] = playerStarts(land, land.start)                 // 8 starts, and 4 on a small map
+console.log(land.doors.length, others.length)                            // => 0 7
+console.log(canBuildAt(land, home.x, home.y, 6, 4))                      // => true
+land.map.tiles[home.y][home.x] = TILE.WALL                               // what you build is yours to keep
+console.log(canBuildAt(land, home.x, home.y, 6, 4))                      // => false
+```
+
+- **Every start** is flat and clear, has wood and stone close by, and can walk to all the others.
+- **A `CLIFF`** is too steep to walk or build on, and you see over it from high enough. A `FORD` is shallow water you can walk through.
+- **`TREE` and `RAMPART`** are single trees and rocks, so somebody can chop one down: see below.
+- **The largest maps** are 288 by 208 squares (`giant`) and 408 by 294 (`vast`). Making a vast one takes about half a second.
+- **`canSee` looks at the land** and not at what you built on it. Check your own buildings yourself.
+
+### Blowing things up, and clearing the ground
+
+`destroyAt` destroys what stands on a square of the street, in any setting, and keeps the region right: walls, doors, parked cars and catwalks.
+
+```js
+import { makeRegion, destroyAt, canBuildAt, enterPlace } from '@xcartridge/places'
+
+const ask = { seed: 5, era: 'west', setting: 'town' }, region = makeRegion(ask), hits = []
+const hit = (x, y, how) => { hits.push([x, y, how]); return destroyAt(region, x, y, how) }
+
+const door = region.doors.find(d => d.name === 'Saloon'), house = region.town.buildings[Number(door.id.slice(1))]
+const x = house.x * 2 + 2, y = house.y * 2 + 2                           // the plan has squares twice the size
+console.log(hit(x, y, 'blast').length === house.w * house.h)             // => true
+console.log(enterPlace(region, door.id), canBuildAt(region, x, y, 4, 4)) // => null false
+hit(x, y, 'bulldoze')                                                    // clears the rubble
+console.log(canBuildAt(region, x, y, 4, 4))                              // => true
+
+const loaded = makeRegion(ask)                                           // after loading: the same options, then the same hits
+for (const h of hits) destroyAt(loaded, ...h)
+console.log(JSON.stringify(loaded) === JSON.stringify(region))           // => true
+```
+
+| On the square | `'blast'` | `'bulldoze'` |
+| --- | --- | --- |
+| A building, a hut or a watchtower | All of it is rubble | All of it is grass |
+| A tree, a rock, a fence, a car | Rubble | Clean ground |
+| Open ground, a road | A crater | Nothing |
+| Rubble, a crater | Nothing | Clean ground |
+| A bridge | Water | Water |
+| Water, a cliff, a trench | Nothing | Nothing |
+
+- **Save the options and the hits,** as above. A new game makes the region again, because `destroyAt` changes the one it gets.
+- **It returns the squares that changed,** for the 3D view: `await view.redraw(squares)`. It draws only the parts that were hit, so it takes about one
+  frame, and the camera stays where it is.
+- **After loading, show the place first.** Then repeat the hits, and hand all their squares to one `redraw`. The other way round, a field can have
+  another crop than before. That is only the picture: the map is the same.
+- **In a shooter,** make the world again from `shooterMap(region.map, things)` after a hit.
+- **What stays:** the hall of a `factory`, the cranes and cargo of a harbor, the hoops and nets of a park, and what a camp or a factory district has parked.
+- **Hit points, fire and falling walls** are up to your game. So is whoever was inside: `safeSpot` puts somebody whose house is gone at the start of the town.
 
 ### A street or an alley to fight through
 
