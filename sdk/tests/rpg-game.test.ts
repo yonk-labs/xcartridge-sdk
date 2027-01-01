@@ -268,6 +268,14 @@ test('food comes out of the bag before the chest at the inn', () => {
   expect([R.count(s, 'bread', 'bag'), R.count(s, 'bread', 'vault')]).toEqual([1, 3])
 })
 
+test('a stone in a weapon can be swapped with a full bag', () => {
+  const s = R.campaign.init(1), step = c => R.campaign.step(s, [c]), id = key => s.bag.items.findLast(i => i.key === key && !s.bag.items.some(x => x.parts.includes(i.id))).id
+  const give = key => { const r = sdk.inventory.transact(D.BAG, s.bag, { type: 'grant', key, count: 1 }); expect(r.ok).toBe(true); s.bag = r.state }
+  step({ type: 'begin', args: { cls: 'warden' } }); const key = Object.keys(D.ITEMS).find(k => D.ITEMS[k].slot === 'weapon' && D.ITEMS[k].sockets?.length && D.ITEMS[k].weapon === D.CLASSES.warden.weapon); give(key); const weapon = id(key); step({ type: 'equip', args: { who: 'hero', id: weapon } })
+  give('stone-fire'); step({ type: 'fit', args: { id: weapon, part: id('stone-fire') } }); give('stone-frost'); while (sdk.inventory.contents(s.bag, 'bag').length < D.BAG.capacity) give(key)
+  const swap = { type: 'fit', args: { id: weapon, part: id('stone-frost') } }; expect(R.campaign.legal(s, swap)).toBe(true); step(swap)
+  expect(s.bag.items.find(i => i.id === s.bag.items.find(x => x.id === weapon).parts[0]).key).toBe('stone-frost'); expect(sdk.inventory.contents(s.bag, 'bag').length).toBe(D.BAG.capacity)
+})
 test('falling costs a few coins and teaches something', () => {
   let checked = 0, before
   play('warden', 107, { bossFight: 'attack', tries: 1, onStep(s, type) {

@@ -150,6 +150,25 @@ console.log(bad.error, bad.runtime.view().total) // => Bad die 9
 - The save must be plain data. Commands need plain `args` for the same reason.
 - Very long sessions keep the latest moves and start from a newer save.
 
+### Player replays
+
+The sports, tactics and both real-time strategy samples use
+`createRecorder({ id, build, session: true })` when a player asks to record.
+This mode keeps the recording in memory. Stopping or reloading clears it.
+The export includes the starting save and commands. It omits browser details
+and diagnostic text. A player can open a file locally without starting a recording.
+
+`reviewReport(manifest, rules, report, build, describe)` checks the game and
+build before running the rules. It compares the final state and tick against
+the recording and returns up to 61 samples. The `describe(view)` callback
+chooses what each point should display. The samples use a module worker so
+replaying cannot share a live map or write to the current slot. This timeline
+summarizes the simulation. It contains no video or audio.
+
+The viewer accepts files up to 8 MiB and limits work to 100,000 ticks and
+200,000 commands. Very long sessions can start at a later checkpoint. Run
+`xcartridge stamp` after edits so incompatible releases have distinct build IDs.
+
 ## Let a play-testing agent read it
 
 With either mode on, `xcartridgeReport()` in the page returns the report, and
@@ -299,6 +318,20 @@ console.log(targetObstructions(box(10, 10, 40, 40), box(0, 0, 390, 844),
 landscape phone sizes. It writes screenshots to `dist/xcartridge-sdk/browser`. Set
 `CHROMIUM_PATH` to use your own Chromium. Install one with
 `npx playwright-core install chromium`.
+
+Use `npm run samples -- --keep-going` to run the remaining checks after a failure
+and list failures at the end. Each starter writes its own JSON report on success.
+The final batch also checks recordings and the TypeScript sample.
+
+For a shorter run on software graphics, add `--city-check`. This replaces the
+four 3D town journeys with movement or inventory, pause and offline restore checks.
+Run one with `node tools/sdk/browser.mjs --city-fps --city-check`. Set
+`SDK_DPR=1` to draw at standard density or `SDK_WIDTH=844` for landscape only.
+
+Use `node tools/sdk/browser.mjs --sports-sim --review-check` to test recording,
+file playback and checkpoint conflicts. The same switch works with `--tactics`,
+`--rts` and `--rts-2d` for replay, and `--rpg` for checkpoints. The shorter
+town checks also interrupt and resume a full offline download.
 
 Headless desktop Chromium is not a phone. Device evidence is covered in
 [Shipping](shipping.md#release-evidence).

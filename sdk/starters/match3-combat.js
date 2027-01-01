@@ -17,7 +17,7 @@ await play({
     return {tiles:match3.createBoard(5,5,5,rng),seed:rng.state(),selected:null,guide:[],hull:30,
       wave:1,enemy:15,shield:0,charge:0,queue:[],delay:0,clock:300,moves:0,elapsed:0,cleared:0,chains:0}
   },
-  finished,
+  finished,waiting:s=>!s.moves,
   update(s,cmd){
     if(finished(s))return s
     if(cmd.type==='frame'){
@@ -37,10 +37,12 @@ await play({
         s.shield=Math.max(0,s.shield-damage);s.clock=240
       }
     }else if(!s.queue.length){
-      if(cmd.type==='hint')s.guide=match3.legalMoves(s.tiles)[0]
+      if(cmd.type==='hint'){s.selected=null;s.guide=match3.legalMoves(s.tiles)[0]??[]}
       if(cmd.type==='pulse'&&s.charge>=6){s.charge-=6;s.enemy-=12}
       if(cmd.type==='cell'){
         const a=s.selected,b=cmd.args
+        if(a===b){s.selected=null;s.guide=[];return s}
+        if(!s.guide.includes(b))s.guide=[]
         s.selected=b
         if(a!==null){
           const rng=runtime.makeRng(s.seed)
@@ -60,6 +62,7 @@ await play({
   },
   draw(s){
     cells.forEach((el,i)=>{
+      el.disabled=finished(s)
       const t=s.tiles.cells[i]
       if(el.dataset.id!==String(t.id)+'/'+t.special){
         el.dataset.id=t.id+'/'+t.special

@@ -31,7 +31,7 @@ const keyLine = () => input.connectedPad()
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
 // ---- Saves. An older copy is kept every few commands, so a damaged save can go back. ----
-let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false
 const usable = snapshot => snapshot.saveVersion <= manifest.saveVersion && !!voyage.decode(snapshot.state, snapshot.saveVersion)
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 4, every: 12 })
@@ -50,25 +50,21 @@ const label = text => {
 label()
 
 let game, scene, s
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked || refused) return
-  writing = true
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; label() },
+  conflict() {
+    blocked = true
+    label('Another tab is playing this voyage. Reload to go on here.')
+    document.body.classList.add('blocked')
+  },
+  error(error) { recorder?.error(error); label('Could not save') },
+})
+function save() {
+  if (refused || blocked || !slot) return false
   $('save').textContent = 'Saving'
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        label('Another tab is playing this voyage. Reload to go on here.')
-        document.body.classList.add('blocked')
-        return
-      }
-      revision++
-    }
-    label()
-  } catch (error) { dirty = true; recorder?.error(error); label('Could not save') }
-  finally { writing = false }
+  return saves.save()
 }
 
 // One player choice. Returns the events it caused, or null when the rules refuse it.
@@ -426,8 +422,8 @@ function mount(next) {
     renderFrame() {},
     release() { if (press) { drop(); at = fresh() } },
     suspend(paused) { sound.suspend(paused); if (paused) menu(); else if (screen === 'fight') render() },
-    checkpoint: save,
-    dirty: () => dirty,
+    checkpoint: saves.flush,
+    dirty: () => saves.dirty,
   }, { autoResume: true })
 }
 mount(runtime.createRuntime(manifest, voyage, 1, saved ?? undefined))
@@ -435,6 +431,6 @@ show('title')
 if (recorder) debug.recorderPanel(recorder)
 buttons.onChange(menu)
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('No offline copy in this browser'))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || refused || save() }).catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
-window.stormDeck = { view: () => game.view(), screen: () => screen, busy: () => ending || writing }
+window.stormDeck = { view: () => game.view(), screen: () => screen, busy: () => ending || saves.writing }

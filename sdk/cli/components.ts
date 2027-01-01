@@ -1,6 +1,6 @@
 import { buildSync } from 'esbuild'
-import { readFileSync,writeFileSync } from 'node:fs'
-import { join,resolve } from 'node:path'
+import { mkdirSync,readFileSync,writeFileSync } from 'node:fs'
+import { dirname,join,resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
 type Release={version:string;modules:Record<string,{dependencies?:string[]}>}
@@ -23,7 +23,7 @@ export function components(sdk:string,only?:string){
   }))}
 }
 
-export function sdkBundle(sdk:string,requests:string[],flat=false){
+export function sdkBundle(sdk:string,requests:string[],flat=false,minify=false){
   const release=releaseOf(sdk)
   const selected=new Map<string,Set<string>>()
   for(const request of requests){
@@ -47,7 +47,7 @@ export function sdkBundle(sdk:string,requests:string[],flat=false){
     const props=bindings.map(({key,local})=>key+':'+local).join(',')
     return 'import { '+imports+' } from '+path+'\nexport const '+alias+' = { '+props+' }'
   }).join('\n')
-  const build=buildSync({...options,stdin:{contents,resolveDir:sdk},logLevel:'silent'})
+  const build=buildSync({...options,minify,stdin:{contents,resolveDir:sdk},logLevel:'silent'})
   return build.outputFiles[0].text
 }
 
@@ -61,6 +61,7 @@ export function writeSdkBundle(sdk:string,path:string,selection:string){
   const version=releaseOf(sdk).version
   const code=sdkHeader(sdk,requested)+sdkBundle(sdk,requested)
   const target=resolve(path)
+  mkdirSync(dirname(target),{recursive:true})
   writeFileSync(target,code,{flag:'wx'})
   return {version,target,requested,jsBytes:gzipSync(code).length,
     namespaces:[...new Set(requested.map(key=>namespace(key.split('.')[0])))]}

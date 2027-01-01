@@ -8,7 +8,7 @@ import { accrue } from '../economy/index.js'
 import { construct, constructStroke, dragPath, frontageDistance, newGrid, setRoad, undoConstruction, walkingDistance } from '../city/index.js'
 import { audioBus } from '../audio/index.js'
 import { afterPaint } from '../diagnostics/index.js'
-import { idlePolicy } from '../render-canvas/index.js'
+import { idlePolicy, menuAnimation } from '../render-canvas/index.js'
 
 const m: Manifest = {id:'tiny-shop',version:'1.0.0',saveVersion:1,renderer:'dom',offline:true,scheduler:'calendar',
   budgets:{initialJsKB:350,firstPlayableKB:1500,maxDpr:2}}
@@ -204,4 +204,15 @@ test('a game can keep reading saves stored under another database name', async (
   expect(await fresh.load()).toBeNull()
   expect((await factory.databases()).map(d=>d.name).sort()).toEqual(['arcade/garden','xcartridge/garden'])
   kept.close(); fresh.close()
+})
+
+test('title animation caps draws and a still title repaints on a resize or motion change', () => {
+  const cover = menuAnimation()
+  const frames = Array.from({ length: 120 }, (_, i) => i * 1000 / 120)
+  expect(frames.filter(t => cover.draw(t, false))).toHaveLength(20)
+  expect(frames.filter(t => cover.draw(1000 + t, true))).toHaveLength(1)
+  cover.invalidate()
+  expect(cover.draw(2000, true)).toBe(true)
+  expect(cover.draw(2001, true)).toBe(false)
+  expect(cover.draw(2002, false)).toBe(true)
 })

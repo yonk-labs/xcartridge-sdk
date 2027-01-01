@@ -48,7 +48,7 @@ export function controlsScreen(host: HTMLElement, controls: Bindings, has: { loo
     if (kind === 'pad' && !connectedPad()) { says.textContent = 'Press any button on your gamepad first, then try again.'; return }
     wait = { name, kind, old }
     says.textContent = `${controls.label(name)}: press ${kind === 'keys' ? 'a key or a mouse button' : 'a button on the gamepad'}. Esc leaves it${old === undefined ? '' : ', Delete takes it away'}.`
-    show(); cancelAnimationFrame(frame); if (kind === 'pad') box.dataset.pad = 'busy'; if (kind === 'pad') watch(new Set(connectedPad()?.buttons.flatMap((b, i) => b.pressed ? [i] : [])))
+    show(); cancelAnimationFrame(frame); if (kind === 'pad') box.dataset.pad = 'busy'; else delete box.dataset.pad; if (kind === 'pad') watch(new Set(connectedPad()?.buttons.flatMap((b, i) => b.pressed ? [i] : [])))
   }
   function done(to?: string | number) {
     if (!wait) return
@@ -66,7 +66,11 @@ export function controlsScreen(host: HTMLElement, controls: Bindings, has: { loo
     if (hit !== undefined) {
       done(hit)
       // Menus leave the pad alone until this button is up again, or it would also press something here.
-      const lift = () => { if (connectedPad()?.buttons[hit]?.pressed) requestAnimationFrame(lift); else delete box.dataset.pad }
+      const lift = () => {
+        if (abort.signal.aborted) { delete box.dataset.pad; return }
+        if (connectedPad()?.buttons[hit]?.pressed) frame = requestAnimationFrame(lift)
+        else delete box.dataset.pad
+      }
       return lift()
     }
     frame = requestAnimationFrame(() => watch(now))
@@ -85,8 +89,9 @@ export function controlsScreen(host: HTMLElement, controls: Bindings, has: { loo
   // The press that answers must not also press what is under the mouse, so the click that follows it is taken too.
   let taken = false
   addEventListener('pointerdown', e => { taken = wait?.kind === 'keys' && e.pointerType === 'mouse'; if (taken) { stop(e); done('Mouse' + e.button) } }, opts)
-  for (const kind of ['mousedown', 'click', 'auxclick', 'contextmenu'] as const) addEventListener(kind, e => { if (taken) stop(e) }, opts)
-  addEventListener('wheel', e => { if (wait?.kind === 'keys') { stop(e); done(e.deltaY > 0 ? 'WheelDown' : 'WheelUp') } }, { ...opts, passive: false })
+  addEventListener('pointerup', e => { if (taken && e.pointerType === 'mouse') setTimeout(() => { taken = false }, 0) }, opts)
+  for (const kind of ['mousedown', 'click', 'auxclick', 'contextmenu'] as const) addEventListener(kind, e => { if (taken) { stop(e); if (kind === 'click' || kind === 'contextmenu') taken = false /* auxclick comes before the menu of the right button */ } }, opts)
+  addEventListener('wheel', e => { if (wait?.kind === 'keys' && e.deltaY) { stop(e); done(e.deltaY > 0 ? 'WheelDown' : 'WheelUp') } }, { ...opts, passive: false })
 
   function knobs() {
     const bar = (word: string, key: 'speed' | 'size', min: number, max: number) => { const i = make('input', { type: 'range', min: String(min), max: String(max), step: '0.1', value: String(controls.options[key]) }); i.oninput = () => controls.adjust({ [key]: Number(i.value) }); return make('label', {}, word, i) }
@@ -94,7 +99,7 @@ export function controlsScreen(host: HTMLElement, controls: Bindings, has: { loo
     feel.replaceChildren(...has.look ? [bar('Looking speed', 'speed', 0.4, 2.5), tick('Up looks down', 'invert')] : [], ...has.touch ? [tick('Touch: stick on the right', 'lefty'), bar('Touch: size of buttons', 'size', 0.8, 1.6)] : [])
   }
   const back = make('button', { type: 'button', textContent: 'Back to standard' })
-  back.onclick = () => { wait = null; controls.reset(); says.textContent = 'Everything is back to standard.'; knobs(); show() }
+  back.onclick = () => { wait = null; cancelAnimationFrame(frame); delete box.dataset.pad; controls.reset(); says.textContent = 'Everything is back to standard.'; knobs(); show() }
   box.append(feel, says, table, back); host.replaceChildren(box); knobs(); show()
   const off = controls.onChange(() => { if (!wait) show() })
   return { get listening() { return !!wait }, close() { wait = null; cancelAnimationFrame(frame); abort.abort(); off(); host.replaceChildren() } }
@@ -120,7 +125,7 @@ export function openControls(controls: Bindings, has: { look?: boolean; touch?: 
 
 /** Moves the focus to the nearest button in a direction, for a pad or arrow keys. Give the open menu, or the whole page. */
 export function moveFocus(x: number, y: number, root: ParentNode = document) {
-  const all = [...root.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,summary,[tabindex="0"]')].filter(b => b.offsetParent && b.tabIndex >= 0 && !b.closest('[inert]'))
+  const all = [...root.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,summary,[tabindex="0"]')].filter(b => (b.offsetParent || b.getClientRects().length > 0) && b.tabIndex >= 0 && !b.closest('[inert]'))
   const now = document.activeElement as HTMLElement | null
   if (!now || !all.includes(now)) return all[0]?.focus()
   const mid = (e: HTMLElement) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }, [cx, cy] = mid(now)
@@ -170,9 +175,9 @@ export function listen(controls: Bindings, { active = () => true, go, menu = () 
   addEventListener('keydown', e => say(controls.actionOf(e), e), opts)
   addEventListener('mousedown', e => { if (free(e)) say(controls.keys['Mouse' + e.button], e) }, opts)
   addEventListener('contextmenu', e => { if (controls.keys.Mouse2 && active() && free(e)) e.preventDefault() }, opts)
-  addEventListener('wheel', e => say(controls.keys[e.deltaY > 0 ? 'WheelDown' : 'WheelUp'], e), { ...opts, passive: false })
+  addEventListener('wheel', e => { if (e.deltaY) say(controls.keys[e.deltaY > 0 ? 'WheelDown' : 'WheelUp'], e) }, { ...opts, passive: false })
   // The cross and the stick go to the game first, as up, down, left and right. What it does not want moves the focus.
-  const turn = (way: string, over: Element | null) => { if (over || !controls.list[way] || !active() || go(way, null) === false) moveFocus(...STEP[way], menu()) }
+  const turn = (way: string, over: Element | null) => { if (over || !controls.list[way] || !active() || go(way, null) === false) moveFocus(...STEP[way], over ?? menu()) }
   let frame = 0, beat = 0
   function look(now: number) {
     const from = connectedPad()
@@ -182,7 +187,7 @@ export function listen(controls: Bindings, { active = () => true, go, menu = () 
     if (over && hit(1)) return leave(over)
     for (let b = 0; b < 17; b++) {
       if (!hit(b) || !over && controls.pad[b] && active() && go(controls.pad[b], null) !== false) continue
-      if (b === 0) { const at = document.activeElement as HTMLElement | null; if (at && at !== document.body) at.click(); else moveFocus(0, 1, menu()) }
+      if (b === 0) { const root = over ?? menu(), at = document.activeElement as HTMLElement | null; if (at && at !== document.body && root.contains(at)) at.click(); else moveFocus(0, 1, root) }
       if (b > 11 && b < 16) turn(WAYS[b - 12], over)
     }
     if (Math.hypot(s.move.x, s.move.y) < 0.5) beat = 0

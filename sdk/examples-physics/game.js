@@ -15,7 +15,7 @@ const how = () => { document.querySelector('.how').textContent = device === 'tou
 how(); buttons.onChange(how)
 
 // Saves
-let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, blocked = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
   ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, farm, 1, old))) // An older copy only counts when these rules can open it.
@@ -23,18 +23,18 @@ try {
 } catch { slot = null }
 const note = (text, quiet) => { $('save').textContent = text; $('save').className = quiet ? 'calm' : '' }
 note(!slot ? 'This browser cannot save here' : damaged ? 'Save was damaged · went back to an older one' : '')
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') { blocked = true; note('Open in another tab · reload to play here'); pause(); return }
-      revision++; note('Saved', true)
-    }
-  } catch (error) { dirty = true; recorder?.error(error); note('Could not save') } finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; note('Saved', true) },
+  conflict() {
+    blocked = true
+    note('Open in another tab · reload to play here')
+    pause()
+  },
+  error(error) { recorder?.error(error); note('Could not save') },
+})
+const save = saves.save
 let game
 try { game = runtime.createRuntime(manifest, farm, 1, saved ?? undefined) } catch (error) {
   // These rules refuse the save. That can be this build's fault, so nothing is erased unless the player asks.
@@ -173,6 +173,6 @@ try {
   requestAnimationFrame(frame)
 } catch (error) { recorder?.error(error); console.error(error); $('play').textContent = 'Could not load. Reload to try again.' }
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available'))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || save() }).catch(() => note('Offline play is not available'))
 // For the browser tests and the console.
 window.lastStraw = { view: () => game.view(), screen: () => screen, aim: () => aim, meters: paint.meters }

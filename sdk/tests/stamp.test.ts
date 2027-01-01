@@ -24,7 +24,7 @@ async function install(worker: string, serve: (path: string) => string) {
     if (request.integrity && request.integrity !== 'sha256-' + createHash('sha256').update(body).digest('base64')) throw TypeError('Failed to fetch')
     return new Response(body)
   }
-  new Function('self', 'caches', 'fetch', worker)(self, { open: async () => ({ put: async (path: string, page: Response) => { stored.set(path, await page.text()) } }) }, fetch)
+  new Function('self', 'caches', 'fetch', worker)(self, { has: async () => false, delete: async () => true, open: async () => ({ put: async (path: string, page: Response) => { stored.set(path, await page.text()) } }) }, fetch)
   await done
   return stored
 }

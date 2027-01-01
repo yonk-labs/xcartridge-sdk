@@ -482,7 +482,7 @@ export async function loadPeople({ THREE, GLTFLoader, renderer, art = './art/peo
         for (const act of body.acts.values()) if (act.from === name) { const old = act.arms; old.stop(); act.arms = start(body.p, turned(old.getClip(), arm)); body.p.mixer.uncacheAction(old.getClip()) }
         move({ ...last })
       },
-      dispose() { if (gone) return; gone = true; alive.delete(me); root.removeFromParent(); held?.removeFromParent(); worn?.removeFromParent(); if (body) { paint(false); body.p.dispose(); body = null } },
+      dispose() { if (gone) return; gone = true; alive.delete(me); root.removeFromParent(); held?.removeFromParent(); worn?.removeFromParent(); round?.removeFromParent(); if (body) { paint(false); body.p.dispose(); body = null } },
     }
     alive.add(me)
     const ready = inTurn(), handless = (thing: unknown) => { if (who.animal && thing) throw Error(NO_HANDS) }; ready.catch(() => {})

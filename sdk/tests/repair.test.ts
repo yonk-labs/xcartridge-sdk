@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { exportSave, importSave, loadOrRepair, openSlot, startOver } from '../storage/index.js'
+import { createSaveQueue, restoreCheckpoint, exportSave, importSave, loadOrRepair, openSlot, startOver } from '../storage/index.js'
 import type { Snapshot } from '../contracts/index.js'
 import { createRuntime } from '../runtime/index.js'
 import { stackLabel } from '../render-canvas/index.js'
@@ -274,4 +274,64 @@ test('puts back the newest older save that still loads when the rules refuse the
   expect(await startOver(slot, { snapshot: revision => ({ ...older, revision }) }, 3)).toBe(4)
   expect(await slot.load()).toMatchObject({ revision: 4, state: { plants: 7 } })
   expect(await slot.archived()).toMatchObject({ state: { plants: -1 } })
+})
+
+test('autosaves share a drain and commit only the latest state after a pending write', async () => {
+  let revision = 0, tick = 1, release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const commit = vi.fn(async (_next: Snapshot, _expected: number) => { await gate; return 'ok' as const })
+  const queue = createSaveQueue({
+    slot: { commit }, snapshot: () => ({ ...at(revision + 1), tick }),
+    saved(next) { revision = next.revision }, conflict: vi.fn(), error: vi.fn(),
+  })
+  const first = queue.save()
+  await Promise.resolve()
+  expect(commit).toHaveBeenCalledTimes(1)
+  tick++
+  expect(queue.save()).toBe(first)
+  tick++
+  expect(queue.save()).toBe(first)
+  expect(queue.flush()).toBe(first)
+  expect(queue.dirty).toBe(true)
+  release()
+  expect(await first).toBe(true)
+  expect(queue.dirty).toBe(false)
+  expect(await queue.flush()).toBe(true)
+  expect(commit.mock.calls.map(([s, expected]) => [s.tick, s.revision, expected])).toEqual([[1,1,0],[3,2,1]])
+})
+
+test('save errors can be retried, while a stale tab stops committing', async () => {
+  const error = vi.fn(), conflict = vi.fn(), saved = vi.fn()
+  const commit = vi.fn(async () => 'conflict' as const).mockRejectedValueOnce(Error('out of space'))
+  let broken = true
+  const queue = createSaveQueue({
+    slot: { commit }, snapshot() { if (broken) throw Error('bad snapshot'); return at(1) },
+    saved, conflict, error,
+  })
+  expect(await queue.save()).toBe(false)
+  broken = false
+  expect(await queue.flush()).toBe(false)
+  expect(queue.dirty).toBe(true)
+  expect(error).toHaveBeenCalledTimes(2)
+  expect(await queue.flush()).toBe(false)
+  expect(queue.blocked).toBe(true)
+  expect(await queue.save()).toBe(false)
+  expect(await queue.flush()).toBe(false)
+  expect(commit).toHaveBeenCalledTimes(2)
+  expect(conflict).toHaveBeenCalledTimes(1)
+  expect(saved).not.toHaveBeenCalled()
+})
+
+test('a checkpoint never displaces a newer tab and a confirmed restore archives the previous run', async () => {
+  const slot = await setup([at(1), at(2)], undefined, { keep: 4, every: 1 })
+  const first = (await slot.checkpoints())[0]!
+  expect(await slot.commit(at(3), 2)).toBe('ok')
+  expect(await restoreCheckpoint(slot, first, 2)).toBe('conflict')
+  expect(await slot.load()).toEqual(at(3))
+  expect(await restoreCheckpoint(slot, first, 3)).toBe('ok')
+  expect(await slot.archived()).toEqual(at(3))
+  expect(await slot.load()).toMatchObject({ ...at(1), revision: 4, savedAt: expect.any(Number) })
+  expect(await restoreCheckpoint(slot, at(3), 4)).toBe('ok')
+  expect((await slot.load())?.state).toEqual(at(3).state)
+  slot.close()
 })

@@ -247,3 +247,27 @@ test('a game with any seed can be saved and opened again', () => {
     expect(game.snapshot(1).state.run.map, 'seed ' + seed).toBe(0)
   }
 })
+
+test('upgrade guidance uses the legal price and the exact automatic wave tick', () => {
+  const s = fresh(0), run = s.run
+  expect(R.nextWaveSeconds(run)).toBeNull()
+  expect(R.upgradePlan(run)).toBeNull()
+  give(s, 'build', { pad: 6, kind: 'bow' })
+  run.coins = 0
+  const plan = R.upgradePlan(run)
+  expect(plan.short).toBe(D.TOWERS.bow.levels[1].cost)
+  expect(give(s, 'raise', plan)).toBe(false)
+  run.coins = plan.cost
+  expect(R.upgradePlan(run).short).toBe(0)
+  expect(give(s, 'raise', plan)).toBe(true)
+  expect(R.upgradePlan(run).cost).toBe(Math.min(...[2, 3].map(i => D.TOWERS.bow.levels[i].cost)))
+  give(s, 'call')
+  const seconds = R.nextWaveSeconds(run), shown = []
+  while (run.wave === 1 && run.t < 3000 && !run.done) {
+    shown.push(R.nextWaveSeconds(run))
+    watch.step(s, [])
+  }
+  expect(run.wave).toBe(2)
+  expect(seconds).toBe(Math.ceil(run.t / R.TICKS))
+  expect(shown).toEqual(shown.map((_, tick) => Math.ceil((run.t - tick) / R.TICKS)))
+})

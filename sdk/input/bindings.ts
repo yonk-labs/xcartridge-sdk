@@ -100,8 +100,11 @@ export function createBindings({ id, actions, more = {}, labels = {}, store }: B
     try { if (Object.keys(own.keys).length + Object.keys(own.pad).length + Object.keys(own.options).length) box?.setItem(spot, JSON.stringify(own)); else box?.removeItem(spot) } catch { /* It still works until the page closes. */ }
     for (const go of heard) go()
   }
+  // Validate that default bindings give every keyed action at least one key before merging persisted overrides,
+  // so a user override saved on an older build cannot brick startup when a new action is added.
+  refresh()
+  for (const name of names) if (!Object.values(keys).includes(name) && list[name].keys?.length) throw Error(`${name} gets no key: ${list[name].keys!.map(k => `${k} is ${keys[k]}`).join(', ')}`)
   own = read(); refresh()
-  for (const name of names) if (!Object.values(keys).includes(name) && list[name].keys?.length && !own.keys[name]) throw Error(`${name} gets no key: ${list[name].keys!.map(k => `${k} is ${keys[k]}`).join(', ')}`)
 
   const keysOf = (name: string) => Object.keys(keys).filter(k => keys[k] === name), padOf = (name: string) => Object.keys(pad).map(Number).filter(b => pad[b] === name)
   /** Best choice first, in the order of the player's list or the standard one. */
@@ -140,17 +143,19 @@ export function createBindings({ id, actions, more = {}, labels = {}, store }: B
     /** Gives an action a key or pad button, in place of `old` or as one more. Whoever had it loses it, and is returned. */
     set(name: string, kind: 'keys' | 'pad', to: string | number, old?: string | number): string | null {
       if (!list[name]) throw Error(`This game has no action ${name}`)
-      if (kind === 'keys' ? !canBind(String(to)) : !(Number(to) >= 0 && Number(to) < 17)) throw Error(`${to} cannot be changed`)
+      if (kind === 'keys' ? !canBind(String(to)) : !(typeof to === 'number' && Number.isInteger(to) && to >= 0 && to < 17)) throw Error(`${to} cannot be changed`)
       const from: string | undefined = kind === 'keys' ? keys[to] : pad[to as number], mine = own[kind] as Record<string, (string | number)[]>, now = (n: string): (string | number)[] => [...buttons[kind](n)]
       const next = now(name), at = old === undefined ? -1 : next.indexOf(old)
-      if (from && from !== name) mine[from] = now(from).filter(k => k !== to)
       if (at >= 0) next[at] = to; else next.push(to)
-      mine[name] = [...new Set(next)]
+      const deduped = [...new Set(next)]
+      if (deduped.length >= 9) throw Error(`${name} cannot have more than 8 bindings`)
+      if (from && from !== name) mine[from] = now(from).filter(k => k !== to)
+      mine[name] = deduped
       changed()
       return from && from !== name ? from : null
     },
     /** Takes a key or pad button away. */
-    unset(name: string, kind: 'keys' | 'pad', old: string | number) { if (kind === 'keys' && old === 'Escape') return; (own[kind] as Record<string, (string | number)[]>)[name] = buttons[kind](name).filter(k => k !== old); changed() },
+    unset(name: string, kind: 'keys' | 'pad', old: string | number) { if (!list[name]) throw Error(`This game has no action ${name}`); if (kind === 'keys' && old === 'Escape') return; (own[kind] as Record<string, (string | number)[]>)[name] = buttons[kind](name).filter(k => k !== old); changed() },
     /** Changes how looking around and touch buttons feel. */
     adjust(next: Partial<ControlOptions>) { const all = { ...options, ...next }; own.options = Object.fromEntries(Object.entries(all).filter(([k, v]) => v !== PLAIN[k as keyof ControlOptions])); changed() },
     /** Back to the standard. */

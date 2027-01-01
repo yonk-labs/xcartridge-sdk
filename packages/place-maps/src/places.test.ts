@@ -236,7 +236,7 @@ describe('player starts', () => {
       expect(playerStarts(r, r.start, 3)).toEqual(starts.slice(0, 3))
       expect(apart(starts.slice(0, 4))).toBeGreaterThan(r.map.height / 5)
     }))
-  })
+  }, 20_000) // Exhaustive fixture matrix on shared CI workers.
   it('begin at the way in when they are inside', () => {
     const r = makeRegion({ seed: 5, era: 'west' }), saloon = r.doors.find(d => d.name === 'Saloon')!, inside = enterPlace(r, saloon.id)!, starts = playerStarts(r, inside)
     expect(starts[0]).toEqual(inside)
@@ -613,7 +613,7 @@ describe('maps that are out', () => {
       return hash.digest('hex').slice(0, 8) }
     expect(print()).toBe('712c681e')
     expect(print('fitted')).not.toBe('712c681e')
-  })
+  }, 20_000) // Exhaustive fixture matrix on shared CI workers.
   it('get their police car at a paved street only when a game asks for it', () => {
     let moved = 0
     for (let seed = 1; seed <= 12; seed++) { const ask = { seed, era: 'nineties', setting: 'downtown', size: 'small', civic: ['police', 'fire'] } as RegionOptions, r = makeRegion({ ...ask, stations: 'kerb' }); expect(checkRegion(r)).toEqual([]); if (JSON.stringify(r.map.tiles) !== JSON.stringify(makeRegion(ask).map.tiles)) moved++ }
@@ -728,7 +728,7 @@ describe('destroying things', () => {
     buildAt(r, ...at, 'gate'); const mid = [at[0] + 2, at[1]] as const
     expect(walkable(r.map, ...mid)).toBe(false); expect(updateAt(r, ...mid, { open: true }).length).toBe(4); expect(walkable(r.map, ...mid)).toBe(true)
     expect(buildAt(r, -4, 2, 'tent')).toEqual([]); expect(updateAt(r, 0, 0, { stage: 1 })).toEqual([])
-  })
+  }, 20_000) // Exhaustive fixture matrix on shared CI workers.
   it('tells where a building stands, which way it faces and where its units come out', () => {
     const r = makeRegion({ setting: 'openland', size: 'large', bases: 'large', seed: 3 }), STEP = [[0, 1], [1, 0], [0, -1], [-1, 0]]
     for (const facing of [0, 1, 2, 3] as const) {

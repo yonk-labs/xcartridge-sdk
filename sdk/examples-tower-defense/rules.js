@@ -54,6 +54,21 @@ export function preview(run, n = run.wave) {
   return [...rows.values()]
 }
 export const canCall = run => !run.done && run.wave < waveCount(run) && !run.queue.length
+// Show the cheapest available branch. A future kill or clear bonus is never guaranteed.
+export function upgradePlan(run) {
+  let best=null
+  for(const tower of run.towers)for(const level of nextLevels(tower)){
+    const {cost,name}=TOWERS[tower.kind].levels[level]
+    if(!best||cost<best.cost)best={cost,name,pad:tower.pad,level,short:Math.max(0,cost-Math.floor(run.coins))}
+  }
+  return best
+}
+// The timer starts on the tick of the final spawn, which also spends its first tick.
+export function nextWaveSeconds(run) {
+  if(run.done||!run.wave||run.wave>=waveCount(run))return null
+  const wait=run.queue.length?run.queue.at(-1).at-run.t+ticks(BREAK)-1:run.timer
+  return Math.ceil(wait/TICKS)
+}
 // One coin for each second the player does not wait.
 export const earlyCoins = run => run.wave ? Math.ceil(run.timer / TICKS) : 0
 
@@ -69,12 +84,13 @@ function call(run, events) {
 // ---- Foes ----
 function place(run, foe) {
   const at = mapOf(run).tracks[foe.lane].at(foe.distance)
-  foe.x = at.x; foe.y = at.y; foe.remaining = at.remaining; foe.escaped = at.escaped
+  foe.distance = at.distance; foe.x = at.x; foe.y = at.y; foe.remaining = at.remaining; foe.escaped = at.escaped
 }
 function addFoe(run, kind, lane, distance, wave = run.wave - 1) {
   const health = healthOf(run, kind, wave)
+  const limit = Math.max(0, mapOf(run).tracks[lane].length - 1e-3)
   // slow and freeze count down in ticks. warm: no new freeze until it is 0.
-  const foe = { id: ++run.n, kind, lane, distance: Math.max(0, distance), moved: 0, hp: health, max: health, slow: 0, cold: 0, freeze: 0, warm: 0, hit: 0, beat: 0, phase: 0 }
+  const foe = { id: ++run.n, kind, lane, distance: Math.min(limit, Math.max(0, distance)), moved: 0, hp: health, max: health, slow: 0, cold: 0, freeze: 0, warm: 0, hit: 0, beat: 0, phase: 0 }
   place(run, foe)
   run.foes.push(foe)
 }

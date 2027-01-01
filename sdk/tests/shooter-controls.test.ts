@@ -131,6 +131,8 @@ test('nobody waits for a mouse they do not use', () => {
   key('KeyW'); c.back(() => went.push('keys'), press)
   finger(field, 'pointerdown', 1); c.back(() => went.push('touch'), { type: 'click', pointerType: 'touch', detail: 1 } as unknown as Event)
   expect([went, asks.length]).toEqual([['keys', 'touch'], 0])
+  c.back(() => went.push('old phone'), new MouseEvent('click', { detail: 1 })) // some phones send a tap as a plain mouse click
+  expect([went.at(-1), asks.length]).toEqual(['old phone', 0])
 })
 
 test('right after Escape it asks again as soon as the browser listens, and a key that gets no mouse leaves the menu open', async () => {

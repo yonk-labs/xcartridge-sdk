@@ -145,7 +145,13 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   const send = type => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers].map(([id, { x, y }]) => ({ id, x: Math.round(x), y: Math.round(y) })) })
   const put = async (id, x, y) => { const known = fingers.has(id); fingers.set(id, { x, y }); await send(known ? 'touchMove' : 'touchStart') }
   const lift = async id => { const at = fingers.get(id); if (!fingers.delete(id)) return; await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, x: Math.round(at.x), y: Math.round(at.y) }] }) }
-  const press = async name => { const b = await page.locator(`[data-do=${name}]`).boundingBox({ timeout: 500 }).catch(() => null); if (!b) return; await put(2, b.x + b.width / 2, b.y + b.height / 2); await lift(2) }
+  const press = async name => {
+    // Report a missing button here. A dropped press looks like a broken jump later.
+    const b = await page.locator(`[data-do=${name}]`).boundingBox()
+    assert.ok(b, 'visible action ' + name)
+    await put(2, b.x + b.width / 2, b.y + b.height / 2)
+    await lift(2)
+  }
   const play = async (done, most = 120000) => {
     const from = Date.now()
     for (;;) {

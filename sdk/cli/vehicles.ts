@@ -12,13 +12,13 @@ export function writeVehicles(sdk: string, folder: string, wanted: string) {
   return { vehicles: Object.keys(JSON.parse(String(files[0]![1]))), ...writeInto(folder, files) }
 }
 /** The files of those vehicles, the list first. `had` is the list a folder has already. */
-export function vehicleFiles(sdk: string, wanted: string, had: Record<string, string[]> = {}): (readonly [string, string | Buffer])[] {
+export function vehicleFiles(sdk: string, wanted: string, had: Record<string, string[]> = {}, lowOnly = false): (readonly [string, string | Buffer])[] {
   const from = source(sdk), all: Record<string, string[]> = JSON.parse(readFileSync(join(from, LIST), 'utf8')), kinds = Object.keys(all), names = wanted.split(',').filter(Boolean)
   const asked = names.filter(n => n !== 'ultra').map(n => n.split(':')), odd = asked.find(([n, much, more]) => !kinds.includes(n) || (much ?? 'ultra') !== 'ultra' || more !== undefined)
   if (odd) throw Error(`There is no ${odd.join(':')}. Choose from ${kinds.join(', ')}. ${kinds[0]}:ultra brings the finest shape as well`)
   if (!asked.length) throw Error('Name the vehicles you want: ' + kinds.join(', '))
   const fine = (n: string) => names.includes('ultra') && asked.some(([a]) => a === n) || names.includes(n + ':ultra') || had[n]?.includes('high')
-  const list = Object.fromEntries(kinds.filter(n => had[n] || asked.some(([a]) => a === n)).map(n => [n, fine(n) ? all[n] : all[n].filter(q => q !== 'high')]))
+  const list = Object.fromEntries(kinds.filter(n => had[n] || asked.some(([a]) => a === n)).map(n => [n, lowOnly ? ['low'] : fine(n) ? all[n] : all[n].filter(q => q !== 'high')]))
   const files = [...Object.entries(list).flatMap(([n, levels]) => levels.flatMap(q => ['whole', 'wreck'].map(s => `${n}-${s}.${q}.glb`))), 'flat.js', 'SOURCES.txt', 'LICENSE.txt']
   return [[LIST, JSON.stringify(list)], ...files.map(f => [f, readFileSync(join(from, f))] as const)]
 }

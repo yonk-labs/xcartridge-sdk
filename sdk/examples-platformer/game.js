@@ -20,7 +20,7 @@ const using = name => { if (device !== name) { device = name; keyLine() } }
 addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') using('touch') })
 
 // Saves
-let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, blocked = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
   ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, sky, 103, old))) // An older copy only counts when these rules can open it.
@@ -29,25 +29,18 @@ try {
 const note = text => { if ($('save').textContent !== text) $('save').textContent = text; document.body.classList.toggle('unsaved', text === 'Could not save') }
 note(!slot ? 'This browser cannot save here' : damaged ? (saved ? 'Save was damaged · went back to an older one' : 'Save was damaged · started again') : '')
 
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        note('Open in another tab · reload to play here')
-        if (screen === 'play') pause()
-        return
-      }
-      revision++
-      note('Saved')
-    }
-  } catch (error) { dirty = true; recorder?.error(error); note('Could not save') }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; note('Saved') },
+  conflict() {
+    blocked = true
+    note('Open in another tab · reload to play here')
+    if (screen === 'play') pause()
+  },
+  error(error) { recorder?.error(error); note('Could not save') },
+})
+const save = saves.save
 
 let game
 try { game = runtime.createRuntime(manifest, sky, 103, saved ?? undefined) } catch (error) {
@@ -90,14 +83,17 @@ for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => noise.
 // Screens. The game clock only runs on 'play'.
 let screen = 'title', state = game.view(), before = state, snap = true
 const paint = painter($('view'))
+const cover = rendercanvas.menuAnimation()
 const quality = rendercanvas.resolutionController(2)
 function fit() {
+  cover.invalidate()
   // Keep the ground clear of the thumb buttons. A mouse and keyboard need no room.
   const below = matchMedia('(any-pointer: fine) and (hover: hover)').matches ? 0 : innerHeight > innerWidth ? 118 : 50
   paint.resize(quality.ratio(devicePixelRatio), screen === 'title' ? 0 : below)
   snap = true
 }
 function show(next, focus) {
+  if (next === 'title') cover.invalidate()
   screen = document.body.dataset.screen = next
   recorder?.scene(next === 'play' ? 'route ' + (state.run.level + 1) : next)
   if (next !== 'play') { controls.clear(); game.pause('scene') }
@@ -200,7 +196,7 @@ addEventListener('keydown', e => {
 })
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pause(); if (dirty) save() }
+  if (document.hidden) { pause(); if (saves.dirty) void saves.flush() }
   noise.quiet(document.hidden || screen === 'paused')
 })
 addEventListener('resize', fit)
@@ -234,7 +230,10 @@ function frame(now) {
   if (document.hidden) return
   pad()
   if (screen === 'play' && quality.sample(dt * 1000)) fit()
-  if (screen === 'title' || !state.run) return paint.cover(now, calm.matches)
+  if (screen === 'title' || !state.run) {
+    if (cover.draw(now, calm.matches)) paint.cover(now, calm.matches)
+    return
+  }
   if (screen === 'play' && !state.run.done && !game.paused) {
     ended = now
     const steps = game.frame(now, tick => {
@@ -278,6 +277,6 @@ try {
   $('play').textContent = 'Could not load. Reload to try again.'
 }
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available'))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || save() }).catch(() => note('Offline play is not available'))
 // For the browser tests and the console.
 window.skyPost = { view: () => game.view(), screen: () => screen, column: () => game.view().run?.me.body.x / TILE, maps: MAPS }

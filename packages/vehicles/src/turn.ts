@@ -1,5 +1,5 @@
 // The little sums that the rules of vehicles and of aircraft share. Nothing here rounds differently from browser to browser.
-import { facing } from '../../fps-core/src/fps.js'
+import { facing } from '../../common/src/angles.js'
 
 export const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v)), num = (v: number | undefined) => Number.isFinite(v) ? v as number : 0
 export const length = (x: number, y: number) => Math.sqrt(x * x + y * y)

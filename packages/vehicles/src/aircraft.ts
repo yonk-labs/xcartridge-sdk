@@ -2,7 +2,7 @@
 //
 // Units are those of vehicles.ts: x grows right and y down the map, z up, all in squares of `unit` metres. Angles are radians: a positive turn and
 // bank go right, and a positive pitch lifts the nose. The same calls give the same numbers in every browser.
-import { bearing, facing, turnTo } from '../../fps-core/src/fps.js'
+import { bearing, facing, turnTo } from '../../common/src/angles.js'
 import { clamp, ease, into, length, num, outOf } from './turn.js'
 import type { Point, Shot } from './vehicles.js'
 

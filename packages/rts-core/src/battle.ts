@@ -1,7 +1,7 @@
 // A real-time battle for two sides, as rules: plain data in, plain data out. It knows no clock and no pictures. RULES.hz steps are one second.
 import { HOUSES, RULES, SQUADS, TECHS, before } from './data.js'
 import type { Goods, Gun, HouseKind, Skin, SquadKind, TechId } from './data.js'
-import { bearing, facing } from '../../fps-core/src/fps.js' // the same in every browser, as Math.sin and Math.atan2 are not
+import { bearing, facing } from '../../common/src/angles.js' // the same in every browser, as Math.sin and Math.atan2 are not
 import { GROUND, away, clear, freeNear, gridOf, length, open, squareOf, wayTo } from './land.js'
 import type { Land, Rect } from './land.js'
 import { MINDS, think } from './commander.js'
@@ -12,6 +12,7 @@ export type Order =
   /** `go` walks and does not look round. `charge` fights whatever it meets on the way. `pace`: the slowest of the group. */
   | { do: 'go' | 'charge'; x: number; y: number; pace?: number }
   | { do: 'attack'; id: number }
+  | { do: 'follow'; id: number }
   | { do: 'gather'; at: number; phase: 'go' | 'work' | 'home'; left: number }
   | { do: 'build'; id: number }
   /** A bomber on its way. `out` until it has dropped its bombs. */
@@ -41,6 +42,8 @@ export type House = Rect & {
   aim: number; since: number; target: number; hurt: number
   /** Seconds of work that are left before the ground is clear and level. The building itself starts after that. */
   rough: number
+  /** Grading deposit, refundable only until the first engineer starts work. */
+  deposit?: number
 }
 /** What happened, for pictures and sound. They stay for two seconds: remember the `tick` you have drawn. */
 export type Happening = { tick: number } & (
@@ -53,6 +56,7 @@ export type Happening = { tick: number } & (
   | { is: 'trained'; id: number; kind: SquadKind; side: number }
   | { is: 'studied'; tech: TechId; side: number }
   | { is: 'alarm'; side: number; x: number; y: number }
+  | { is: 'refused'; side: number; command: string; reason: string }
   | { is: 'over'; won: number })
 export type Known = Rect & { id: number; side: number; kind: HouseKind; done: number }
 export type Side = {
@@ -62,9 +66,9 @@ export type Side = {
   seen: Uint8Array
   /** Buildings of the other side as they were when last seen. */
   known: Known[]
-  mind: { level: Level; [note: string]: unknown } | null
+  mind: { level: Level; style?: 0 | 1 | 2; [note: string]: unknown } | null
   alarm: number
-  count: { made: number; lost: number; beaten: number; razed: number; wood: number; ore: number; fuel: number }
+  count: { made: number; trained: number; lost: number; beaten: number; razed: number; wood: number; ore: number; fuel: number }
 }
 export type Battle = {
   tick: number; seed: number; roll: number; next: number
@@ -83,22 +87,28 @@ const hz = RULES.hz, TAU = Math.PI * 2
 const turnTo = (a: number, b: number, most: number) => { const d = ((b - a) % TAU + TAU * 1.5) % TAU - Math.PI; return a + Math.max(-most, Math.min(most, d)) }
 function rand(s: Battle) { s.roll = s.roll + 0x6d2b79f5 | 0; let t = Math.imul(s.roll ^ s.roll >>> 15, 1 | s.roll); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 const tell = (s: Battle, what: object) => { s.events.push({ tick: s.tick, ...what } as Happening) }
+/** Look up a squad or building by ID, returning undefined for zero or a missing ID. */
 export const thing = (s: Battle, id: number): Squad | House | undefined => id ? s.squads.find(q => q.id === id) ?? s.houses.find(b => b.id === id) : undefined
 const isHouse = (t: Squad | House): t is House => 'done' in t
 const mid = (t: Squad | House): [number, number] => isHouse(t) ? [t.x + t.w / 2, t.y + t.h / 2] : [t.x, t.y]
 const gap = (t: Squad | House, x: number, y: number) => isHouse(t) ? away(t, x, y) : length(t.x - x, t.y - y)
 const rectOf = (t: Squad | House): Rect => isHouse(t) ? t : { x: Math.floor(t.x), y: Math.floor(t.y), w: 1, h: 1 }
+/** Has the side finished researching this technology? */
 export const has = (s: Battle, side: number, tech: TechId) => s.sides[side]!.techs.includes(tech)
 const flies = (q: Squad) => !!SQUADS[q.kind].flies
 const skinOf = (t: Squad | House): Skin => isHouse(t) ? 'house' : flies(t) && t.high < 0.3 ? 'light' : SQUADS[t.kind].skin
+/** Maximum hit points for this squad or building. */
 export const most = (t: Squad | House) => isHouse(t) ? HOUSES[t.kind].hp : SQUADS[t.kind].hp
 /** How many people of a squad still stand. */
 export const menOf = (q: Squad) => { const { men, hp } = SQUADS[q.kind]; return men && Math.max(1, Math.ceil(q.hp / hp * men)) }
+/** Sight radius including optics upgrades and construction progress. */
 export const sightOf = (s: Battle, t: Squad | House) => (isHouse(t) ? t.done < 1 ? 3 : HOUSES[t.kind].sight : SQUADS[t.kind].sight) + (has(s, t.side, 'optics') ? 2 : 0)
+/** Weapon with range upgrades applied, or undefined for an unarmed unit or building. */
 export function gunOf(s: Battle, t: Squad | House): Gun | undefined {
   const gun = isHouse(t) ? HOUSES[t.kind].gun : SQUADS[t.kind].gun, more = isHouse(t) ? has(s, t.side, 'guns') ? 2 : 0 : SQUADS[t.kind].men && t.kind !== 'engineers' && has(s, t.side, 'aim') ? 1 : 0
   return gun && more ? { ...gun, range: gun.range + more } : gun
 }
+/** Can this side currently see the squad or any cell of the building? */
 export const inSight = (s: Battle, land: Land, side: number, t: Squad | House) => {
   const seen = s.sides[side]!.seen
   if (!isHouse(t)) return seen[squareOf(land, t.x, t.y)] === 2
@@ -108,6 +118,7 @@ export const inSight = (s: Battle, land: Land, side: number, t: Squad | House) =
 
 // ---- What a side has ----
 export const powerOf = (s: Battle, side: number) => { let made = 0, used = 0; for (const b of s.houses) if (b.side === side && b.done >= 1) { const p = HOUSES[b.kind].power ?? 0; if (p > 0) made += p; else used -= p } return { made, used, enough: made >= used } }
+/** Army capacity and usage, including squads that have started training. */
 export function roomOf(s: Battle, side: number) {
   let used = 0, all = 0
   for (const q of s.squads) if (q.side === side) used += SQUADS[q.kind].room
@@ -196,8 +207,29 @@ export function lineOf(x: number, y: number, to: [number, number]): [number, num
   return out
 }
 
+/** Price a building or a line in placement order, skipping blocked or unaffordable sections.
+ * Check the engineers separately. The order recomputes this quote against the current battle. */
+export function quoteBuild(s: Battle, land: Land, side: number, kind: HouseKind, x: number, y: number, to?: [number, number]) {
+  const { cost, line, w, h } = HOUSES[kind]
+  const spots = line && to ? lineOf(x, y, to) : [[x, y] as [number, number]]
+  const gate = locked(s, side, kind), me = s.sides[side]!
+  let count = 0, reason: string | null = null
+  const total = { wood: 0, ore: 0, fuel: 0 }
+  const sites = spots.map(([i, j]) => {
+    const bad = unfit(s, land, side, kind, i, j)
+    const work = bad ? null : groundwork(s, land, kind, i, j)
+    const next = { wood: total.wood + (cost.wood ?? 0), ore: total.ore + (cost.ore ?? 0) + (work?.ore ?? 0), fuel: total.fuel + (cost.fuel ?? 0) }
+    const lack = short(me, next)
+    const why = gate ?? bad ?? (lack ? 'Needs ' + lack : null)
+    if (why) reason ??= why
+    else { Object.assign(total, next); count++ }
+    return { x: i, y: j, w, h, ok: !why, work }
+  })
+  return { sites, total, count, why: count ? null : reason }
+}
+
 // ---- Orders ----
-const list = (s: Battle, side: number, ids: unknown) => Array.isArray(ids) ? s.squads.filter(q => q.side === side && ids.includes(q.id)) : []
+const list = (s: Battle, side: number, ids: unknown) => Array.isArray(ids) ? s.squads.filter(q => q.side === side && q.hp > 0 && ids.includes(q.id)) : []
 const set = (q: Squad, order: Order) => { q.order = order; q.way = []; q.goal = -1; q.target = 0; q.stuck = 0; if (order.do === 'stand' || order.do === 'hold') q.post = [q.x, q.y] }
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 /** Does what somebody asked, or says why not. `null` means it was done. The enemy commander goes through this as well. */
@@ -207,6 +239,12 @@ export function obey(s: Battle, land: Land, { side, type, args }: Command): stri
   const squads = list(s, side, a.ids), house = s.houses.find(b => b.id === a.id && b.side === side)
   const inside = num(a.x) && num(a.y) && a.x >= 0 && a.y >= 0 && a.x < land.width && a.y < land.height
   switch (type) {
+    case 'follow': {
+      const leader = s.squads.find(q => q.id === a.id && q.side === side && q.hp > 0)
+      if (!leader || !squads.length || squads.includes(leader) || squads.some(q => q.kind === 'plane')) return 'Choose another friendly squad'
+      for (const q of squads) set(q, { do: 'follow', id: leader.id })
+      return null
+    }
     case 'stop': squads.forEach(q => set(q, { do: 'stand' })); return null
     case 'hold': squads.forEach(q => set(q, { do: 'hold' })); return null
     case 'go': case 'charge': if (!squads.length || !inside) return 'Nowhere to go'; spread(s, land, squads, a.x as number, a.y as number, type); return null
@@ -224,18 +262,27 @@ export function obey(s: Battle, land: Land, { side, type, args }: Command): stri
     case 'help': { if (!house || (house.done >= 1 && house.hp >= most(house))) return 'Nothing to repair'; const crew = squads.filter(q => q.kind === 'engineers'); if (!crew.length) return 'Only engineers can do that'; crew.forEach(q => set(q, { do: 'build', id: house.id })); return null }
     case 'build': {
       const kind = a.kind as HouseKind; if (!Object.hasOwn(HOUSES, kind) || !Number.isInteger(a.x) || !Number.isInteger(a.y) || (a.to !== undefined && !(Array.isArray(a.to) && a.to.length === 2 && a.to.every(Number.isInteger)))) return 'What?'
-      const why = locked(s, side, kind); if (why) return why
-      const spots = HOUSES[kind].line && a.to !== undefined ? lineOf(a.x as number, a.y as number, a.to as [number, number]) : [[a.x, a.y] as [number, number]]
-      let first: House | null = null, no: string | null = null
-      for (const [x, y] of spots) { const bad = unfit(s, land, side, kind, x, y) ?? null, ground = bad ? null : groundwork(s, land, kind, x, y), cost = { ...HOUSES[kind].cost, ore: (HOUSES[kind].cost.ore ?? 0) + (ground?.ore ?? 0) }, lack = bad ?? short(me, cost); if (lack) { no ??= bad ?? `Needs ${lack}`; continue } pay(me, cost); const b = raise(s, land, side, kind, x, y, 0); b.rough = ground!.time; first ??= b }
-      if (!first) return no
-      squads.filter(q => q.kind === 'engineers').forEach(q => set(q, { do: 'build', id: first.id })); return null
+      const builders = squads.filter(q => q.kind === 'engineers')
+      if (!builders.length) return 'Select engineers to build'
+      const quote = quoteBuild(s, land, side, kind, a.x as number, a.y as number, a.to as [number, number] | undefined)
+      if (quote.why) return quote.why
+      pay(me, quote.total)
+      let first = 0
+      for (const site of quote.sites) {
+        if (!site.ok || !site.work) continue
+        const b = raise(s, land, side, kind, site.x, site.y, 0)
+        b.rough = site.work.time
+        if (site.work.ore) b.deposit = site.work.ore
+        first ||= b.id
+      }
+      builders.forEach(q => set(q, { do: 'build', id: first }))
+      return null
     }
     case 'train': { const kind = a.kind as SquadKind; if (!Object.hasOwn(SQUADS, kind)) return 'What?'; const why = untrained(s, side, house, kind); if (why) return why; pay(me, SQUADS[kind].cost); house!.queue.push({ kind, left: SQUADS[kind].time * hz }); return null }
     case 'cancel': { const n = a.n as number, q = Number.isInteger(n) ? house?.queue[n] : undefined; if (!q) return 'Nothing to cancel'; pay(me, SQUADS[q.kind].cost, -1); house!.queue.splice(n, 1); return null }
     case 'rally': if (!house || !inside) return 'Nowhere to go'; house.rally = [a.x as number, a.y as number]; return null
     case 'study': { const id = a.tech as TechId; if (!Object.hasOwn(TECHS, id)) return 'What?'; const why = unready(s, side, id); if (why) return why; pay(me, TECHS[id].cost); me.study = { id, left: TECHS[id].time * hz }; return null }
-    case 'sell': if (!house || house.kind === 'command') return 'Not that one'; pay(me, HOUSES[house.kind].cost, house.done < 1 ? -1 : -0.5); house.queue.forEach(q => pay(me, SQUADS[q.kind].cost, -1)); tell(s, { is: 'sold', id: house.id, kind: house.kind, side, x: house.x, y: house.y }); s.houses.splice(s.houses.indexOf(house), 1); s.version++; return null
+    case 'sell': if (!house || house.kind === 'command') return 'Not that one'; pay(me, HOUSES[house.kind].cost, house.done < 1 ? -1 : -0.5); me.ore += house.deposit ?? 0; house.queue.forEach(q => pay(me, SQUADS[q.kind].cost, -1)); tell(s, { is: 'sold', id: house.id, kind: house.kind, side, x: house.x, y: house.y }); s.houses.splice(s.houses.indexOf(house), 1); s.version++; return null
   }
   return 'What?'
 }
@@ -267,7 +314,7 @@ function nearest(land: Land, code: Uint8Array, kind: number, x: number, y: numbe
   for (let j = Math.max(0, y - reach); j <= Math.min(land.height - 1, y + reach); j++) for (let i = Math.max(0, x - reach); i <= Math.min(land.width - 1, x + reach); i++) {
     const k = j * land.width + i, d = (i - x) ** 2 + (j - y) ** 2; if (code[k] !== kind || d >= least || !ok(k)) continue
     // Somebody has to be able to stand beside it.
-    if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => code[(j + b!) * land.width + i + a!] === 0)) continue
+    if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const nx = i + a!, ny = j + b!; return nx >= 0 && ny >= 0 && nx < land.width && ny < land.height && code[ny * land.width + nx] === 0 })) continue
     least = d; best = k
   }
   return best
@@ -288,9 +335,10 @@ function enlist(s: Battle, side: number, kind: SquadKind, x: number, y: number):
 
 /** A new battle. `minds` says who is played by the commander, and how well: null is a person. */
 export function makeBattle(land: Land, { seed = 1, minds = [null, 'normal'] }: { seed?: number; minds?: (Level | null)[] } = {}): Battle {
+  if (minds.length !== 2 || land.starts.length < 2 || minds.some(m => m !== null && !Object.hasOwn(MINDS, m))) throw new Error('A battle needs two starting positions and two valid commanders')
   if (!Number.isSafeInteger(seed)) throw new Error('seed is a whole number')
   const s: Battle = { tick: 0, seed, roll: seed | 0, next: 1, version: 1, squads: [], houses: [], left: {}, moved: {}, events: [], won: null,
-    sides: minds.map(level => ({ ...RULES.start, techs: [], study: null, seen: new Uint8Array(land.width * land.height), known: [], mind: level && { level }, alarm: -999, count: { made: 0, lost: 0, beaten: 0, razed: 0, wood: 0, ore: 0, fuel: 0 } })) }
+    sides: minds.map(level => ({ ...RULES.start, techs: [], study: null, seen: new Uint8Array(land.width * land.height), known: [], mind: level && { level }, alarm: -999, count: { made: 0, trained: 0, lost: 0, beaten: 0, razed: 0, wood: 0, ore: 0, fuel: 0 } })) }
   for (const [side, [x, y]] of land.starts.slice(0, 2).entries()) {
     raise(s, land, side, 'command', Math.max(1, Math.min(land.width - 7, x - 3)), Math.max(1, Math.min(land.height - 7, y - 3)), 1)
     const taken = new Set<number>()
@@ -300,13 +348,35 @@ export function makeBattle(land: Land, { seed = 1, minds = [null, 'normal'] }: {
   return s
 }
 
+/**
+ * Bring a friendly squad onto open ground for a scenario, without counting it as trained.
+ * The scenario owns the cost and population policy.
+ */
+export function reinforce(s: Battle, land: Land, side: number, kind: SquadKind, x: number, y: number): Squad | null {
+  if (s.won !== null || (side !== 0 && side !== 1) || !Object.hasOwn(SQUADS, kind) || !num(x) || !num(y) || !(x >= 0 && y >= 0 && x < land.width && y < land.height)) return null
+  const taken = new Set(s.squads.map(q => squareOf(land, q.x, q.y)))
+  const [a, b] = freeNear(s, land, side, x, y, taken)
+  if (taken.has(squareOf(land, a, b))) return null
+  return open(gridOf(s, land).code[squareOf(land, a, b)]!, side) ? enlist(s, side, kind, a, b) : null
+}
+
+/** End a scenario once, emitting the same result as a fallen command post. */
+export function finishBattle(s: Battle, winner: 0 | 1) {
+  if (s.won !== null || (winner !== 0 && winner !== 1)) return
+  s.won = winner
+  tell(s, { is: 'over', won: winner })
+}
+
 // ---- One step ----
 /** Moves the battle on by one step of 1 / RULES.hz seconds, after doing what was asked. It changes `s` and returns it. */
 export function step(s: Battle, land: Land, commands: readonly Command[] = []): Battle {
+  if (s.won !== null) return s
   s.tick++
   if (s.events.length && s.events[0]!.tick < s.tick - hz * 2) s.events = s.events.filter(e => e.tick >= s.tick - hz * 2)
-  if (s.won !== null) return s
-  for (const c of commands) obey(s, land, c)
+  for (const c of commands) {
+    const reason = obey(s, land, c)
+    if (reason) tell(s, { is: 'refused', side: c.side, command: c.type, reason })
+  }
   for (const [side, { mind }] of s.sides.entries()) if (mind) for (const c of think(s, land, side)) obey(s, land, { ...c, side })
   work(s, land)
   for (const q of [...s.squads]) if (q.hp > 0) act(s, land, q)
@@ -332,6 +402,7 @@ function work(s: Battle, land: Land) {
       if ((q.left -= speed) > 0) continue
       b.queue.shift()
       const [x, y] = SQUADS[q.kind].flies ? [b.x + 1.5 + b.queue.length % 3 * 2.4, b.y + 2] : freeNear(s, land, side, b.x + b.w / 2, b.y + b.h + 0.6, undefined, !SQUADS[q.kind].men), one = enlist(s, side, q.kind, x!, y!)
+      me.count.trained++
       tell(s, { is: 'trained', id: one.id, kind: q.kind, side })
       if (one.kind === 'plane') continue
       const [rx, ry] = b.rally ?? [b.x + b.w / 2 + (one.id % 5 - 2) * 1.6, b.y + b.h + 3], at = squareOf(land, rx, ry), code = gridOf(s, land).code[at]
@@ -367,10 +438,11 @@ function shoot(s: Battle, land: Land, q: Squad | House, t: Squad | House, gun: G
   if (gun.splash) for (const o of [...s.squads, ...s.houses]) if (o !== t && o.side !== q.side && o.hp > 0 && gun.against[skinOf(o)] && gap(o, tx, ty) < gun.splash) hurt(s, land, q, o, gun.damage * gun.against[skinOf(o)]! * share * 0.5)
 }
 function guard(s: Battle, land: Land, b: House) {
-  const gun = gunOf(s, b); if (!gun || b.done < 1 || !powerOf(s, b.side).enough) return
-  let t = thing(s, b.target); if (!canHit(s, land, b, t) || gap(t, b.x + 1, b.y + 1) > gun.range) { t = undefined; b.target = 0; if ((s.tick + b.id) % 5 === 0) { b.target = pick(s, land, b, gun.range, false); t = thing(s, b.target) } }
+  const gun = gunOf(s, b); if (!gun || b.done < 1 || ((HOUSES[b.kind].power ?? 0) < 0 && !powerOf(s, b.side).enough)) return
+  const [bx, by] = mid(b)
+  let t = thing(s, b.target); if (!canHit(s, land, b, t) || gap(t, bx, by) > gun.range) { t = undefined; b.target = 0; if ((s.tick + b.id) % 5 === 0) { b.target = pick(s, land, b, gun.range, false); t = thing(s, b.target) } }
   if (!t) return
-  const [tx, ty] = mid(t), want = bearing(tx - b.x - 1, ty - b.y - 1); b.aim = turnTo(b.aim, want, 3 / hz)
+  const [tx, ty] = mid(t), want = bearing(tx - bx, ty - by); b.aim = turnTo(b.aim, want, 3 / hz)
   if (b.since >= gun.reload * hz && Math.abs(turnTo(b.aim, want, 9) - b.aim) < 0.15) shoot(s, land, b, t, gun)
 }
 // One step along its way to a place. True when it is there.
@@ -422,6 +494,14 @@ function act(s: Battle, land: Land, q: Squad) {
   mendUp(s, q)
   if (q.kind === 'plane') return sortie(s, land, q)
   switch (o.do) {
+    case 'follow': {
+      const leader = s.squads.find(t => t.id === o.id && t.side === q.side && t.hp > 0)
+      if (!leader) set(q, { do: 'stand' })
+      else if (gap(leader, q.x, q.y) > 2.2) {
+        if (walk(s, land, q, rectOf(leader))) q.goal = -1
+      } else fight(s, land, q, 0, false)
+      break
+    }
     case 'hold': fight(s, land, q, 0, true); break
     case 'stand': if (!fight(s, land, q, q.kind === 'engineers' ? 0 : 3, false) && length(q.x - q.post[0], q.y - q.post[1]) > 1.6) { if (walk(s, land, q, { x: q.post[0] - 0.5, y: q.post[1] - 0.5, w: 1, h: 1 })) q.post = [q.x, q.y] } break
     case 'go': {
@@ -476,6 +556,7 @@ function toil(s: Battle, land: Land, q: Squad, id: number) {
   if (b.done >= 1) { b.hp = Math.min(spec.hp, b.hp + spec.hp * RULES.repair / hz); return }
   const quick = has(s, q.side, 'quick') ? 1.4 : 1
   if (b.rough > 0) {
+    delete b.deposit
     if ((b.rough -= quick / hz) > 0) return
     const { trees, corners } = groundwork({ ...s, houses: s.houses.filter(h => h !== b) }, land, b.kind, b.x, b.y)
     b.rough = 0; for (const i of trees) s.left[i] = 0; for (const [x, y, z] of corners) s.moved[y * (land.width + 1) + x] = z
@@ -520,7 +601,7 @@ function bury(s: Battle) {
   for (const q of s.squads) if (q.hp <= 0) { s.sides[q.side]!.count.lost++; tell(s, { is: 'fell', id: q.id, kind: q.kind, side: q.side, x: q.x, y: q.y, yaw: q.yaw, high: q.high }) }
   s.squads = s.squads.filter(q => q.hp > 0)
   const gone = s.houses.filter(b => b.hp <= 0); if (!gone.length) return
-  for (const b of gone) { tell(s, { is: 'razed', id: b.id, kind: b.kind, side: b.side, x: b.x, y: b.y }); if (b.kind === 'command' && s.won === null) { s.won = 1 - b.side; tell(s, { is: 'over', won: s.won }) } }
+  for (const b of gone) { tell(s, { is: 'razed', id: b.id, kind: b.kind, side: b.side, x: b.x, y: b.y }); if (b.kind === 'command') finishBattle(s, b.side ? 0 : 1) }
   s.houses = s.houses.filter(b => b.hp > 0); s.version++
 }
 function look(s: Battle, land: Land) {
@@ -545,8 +626,8 @@ export const seenBy = (s: Battle, land: Land, side: number) => ({
 
 // ---- Saves ----
 const pack = (seen: Uint8Array) => { let out = ''; for (let i = 0; i < seen.length;) { let n = 1; while (i + n < seen.length && seen[i + n] === seen[i] && n < 1e6) n++; out += 'abc'[seen[i]!] + n.toString(36) + ' '; i += n } return out }
-/** A battle as plain data for a save. */
-export const encode = (s: Battle) => ({ ...s, events: [], sides: s.sides.map(p => ({ ...p, seen: pack(p.seen) })) })
+/** A detached snapshot of a battle, safe to retain as the simulation continues. */
+export const encode = (s: Battle) => structuredClone({ ...s, events: [], sides: s.sides.map(p => ({ ...p, seen: pack(p.seen) })) })
 /** A battle from a save. Throws when it cannot be one of this map. */
 export function decode(value: unknown, land: Land): Battle {
   const v = structuredClone(value) as ReturnType<typeof encode>, n = land.width * land.height, bad = (what: string): never => { throw new Error(`Broken save: ${what}`) }
@@ -558,16 +639,21 @@ export function decode(value: unknown, land: Land): Battle {
   const order = (o: Order) => { switch (o?.do) {
     case 'stand': case 'hold': return true
     case 'go': case 'charge': return spot(o.x, o.y) && (o.pace === undefined || o.pace > 0)
-    case 'attack': case 'build': return whole(o.id)
+    case 'attack': case 'build': case 'follow': return whole(o.id)
     case 'gather': return square(o.at) && ['go', 'work', 'home'].includes(o.phase) && all(o.left)
     case 'strike': return spot(o.x, o.y) && whole(o.id) && typeof o.out === 'boolean'
   } return false }
   for (const q of v.squads) if (!q || !Object.hasOwn(SQUADS, q.kind) || !at(q) || !order(q.order) || !all(q.yaw, q.high, q.stuck) || !whole(q.goal, q.trade) || q.trade >= n || !Array.isArray(q.way) || !q.way.every(square) || !Array.isArray(q.post) || !spot(q.post[0], q.post[1]) || (q.carries && !(['wood', 'ore'].includes(q.carries.kind) && all(q.carries.n)))) bad('squad')
-  for (const b of v.houses) if (!b || !Object.hasOwn(HOUSES, b.kind) || !at(b) || !whole(b.x, b.y) || !all(b.rough) || !(b.done >= 0 && b.done <= 1) || !Array.isArray(b.queue) || b.w !== HOUSES[b.kind].w || b.h !== HOUSES[b.kind].h || b.queue.some(q => !q || !Object.hasOwn(SQUADS, q.kind) || !all(q.left)) || (b.rally && !spot(b.rally[0], b.rally[1]))) bad('building')
+  for (const b of v.houses) if (!b || !Object.hasOwn(HOUSES, b.kind) || !at(b) || !whole(b.x, b.y) || !all(b.rough) || (b.deposit !== undefined && (!whole(b.deposit) || b.deposit < 0 || b.rough <= 0 || b.done !== 0)) || !(b.done >= 0 && b.done <= 1) || !Array.isArray(b.queue) || b.w !== HOUSES[b.kind].w || b.h !== HOUSES[b.kind].h || b.queue.some(q => !q || !Object.hasOwn(SQUADS, q.kind) || !all(q.left)) || (b.rally && !spot(b.rally[0], b.rally[1]))) bad('building')
   if (v.won === null) for (const side of [0, 1]) if (!v.houses.some(b => b.side === side && b.kind === 'command')) bad('command post')
-  if (!Object.entries(v.left).every(([k, m]) => square(Number(k)) && all(m)) || !Object.values(v.moved).every(z => all(z))) bad('ground')
+  const cornerCount = (land.width + 1) * (land.height + 1)
+  if (!Object.entries(v.left).every(([k, m]) => square(Number(k)) && all(m)) || !Object.entries(v.moved).every(([k, z]) => whole(Number(k)) && Number(k) >= 0 && Number(k) < cornerCount && all(z))) bad('ground')
   const sides = v.sides.map(p => {
     if (!p || ![p.wood, p.ore, p.fuel].every(k => Number.isFinite(k) && k >= -0.001) || !Array.isArray(p.techs) || p.techs.some(t => !Object.hasOwn(TECHS, t)) || typeof p.seen !== 'string' || !Array.isArray(p.known) || p.known.some(k => !k || !Object.hasOwn(HOUSES, k.kind) || !whole(k.id, k.x, k.y, k.w, k.h)) || (p.study && !(Object.hasOwn(TECHS, p.study.id) && all(p.study.left))) || (p.mind && !Object.hasOwn(MINDS, p.mind.level)) || !p.count || !['made', 'lost', 'beaten', 'razed', 'wood', 'ore', 'fuel'].every(k => all(p.count[k as keyof typeof p.count])) || !all(p.alarm)) return bad('side')
+    if (p.mind?.style !== undefined && ![0, 1, 2].includes(p.mind.style)) bad('commander')
+    // Old saves counted the opening force in made. Only production counts as training.
+    if (p.count.trained === undefined) p.count.trained = Math.max(0, p.count.made - RULES.startSquads.length)
+    if (!whole(p.count.trained) || p.count.trained < 0 || p.count.trained > p.count.made) bad('training')
     const seen = new Uint8Array(n); let i = 0; for (const run of p.seen.split(' ')) { if (!run) continue; const k = 'abc'.indexOf(run[0]!), m = parseInt(run.slice(1), 36); if (k < 0 || !(m > 0) || i + m > n) bad('map'); seen.fill(k, i, i += m) } if (i !== n) bad('map')
     return { ...p, seen }
   })

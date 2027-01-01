@@ -1,5 +1,5 @@
 import { createRuntime, makeRng, replaceableWorker, openSlot, loadOrRepair, startOver, bindInput, connectedPad, mountScene,
-  meter, diagnostics, afterPaint, commitQuote, settlePeriod, editBoard, undoBoard, resolutionController, audioBus, createRecorder, recorderPanel, watchUpdates } from './sdk.js'
+  meter, diagnostics, afterPaint, commitQuote, settlePeriod, editBoard, undoBoard, resolutionController, audioBus, createRecorder, recorderPanel, createSaveQueue, watchUpdates } from './sdk.js'
 
 const $ = id => document.getElementById(id)
 const query = new URLSearchParams(location.search)
@@ -83,27 +83,16 @@ if (recorder) {
   recorder.attach(run)
   recorderPanel(recorder)
 }
-let queue = Promise.resolve(), blocked = false
-// True when the game is stored.
-function save() {
-  if (!store || blocked) return Promise.resolve(false)
-  let snapshot
-  try { snapshot = run.snapshot(0) } catch { note('Save failed · retry'); return Promise.resolve(false) }
-  return queue = queue.then(async () => {
-    if (blocked) return false
-    snapshot.revision = revision+1
-    const result = await store.commit(snapshot,revision)
-    if (result !== 'ok') {
-      blocked = true
-      $('save').disabled = true
-      note('Another tab saved first. Reload to use its logbook.')
-      return false
-    }
-    revision++
-    note('Saved · revision '+revision)
-    return true
-  }).catch(()=>{ note('Save failed · retry'); return false })
-}
+const saves = createSaveQueue({
+  slot:store, snapshot:()=>run.snapshot(revision+1),
+  saved(next){ revision=next.revision; note('Saved · revision '+revision) },
+  conflict(){
+    $('save').disabled = true
+    note('Another tab saved first. Reload to use its logbook.')
+  },
+  error(){ note('Save failed · retry') },
+})
+const save = saves.save
 $('save').onclick = save
 let audio = false
 $('sound').onclick = async () => {
@@ -278,10 +267,15 @@ const sceneHost = mountScene(run,{pause:$('pause'),resume:$('resume'),overlay:$(
   dispose(){ observer.disconnect(); input.dispose(); hint.dispose(); bus.dispose(); store?.close() },
 })
 readout(performance.now())
-window.addEventListener('pagehide',e=>{ sceneHost.pause('hidden'); if (!e.persisted) queue.finally(()=>sceneHost.dispose()) })
+window.addEventListener('pagehide',e=>{ sceneHost.pause('hidden'); if (!e.persisted) saves.flush().finally(()=>sceneHost.dispose()) })
 window.tidepool = { tick:()=>run.tick, paused:()=>run.paused, view:()=>run.view(), trace:()=>metrics.export() }
 watchUpdates(apply=>{
   $('update').hidden = false
   // With no store there is nothing to lose. Otherwise a failed save keeps this page open.
-  $('update').onclick = async () => { if (!store || await save()) apply() }
+  $('update').onclick = async () => {
+    $('update').disabled = true
+    sceneHost.pause('user')
+    if (!store || saves.blocked || await save()) apply()
+    else $('update').disabled = false
+  }
 }).catch(()=>note('Offline cache unavailable'))

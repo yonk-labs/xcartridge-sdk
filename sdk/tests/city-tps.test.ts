@@ -326,3 +326,13 @@ test('those who shoot fight from behind things, and kneeling or lying all the ti
     expect([down, low.run.over ?? 'still at it']).not.toEqual([down, 'won'])
   }
 }, 120000)
+
+test('facing Police from the Mall entrance identifies the offered door behind the player', () => {
+  const mall = R.doorNamed('Mall'), police = R.doorNamed('Police')
+  const { run } = stand(begin(), mall.spot), p = run.fps.player
+  p.yaw = Math.atan2(police.spot.y - p.y, police.spot.x - p.x)
+  expect(R.offer(run)).toMatchObject({ id: mall.id, text: 'Enter: Mall (behind you)' })
+  p.yaw += Math.PI
+  expect(R.offer(run)).toMatchObject({ id: mall.id, text: 'Enter: Mall' })
+  expect(places.doorBehind(R.doorNamed('Sewer'), p)).toBe(false)
+})

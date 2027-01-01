@@ -214,7 +214,7 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   const put = async (id, x, y) => { const known = fingers.has(id); fingers.set(id, { x, y }); await send(known ? 'touchMove' : 'touchStart') }
   const lift = async id => { const at = fingers.get(id); if (!fingers.delete(id)) return; await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, x: Math.round(at.x), y: Math.round(at.y) }] }) }
   const liftAll = async () => { for (const id of [...fingers.keys()]) await lift(id) }
-  const press = async (id, selector) => { const b = await page.locator(selector).boundingBox({ timeout: 700 }).catch(() => null); if (!b) return false; await put(id, b.x + b.width / 2, b.y + b.height / 2); await lift(id); return true }
+  const press = async (id, selector) => { const b = await page.locator(selector).boundingBox(); if (!b) return false; await put(id, b.x + b.width / 2, b.y + b.height / 2); await lift(id); return true }
   const stick = { x: width * 0.2, y: height * 0.7 }, rest = { x: width * 0.66, y: height * 0.36 }
   const hint = text => page.waitForFunction(t => document.querySelector('#hint').textContent.includes(t), text)
 

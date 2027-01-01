@@ -86,7 +86,7 @@ test('pages a host redirects are stored as plain copies, and a missing file stop
       Object.defineProperty(page, 'redirected', { value: request.url.endsWith('/index.html') })
       return page
     }
-    new Function('self', 'caches', 'fetch', sw)(self, { open: async () => ({ put, addAll }) }, fetch)
+    new Function('self', 'caches', 'fetch', sw)(self, { has: async () => false, delete: async () => true, open: async () => ({ put, addAll }) }, fetch)
     await done
     return stored
   }
@@ -112,5 +112,60 @@ test('a cached sound answers the partial requests that media players send', asyn
   expect(await ask('bytes=2-4')).toEqual([206, '234', 'bytes 2-4/10', 'audio/mpeg'])
   expect(await ask('bytes=8-')).toEqual([206, '89', 'bytes 8-9/10', 'audio/mpeg'])
   expect(await ask('bytes=0-99')).toEqual([206, '0123456789', 'bytes 0-9/10', 'audio/mpeg'])
+  expect(await ask('bytes=-3')).toEqual([206, '789', 'bytes 7-9/10', 'audio/mpeg'])
+  expect(await ask('bytes=-20')).toEqual([206, '0123456789', 'bytes 0-9/10', 'audio/mpeg'])
+  expect((await ask('bytes=-0'))[0]).toBe(416)
   expect((await ask('bytes=50-'))[0]).toBe(416)
+})
+
+test('a large offline install bounds open responses and only discards its own new cache on failure', async () => {
+  const files = Array.from({ length: 25 }, (_, i) => 'asset-' + i)
+  const sw = readFileSync(join(process.cwd(), 'sdk/examples/sw.js'), 'utf8')
+    .replace('__CACHE__', "'demo/2'").replace('__FILES__', JSON.stringify(files))
+  for (const existing of [false, true]) {
+    let pending = 0, peak = 0, install!: Promise<void>
+    const deleted: string[] = []
+    const self = { registration: { scope: 'https://example.com/' }, addEventListener(type: string, fn: (e: unknown) => void) {
+      if (type === 'install') fn({ waitUntil(p: Promise<void>) { install = p } })
+    } }
+    const caches = {
+      has: async () => existing,
+      open: async () => ({ put: async () => { await Promise.resolve(); pending-- } }),
+      delete: async (key: string) => deleted.push(key),
+    }
+    const fetch = async (request: Request) => {
+      peak = Math.max(peak, ++pending)
+      return new Response('', { status: request.url.endsWith('asset-24') ? 404 : 200 })
+    }
+    new Function('self', 'caches', 'fetch', sw)(self, caches, fetch)
+    await expect(install).rejects.toThrow('Cannot cache asset-24')
+    expect(peak).toBeLessThanOrEqual(6)
+    expect(deleted).toEqual(existing ? [] : ['https://example.com/demo/2'])
+  }
+})
+
+test('a staged city initially fetches the shell, but a broken update cannot displace a visited area', async () => {
+  const worker = readFileSync('sdk/examples/sw.js', 'utf8').replace('__CACHE__', "'city/2'")
+    .replace('__FILES__', '["game.js","art/shop.glb"]').replace('const staged = false', 'const staged = true')
+  for (const active of [false, true]) {
+    const kept = new Set(['https://example.com/city/1'])
+    const requests: string[] = []
+    let install!: Promise<void>
+    const self = { registration: { scope: 'https://example.com/', active }, addEventListener(type: string, fn: (event: unknown) => void) {
+      if (type === 'install') fn({ waitUntil(work: Promise<void>) { install = work } })
+    } }
+    const caches = { has: async (key: string) => kept.has(key), delete: async (key: string) => kept.delete(key),
+      open: async (key: string) => { kept.add(key); return { put: async () => {} } } }
+    new Function('self', 'caches', 'fetch', worker)(self, caches, async (request: Request) => {
+      requests.push(new URL(request.url).pathname)
+      return new Response('', { status: request.url.endsWith('.glb') ? 404 : 200 })
+    })
+    if (active) {
+      await expect(install).rejects.toThrow('Cannot cache art/shop.glb')
+      expect([...kept]).toEqual(['https://example.com/city/1'])
+    } else {
+      await install
+      expect(requests).toEqual(['/game.js'])
+    }
+  }
 })

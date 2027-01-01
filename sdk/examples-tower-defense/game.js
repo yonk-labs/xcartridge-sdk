@@ -28,7 +28,7 @@ const drawMenu = () => s && ui.patch($('menu'), screens.menu(s, { settings, sure
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
 // ---- Saves. An older copy is kept every few commits, so a damaged save can go back. ----
-let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false
 const usable = snapshot => snapshot.saveVersion <= manifest.saveVersion && !!watch.decode(snapshot.state, snapshot.saveVersion)
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 4, every: 12 })
@@ -45,26 +45,19 @@ const label = text => {
   document.body.classList.toggle('unsaved', text === 'Could not save')
 }
 label()
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked || refused) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        label('Another tab is playing this game. Reload to go on here.')
-        document.body.classList.add('blocked')
-        if (screen === 'play') openMenu()
-        return
-      }
-      revision++
-      label()
-    }
-  } catch (error) { dirty = true; recorder?.error(error); label('Could not save') }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; label() },
+  conflict() {
+    blocked = true
+    label('Another tab is playing this game. Reload to go on here.')
+    document.body.classList.add('blocked')
+    if (screen === 'play') openMenu()
+  },
+  error(error) { recorder?.error(error); label('Could not save') },
+})
+const save = () => !refused && saves.save()
 
 // The rules drop their events after each tick. Collecting them here catches every tick, also at triple speed.
 let heard = []
@@ -379,6 +372,6 @@ try {
 }
 buttons.onChange(drawMenu)
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('Offline play is not available'))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || refused || save() }).catch(() => label('Offline play is not available'))
 // For the browser tests and the console.
 window.reedWatch = { view: () => game.view(), screen: () => screen, held: () => held || !!game.paused, spot: i => field.spot(mapOf(s.run).pads[i]) }

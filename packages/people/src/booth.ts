@@ -6,6 +6,7 @@ export type Picture = { canvas: HTMLCanvasElement; left: number; top: number }
 export type Area = { x: number; y: number; w: number; h: number; /** How high the tallest thing in it is. */ up: number; /** What lies lower than 0. */ down?: number }
 type Shot = Area & { colour: ImageData; depth: ImageData | null; W: number; H: number; left: number; top: number }
 
+/** Capture sprites from a three.js scene at a fixed angle for use in a 2D game. */
 export function photoBooth({ THREE, renderer, scene, origin = scene, pixels = 24, tilt = 48, finer = 3 }: {
   THREE: any; renderer: any; scene: any
   /** Whose coordinates you count in, such as `view.actors` of a place. */
@@ -34,12 +35,15 @@ export function photoBooth({ THREE, renderer, scene, origin = scene, pixels = 24
     const mid = origin.localToWorld(point.set(area.x + area.w / 2, 0, (top + h / 2) / P / sin))
     camera.position.set(mid.x, mid.y + far * sin, mid.z + far * cos); camera.up.set(0, 1, 0); camera.lookAt(mid.x, mid.y, mid.z); camera.updateProjectionMatrix(); camera.updateMatrixWorld()
     const was = { back: scene.background, fog: scene.fog, over: scene.overrideMaterial, size: renderer.getSize(new THREE.Vector2()), ratio: renderer.getPixelRatio(), clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() }
-    scene.background = scene.fog = null; renderer.setPixelRatio(1); renderer.setClearColor(0, 0); renderer.setSize(w * finer, h * finer, false)
     const grab = () => { renderer.render(scene, camera); const c = sheetOf(w * finer, h * finer), pen = penOf(c); pen.drawImage(renderer.domElement, 0, 0); return pen.getImageData(0, 0, c.width, c.height) }
-    const colour = grab(); let depth: ImageData | null = null
-    if (height) { scene.overrideMaterial = deep; depth = grab() }
-    scene.overrideMaterial = was.over; scene.background = was.back; scene.fog = was.fog; renderer.setPixelRatio(was.ratio); renderer.setSize(was.size.x, was.size.y, false); renderer.setClearColor(was.clear, was.alpha)
-    return { ...area, colour, depth, W: w, H: h, left: area.x * P, top }
+    try {
+      scene.background = scene.fog = null; renderer.setPixelRatio(1); renderer.setClearColor(0, 0); renderer.setSize(w * finer, h * finer, false)
+      const colour = grab(); let depth: ImageData | null = null
+      if (height) { scene.overrideMaterial = deep; depth = grab() }
+      return { ...area, colour, depth, W: w, H: h, left: area.x * P, top }
+    } finally {
+      scene.overrideMaterial = was.over; scene.background = was.back; scene.fog = was.fog; renderer.setPixelRatio(was.ratio); renderer.setSize(was.size.x, was.size.y, false); renderer.setClearColor(was.clear, was.alpha)
+    }
   }
   /** A picture at its own size, with its corner counted from `from`. */
   function print(shot: Shot, from: [number, number, number?] = [0, 0, 0]): Picture {
@@ -66,7 +70,7 @@ export function photoBooth({ THREE, renderer, scene, origin = scene, pixels = 24
     object.rotation.y = was
     return out
   }
-  return { at, shoot, print, cut, round }
+  return { at, shoot, print, cut, round, /** Releases GPU materials owned by the booth. */ dispose() { deep.dispose() } }
 }
 export type Packed = { image: HTMLCanvasElement; /** Of each picture: x, y, width and height on the image, then where its corner goes from its spot. */ frames: Record<string, [number, number, number, number, number, number]> }
 /** Puts pictures on one image, each without its empty edges. */

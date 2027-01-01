@@ -15,7 +15,7 @@ await play({
   tip:'Move with {up}, {left}, {down} and {right}.',
   buttons:{left:'←',up:'↑',down:'↓',right:'→',repair:'Repair +2',rapid:'Faster fire'},
   hold:['left','up','down','right'],controls:{priority:[],opposites:[['left','right'],['up','down']]},
-  init:initial,finished:done,
+  init:initial,finished:done,waiting:s=>!!s.offer,
   update(s,{type,args}){
     if(done(s))return s
     if(s.offer){

@@ -58,8 +58,8 @@ export function recordMode(id: string): RecordMode | null {
 
 /** Returns null unless recording is on. Otherwise notes scenes, events, errors, waits and freezes, and in debug mode
  *  every command. Nothing leaves the browser: the player copies or exports the report. */
-export function createRecorder({ id, build }: { id: string; build?: string }) {
-  const mode = recordMode(id)
+export function createRecorder({ id, build, session = false }: { id: string; build?: string; session?: boolean }) {
+  const mode = session ? 'debug' : recordMode(id)
   if (!mode) return null
   // `stamp` writes the real build into the page. A version number often stays the same between deploys.
   const version = document.querySelector<HTMLMetaElement>('meta[name=build]')?.content || build || 'unknown'
@@ -96,6 +96,7 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
   const played = (r: Recording | null) => !!r && r.to > r.start.tick
   function store(moves: boolean) {
     savedLog = log.active
+    if (session) return
     // Turned off in Settings or in another tab: what was deleted stays deleted.
     try { if (!localStorage.getItem(modeKey(id))) return } catch { return }
     try { localStorage.setItem(logKey(id), JSON.stringify(log)) } catch { /* full or blocked: memory still has it */ }
@@ -181,6 +182,7 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
   const loop = safe(frame)
 
   safe(() => {
+    if (session) return
     let kept: string | null = null, moves: string | null = null
     try { kept = localStorage.getItem(logKey(id)); moves = localStorage.getItem(movesKey(id)) } catch { /* blocked */ }
     try { if (kept) { log = { ...fresh(), ...JSON.parse(kept) }; close(' · page closed') } } catch { log = fresh() }
@@ -333,7 +335,10 @@ export function recorderPanel(recorder: Recorder, host?: HTMLElement) {
 /** Plays a debug report again with your rules and returns the runtime at the end, or at `until`. `matches` says whether
  *  the state is the one the player had, and is null when that is unknown. `error` is what the rules threw, if they did. */
 export function replayReport<S, V>(manifest: Manifest, game: GameModule<S, V>, report: Report,
-  { which = -1, until = Infinity, build }: { which?: number; until?: number; build?: string } = {}) {
+  { which = -1, until = Infinity, build, sample }: {
+    which?: number; until?: number; build?: string
+    sample?: (tick: number, view: () => V) => void
+  } = {}) {
   ensure(report?.format === 1 && Array.isArray(report.recordings), 'Not a debug report')
   ensure(report.game === manifest.id, 'Report is from another game: ' + report.game)
   const recording = report.recordings.at(which)
@@ -348,14 +353,40 @@ export function replayReport<S, V>(manifest: Manifest, game: GameModule<S, V>, r
   const last = Math.min(to, until)
   let error: string | null = null
   try {
+    sample?.(run.tick, run.view)
     while (run.tick < last) {
       const tick = run.tick + 1
       for (const [type, args, seq] of batches.get(tick) ?? []) run.enqueue({ tick, seq, type, args })
       if (manifest.scheduler === 'calendar') { run.schedule(1); run.drain(1) }
       else ensure(run.step(), 'The recorded move at tick ' + tick + ' is no longer legal')
+      sample?.(run.tick, run.view)
     }
   } catch (e) { error = e instanceof Error ? e.message : String(e) }
   const known = !error && last === to && recording.end
   return { runtime: run, tick: run.tick, error, matches: known ? fingerprint(run.snapshot(0).state) === recording.end : null,
     otherBuild: !!build && build !== recording.build }
+}
+
+/** Replay a player export in isolation. Reject foreign builds before running any rules and return only verified samples. */
+export function reviewReport<S, V, T>(manifest: Manifest, game: GameModule<S, V>, report: Report, build: string, describe: (view: V) => T) {
+  ensure(report?.game === manifest.id && report.format === 1 && Array.isArray(report.recordings), 'Choose a replay from this game.')
+  const r = report.recordings.at(-1)
+  ensure(r && r.start && r.end, 'This recording has no final state.')
+  ensure(build && report.build === build && r.build === build, 'This replay needs a different game build.')
+  const first = r.start.tick
+  ensure(natural(first) && natural(r.to) && r.to >= first && r.to - first <= 100000 && Array.isArray(r.rows) && r.rows.length <= 2 * MAX_ROWS, 'Invalid replay length.')
+  let previous = first, orders = 0
+  for (const [tick, count, commands] of r.rows) {
+    ensure(natural(tick) && tick > previous && natural(count) && count > 0 && tick + count - 1 <= r.to && Array.isArray(commands), 'Invalid replay sequence.')
+    previous = tick + count - 1
+    orders += commands.length * count
+    ensure(orders <= 200000, 'Too many commands.')
+  }
+  const frames: { tick: number; state: T }[] = []
+  const interval = Math.max(1, Math.ceil((r.to - first) / 60))
+  const replay = replayReport(manifest, game, report, { sample(tick, view) {
+    if (tick === r.to || (tick - first) % interval === 0) frames.push({ tick, state: describe(view()) })
+  } })
+  ensure(!replay.error && replay.tick === r.to && replay.matches === true, 'Replay did not reproduce the recorded result.')
+  return { frames, orders, first, last: r.to }
 }

@@ -74,7 +74,11 @@ function arrive(s) {
   }
   const rng = stream(s, 'stop')
   s.phase = type
-  if (type === 'chest') s.offer = { relics: rollRelics(s, rng, 2) }
+  if (type === 'chest') {
+    const relics = rollRelics(s, rng, 2)
+    if (relics.length) s.offer = { relics }
+    else { s.coins += 40; return moveOn(s) }
+  }
   if (type === 'event') {
     if (s.seen.length === Object.keys(EVENTS).length) s.seen = []
     const id = pick(rng, Object.keys(EVENTS).filter(k => !s.seen.includes(k)))
@@ -130,6 +134,7 @@ export function choiceBlocked(s, choice) {
   if ((choice.cost?.coins ?? 0) > s.coins) return `Needs ${choice.cost.coins} coins. You have ${s.coins}.`
   if ((choice.cost?.hull ?? 0) >= s.hull) return 'Your hull would not survive it.'
   if (choice.pick === 'upgrade' && !s.deck.some(canUpgrade)) return 'Every card is upgraded already.'
+  if (choice.pick === 'remove' && s.deck.length <= 5) return 'Your deck cannot have fewer than 5 cards.'
   return ''
 }
 function choose(s, { i, id }) {

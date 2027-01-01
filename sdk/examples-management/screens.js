@@ -4,9 +4,11 @@ import { crowd, fairAt, moodGoal, passing, reachable, seasonAt, seasonOf, shopAt
 import { answerText, planText, settleCost } from './rivals.js'
 import { costOf, crierCost, deedPrice, eventChoice, goalAt, goalNow, houseWorth, rank, rentOf, resale, table, upgradeCost, whyNot, worth } from './rules.js'
 import { after, laterNet, weekNet } from './advice.js'
+import { ui } from './sdk.js'
 
+const esc = ui.escapeHtml
 const button = (label, action, { off = '', cls = '', data = {}, title } = {}) =>
-  `<button type="button" data-key="${action}${Object.values(data).join('')}" data-do="${action}" class="${cls}"${Object.entries(data).map(([k, v]) => ` data-${k}="${v}"`).join('')}${title ? ` aria-label="${title}"` : ''}${off ? ' disabled' : ''}>${label}</button>`
+  `<button type="button" data-key="${esc(action + Object.values(data).join(''))}" data-do="${esc(action)}" class="${esc(cls)}"${Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}${title ? ` aria-label="${esc(title)}"` : ''}${off ? ' disabled' : ''}>${label}</button>`
 const face = (who, size = 64) => `<img class="face" src="./art/${who}.webp" alt="" width="${size}" height="${size}">`
 const thumb = (name, size = 34) => `<img class="thumb" src="./art/${name}.webp" alt="" width="${size}" height="${size}">`
 export const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n)
@@ -173,10 +175,10 @@ export function gate(s, river) {
 export function report(s, idea) {
   const r = s.report, net = r.took + r.let - r.rent - r.wages, sorted = [...r.stalls].sort((a, b) => b.net - a.net), best = sorted[0], worst = sorted.at(-1)
   const today = trade(s), cause = pitch => { const row = today.find(x => x.pitch === pitch), down = row && reasons(row.why).find(([, n]) => n < 1); return down ? ` (${down[1] ? percent(down[1]) : ''} ${down[0].toLowerCase()})` : '' }
-  const why = [...r.came.map(([w, n]) => `${w} ${percent(n)}`), ...r.gone.map(([w]) => `no more ${w[0].toLowerCase() + w.slice(1)}`)].filter(x => !/ [+−]?0%$/.test(x)).slice(0, r.news.length ? 1 : 3)
+  const why = [...r.came.map(([w, n]) => `${esc(w)} ${percent(n)}`), ...r.gone.map(([w]) => `no more ${esc(w[0].toLowerCase() + w.slice(1))}`)].filter(x => !/ [+−]?0%$/.test(x)).slice(0, r.news.length ? 1 : 3)
   const more = r.was === null ? '' : `Sales ${signed(r.took - r.was)} on the week before.`
   // Two lines of news fit a phone. What touches your own street comes first, and the rest is one tap away.
-  const news = [...r.news].sort((a, b) => /\byour?s?\b/i.test(b) - /\byour?s?\b/i.test(a)), told = news.slice(0, 2).join(' ') + (news.length > 2 ? ' There is more under Rivals.' : '')
+  const news = [...r.news].sort((a, b) => /\byour?s?\b/i.test(b) - /\byour?s?\b/i.test(a)), told = news.slice(0, 2).map(esc).join(' ') + (news.length > 2 ? ' There is more under Rivals.' : '')
   return `<div class="head"><h3>Week ${r.week % YEAR + 1}: ${net < 0 ? 'lost' : 'made'} ${Math.abs(net)}</h3><p>took ${r.took}, rent ${r.rent}, wages ${r.wages}${r.let ? `, houses +${r.let}` : ''}</p>${close}</div>
     <div class="say">${s.owing ? owing : told ? `<p class="warn">${told}</p>` : ''}${best ? `<p>Best: <b>${TRADES[best.trade].short}</b> ${tint(best.net)}.${worst !== best ? ` Worst: <b>${TRADES[worst.trade].short}</b> ${tint(worst.net)}${worst.net < best.net / 2 ? cause(worst.pitch) : ''}.` : ''}</p>` : '<p>You had no stalls. Empty pitches earn nothing.</p>'}
     ${news.length > 1 || s.owing ? '' : `<p>${more}${why.length ? ' Crowd: ' + why.join(', ') + '.' : ''}${r.mood[0] === r.mood[1] ? '' : ` Mood ${r.mood[0]} to ${r.mood[1]}.`}</p>`}</div>
@@ -206,7 +208,7 @@ export function visitor(s, cashAfter) {
     ${e.choices.map(([label], pick) => { const refused = whyNot(s, { type: 'answer', args: { pick } }), act = eventChoice(s, pick); return button(`<b>${label}</b> <small>${refused || upper(words(s, act))}${!refused && !act.odds ? `. In a week: ${cashAfter[pick]} coins` : ''}</small>`, 'reply', { cls: 'choice', data: { pick }, off: refused }) }).join('')}
     ${button('Look at the street first', 'close')}`
 }
-export const outcome = (s, o) => `<h2>${o.name}</h2><p>${o.won ? 'It went well' : 'It went badly'}: ${words(s, o.act)}.</p>${button('Go on', 'close', { cls: 'main' })}`
+export const outcome = (s, o) => `<h2>${esc(o.name)}</h2><p>${o.won ? 'It went well' : 'It went badly'}: ${esc(words(s, o.act))}.</p>${button('Go on', 'close', { cls: 'main' })}`
 
 const starsOf = f => Object.entries(f.stars).map(([t, n]) => `${TRADES[t].short} ${percent(n)}`).join(', ')
 export function almanac(s) {

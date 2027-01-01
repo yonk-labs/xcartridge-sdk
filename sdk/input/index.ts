@@ -46,7 +46,7 @@ export function bindInput(root: HTMLElement, config: LatchConfig, keys: Readonly
   window.addEventListener('mousedown', e => { const code = 'Mouse' + e.button; if (Object.hasOwn(keys,code) && active() && free(e)) { e.preventDefault(); down(code,keys[code]) } }, opts)
   window.addEventListener('mouseup', e => up('Mouse' + e.button), opts)
   window.addEventListener('contextmenu', e => { if (Object.hasOwn(keys,'Mouse2') && active() && free(e)) e.preventDefault() }, opts)
-  window.addEventListener('wheel', e => { const code = e.deltaY > 0 ? 'WheelDown' : 'WheelUp'; if (Object.hasOwn(keys,code) && active()) { e.preventDefault(); latch.tap(keys[code]) } }, { ...opts, passive: false })
+  window.addEventListener('wheel', e => { if (!e.deltaY) return; const code = e.deltaY > 0 ? 'WheelDown' : 'WheelUp'; if (Object.hasOwn(keys,code) && active()) { e.preventDefault(); latch.tap(keys[code]) } }, { ...opts, passive: false })
   // A clicked button keeps focus, so Space would press it again instead of acting in
   // the game. Keyboard focus stays: a click made with a key has no detail count.
   window.addEventListener('click', e => {
@@ -75,10 +75,14 @@ export function bindInput(root: HTMLElement, config: LatchConfig, keys: Readonly
      *  hold `left`, `right`, `up` and `down`, if `keys` has them. */
     pollPad(pad: Gamepad | null, buttons: readonly string[] | Readonly<Record<number,string>>) {
       if (!active()) { clear(); return }
-      if (neutralRequired && !pad?.buttons.some(b => b.pressed)) neutralRequired = false
+      // A held stick can otherwise walk the player out of a pause menu on the first frame.
+      if (neutralRequired) {
+        if (!pad || pad.buttons.some(b => b.pressed) || (!Array.isArray(buttons) && pad.axes.slice(0,2).some(a => Math.abs(a) > 0.4))) return
+        neutralRequired = false
+      }
       for (let i = 0; i < 17; i++) {
         const action = buttons[i] ?? (Array.isArray(buttons) ? undefined : walk(['up','down','left','right'][i-12]))
-        if (action && pad?.buttons[i]?.pressed && !neutralRequired) down('g'+i,action)
+        if (action && pad?.buttons[i]?.pressed) down('g'+i,action)
         else up('g'+i)
       }
       if (!Array.isArray(buttons)) for (const [axis,sign,name] of [[0,-1,'left'],[0,1,'right'],[1,-1,'up'],[1,1,'down']] as const) {

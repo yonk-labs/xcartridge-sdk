@@ -18,6 +18,8 @@ export type Manifest = Schedule & {
 export type Command = { tick: number; seq: number; type: string; args: unknown }
 export type Snapshot<T = unknown> = {
   gameId: string; saveVersion: number; revision: number; seed: number; tick: number; state: T
+  /** Optional wall-clock time in milliseconds for checkpoint labels. */
+  savedAt?: number
   pending?: Command[]
   backlog?: number
 }
@@ -51,16 +53,16 @@ export function parseManifest(m: unknown): Manifest {
   ensure(object(m) && validId(m.id), 'Invalid game id')
   ensure(Object.keys(m).every(k => ['id','version','saveVersion','profile','scheduler','tickHz','tickMs','renderer','offline','budgets'].includes(k)), 'Unknown manifest field')
   ensure(typeof m.version === 'string' && /^\d+\.\d+\.\d+$/.test(m.version) && positive(m.saveVersion), 'Invalid version')
-  ensure(!('profile' in m) || profiles.some(p => p === m.profile), 'Invalid profile')
+  ensure(m.profile === undefined || profiles.some(p => p === m.profile), 'Invalid profile')
   ensure(['canvas2d','webgl','dom'].some(r => r === m.renderer) && typeof m.offline === 'boolean', 'Invalid renderer or offline flag')
   const b = m.budgets
   ensure(object(b) && Object.keys(b).every(k => ['initialJsKB','firstPlayableKB','maxDpr'].includes(k)) &&
-    positive(b.initialJsKB) && (!('firstPlayableKB' in b) || positive(b.firstPlayableKB)) &&
+    positive(b.initialJsKB) && (b.firstPlayableKB === undefined || positive(b.firstPlayableKB)) &&
     typeof b.maxDpr === 'number' && b.maxDpr >= 1 && b.maxDpr <= 3, 'Invalid budgets')
-  const mode = 'scheduler' in m ? m.scheduler : 'fixed'
-  if (mode === 'fixed') ensure([20,30,60].some(rate => rate === m.tickHz) && !('tickMs' in m), 'Expected tickHz only')
-  else if (mode === 'timed-puzzle') ensure(positive(m.tickMs) && Number(m.tickMs) <= 10000 && !('tickHz' in m), 'Expected tickMs only')
-  else ensure(['calendar','turn','move'].some(s => s === mode) && !('tickMs' in m || 'tickHz' in m), 'Invalid scheduler or unexpected clock')
+  const mode = m.scheduler !== undefined ? m.scheduler : 'fixed'
+  if (mode === 'fixed') ensure([20,30,60].some(rate => rate === m.tickHz) && m.tickMs === undefined, 'Expected tickHz only')
+  else if (mode === 'timed-puzzle') ensure(positive(m.tickMs) && Number(m.tickMs) <= 10000 && m.tickHz === undefined, 'Expected tickMs only')
+  else ensure(['calendar','turn','move'].some(s => s === mode) && m.tickMs === undefined && m.tickHz === undefined, 'Invalid scheduler or unexpected clock')
   return structuredClone(m) as Manifest
 }
 
@@ -72,8 +74,8 @@ export function assertCommand(c: unknown): asserts c is Command {
 export function assertSnapshot(s: unknown, id: string): asserts s is Snapshot {
   ensure(object(s) && validId(id) && s.gameId === id && positive(s.saveVersion) && natural(s.revision) &&
     natural(s.tick) && natural(s.seed) && 'state' in s && s.state !== undefined, 'Invalid or foreign snapshot')
-  if ('backlog' in s) ensure(natural(s.backlog), 'Invalid calendar backlog')
-  if ('pending' in s) {
+  if (s.backlog !== undefined) ensure(natural(s.backlog), 'Invalid calendar backlog')
+  if (s.pending !== undefined) {
     ensure(Array.isArray(s.pending), 'Invalid pending commands')
     const keys = new Set<string>()
     for (const c of s.pending) {
@@ -84,6 +86,26 @@ export function assertSnapshot(s: unknown, id: string): asserts s is Snapshot {
     }
   }
 }
-/** True when JSON keeps every part of the value. A Map, a typed array or Infinity would come back empty. */
-export const isPlainData = (v: unknown): boolean => typeof v === 'number' ? Number.isFinite(v) : !v || typeof v !== 'object' ? typeof v !== 'bigint'
-  : (Array.isArray(v) || [Object.prototype, null].includes(Object.getPrototypeOf(v))) && Object.values(v).every(isPlainData)
+function plainData(v: unknown, seen: Set<object>): boolean {
+  if (v === null || typeof v === 'boolean' || typeof v === 'string') return true
+  if (typeof v === 'number') return Number.isFinite(v)
+  if (typeof v !== 'object') return false
+  if (seen.has(v)) return false
+  if (Array.isArray(v)) {
+    seen.add(v)
+    for (let i = 0; i < v.length; i++) if (!Object.hasOwn(v, i) || !plainData(v[i], seen)) { seen.delete(v); return false }
+    seen.delete(v)
+    return true
+  }
+  const proto = Object.getPrototypeOf(v)
+  if (proto !== Object.prototype && proto !== null) return false
+  if (Object.getOwnPropertySymbols(v).length > 0) return false
+  seen.add(v)
+  // JSON leaves out a property that is undefined, and it reads the same afterwards.
+  const ok = Object.values(v).every(item => item === undefined || plainData(item, seen))
+  seen.delete(v)
+  return ok
+}
+/** True when JSON keeps every part of the value. A Map, a typed array, Infinity, functions, symbols, sparse arrays or cycles fail.
+ *  A property that is undefined is fine, undefined in an array is not. */
+export const isPlainData = (v: unknown): boolean => plainData(v, new Set<object>())

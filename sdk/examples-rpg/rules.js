@@ -13,7 +13,7 @@ export const nodeOf = id => TREE.find(n => n.id === id)
 
 // ---- What is true right now ----
 export const levelOf = s => 1 + progression.levelOf(s.xp, XP)
-export const count = (s, key, place) => s.bag.items.reduce((n, i) => n + (i.key === key && !i.slot && (!place || i.place === place) ? i.count : 0), 0)
+export const count = (s, key, place) => inventory.countOf(s.bag, key, place)
 /** What the game itself knows. The quest module adds what the story has set. */
 const gameFacts = s => ({
   flags: [...s.flags, ...s.down.map(id => 'down:' + id)],
@@ -46,7 +46,7 @@ export const stoneIn = (s, item) => item?.parts.length ? itemOf(s, item.parts[0]
 const member = (s, id) => s.party.find(p => p.id === id)
 export const treeOf = (s, id) => ({ owner: classOf(s, id), level: levelOf(s), earned: levelOf(s), taken: member(s, id).taken })
 export const points = (s, id) => tree.points(treeOf(s, id))
-const learn = (s, id, node) => { const n = nodeOf(node), t = treeOf(s, id); return n && !t.taken.includes(n.not) ? tree.learn(t, node) : null }
+const learn = (s, id, node) => tree.learn(treeOf(s, id), node)
 export const canLearn = (s, id, node) => !!learn(s, id, node)
 export const canWear = (s, id, item) => { const d = ITEMS[item.key]; return !!d.slot && (!d.weapon || d.weapon === CLASSES[classOf(s, id)].weapon) }
 
@@ -78,12 +78,10 @@ const bag = (s, action) => { const r = inventory.transact(BAG, s.bag, action); i
 const could = (s, ...steps) => inventory.transactBatch(BAG, s.bag, steps).ok
 // What does not fit in the bag goes to the chest at the inn.
 const grant = (s, items = {}) => { for (const [key, n] of Object.entries(items)) bag(s, { type: 'grant', key, count: n }) }
-/** Uses up loose items: a potion drunk, a lantern given. */
+/** Uses up loose items: a potion drunk, a lantern given (bag first, then vault). */
 function spend(s, key, n = 1) {
-  // From the bag first. The chest only fills up what a hand-over is short of.
-  for (const place of ['bag', 'vault']) for (const i of s.bag.items) if (i.key === key && !i.slot && i.place === place) { const used = Math.min(n, i.count); i.count -= used; n -= used }
-  s.bag.items = s.bag.items.filter(i => i.count)
-  s.bag.revision++
+  const have = Math.min(n, count(s, key))
+  if (have > 0) bag(s, { type: 'consume', key, count: have, place: 'any' })
 }
 const dress = (s, id, key) => s.bag.items.push({ id: ++s.bag.serial, key, count: 1, place: 'bag', slot: id + ':' + ITEMS[key].slot, rank: 0, durability: 0, parts: [] })
 
@@ -346,7 +344,7 @@ const act = {
   },
   unequip: { ok: (s, a) => onMap(s, a) && could(s, { type: 'unequip', id: a.id }), run(s, { id }) { bag(s, { type: 'unequip', id }) } },
   // One stone in a weapon. The old one comes out.
-  fit: { ok: (s, a) => onMap(s, a) && ITEMS[loose(s, a.part)?.key]?.type === 'stone' && !!itemOf(s, a.id) && could(s, ...fitting(s, a)), run(s, a) { for (const step of fitting(s, a)) bag(s, step) } },
+  fit: { ok: (s, a) => onMap(s, a) && ITEMS[loose(s, a.part)?.key]?.type === 'stone' && !!itemOf(s, a.id) && could(s, ...fitting(s, a)), run(s, a) { s.bag = inventory.transactBatch(BAG, s.bag, fitting(s, a)).state } }, // both steps at once: a full bag has room for the old stone only after the new one is in
   craft: {
     ok: (s, a) => onMap(s, a) && typeof a.key === 'string' && Object.hasOwn(ITEMS, a.key) && !!ITEMS[a.key].recipe && holds(s, ITEMS[a.key].needs) && stations(s).includes(ITEMS[a.key].make) && could(s, { type: 'craft', key: a.key }),
     run(s, { key }) { bag(s, { type: 'craft', key }); s.made++; s.events.push({ type: 'made', key }) },
@@ -404,7 +402,7 @@ function check(s) {
   if (s.phase === 'new') return need(s.cls === null && Array.isArray(s.party) && !s.party.length, 'party')
   need(Object.hasOwn(CLASSES, s.cls), 'class')
   const known = facts(s), ids = ['hero', ...Object.keys(FRIENDS).filter(id => known.flags.includes(FRIENDS[id].joins))]
-  need(Array.isArray(s.party) && s.party.length === ids.length && s.party.every((p, i) => p?.id === ids[i] && Number.isFinite(p.share) && p.share > 0 && p.share <= 1 && list(p.taken, n => !p.taken.includes(nodeOf(n)?.not)) && points(s, p.id) >= 0), 'party')
+  need(Array.isArray(s.party) && s.party.length === ids.length && s.party.every((p, i) => p?.id === ids[i] && Number.isFinite(p.share) && p.share > 0 && p.share <= 1 && Array.isArray(p.taken) && points(s, p.id) >= 0), 'party')
   need(s.bag.items.every(i => !i.slot || (ids.includes(i.slot.split(':')[0]) && canWear(s, i.slot.split(':')[0], i))), 'gear')
   need(PLACES.some(p => p.id === s.map) && int(s.x, 0, 99) && int(s.y, 0, 99) && walkableNow(placeOf(s.map), known)(s), 'place')
   need(thing(s.camp)?.rest, 'camp')

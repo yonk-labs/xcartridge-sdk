@@ -2,6 +2,7 @@ import { assertSnapshot, ensure, isPlainData, natural } from '../contracts/index
 import type { Storage, Commit, Snapshot } from '../contracts/index.js'
 
 export interface SaveSlot extends Storage {
+  readonly gameId: string
   backup(): Promise<Snapshot | null>
   exportRaw(): Promise<unknown>
   /** Pass null to clear the slot and its claims. What was stored is kept for archived() either way. */
@@ -35,13 +36,19 @@ export function openSlot(gameId: string, slot = 'main', factory: IDBFactory = in
       type CheckpointKey = [string,'checkpoint',number,number]
       const checkpointKeys = (keys: IDBValidKey[]) => (keys as unknown[][])
         .filter(k => k[0] === slot && k[1] === 'checkpoint') as CheckpointKey[]
+      const checkpointRange = typeof IDBKeyRange !== 'undefined'
+        ? IDBKeyRange.bound([slot, 'checkpoint'], [slot, 'checkpoint', Infinity, Infinity])
+        : undefined
+      const claimRange = typeof IDBKeyRange !== 'undefined'
+        ? IDBKeyRange.bound([slot, ''], [slot, []], false, true)
+        : undefined
       // Damaged entries are skipped. Validate game-owned state in decode before
       // offering one, then hand it to recover at the next revision.
       const history = (withBackup: boolean) => new Promise<Snapshot[]>((done,fail) => {
         const tx = db.transaction('saves')
         const store = tx.objectStore('saves')
         const found: Snapshot[] = []
-        const keys = store.getAllKeys()
+        const keys = checkpointRange ? store.getAllKeys(checkpointRange) : store.getAllKeys()
         keys.onsuccess = () => {
           for (const key of checkpointKeys(keys.result).reverse()) {
             const get = store.get(key)
@@ -95,7 +102,7 @@ export function openSlot(gameId: string, slot = 'main', factory: IDBFactory = in
           tx.oncomplete = () => done(outcome)
           const previous = saves.get(current)
           // Keys carry the revision so a commit never loads old checkpoints.
-          const history = keep ? saves.getAllKeys() : undefined
+          const history = keep ? (checkpointRange ? saves.getAllKeys(checkpointRange) : saves.getAllKeys()) : undefined
           const checks = claims.map(id => ledger.getKey([slot,id]))
           const last = checks.at(-1) ?? history ?? previous
           last.onsuccess = () => {
@@ -127,7 +134,6 @@ export function openSlot(gameId: string, slot = 'main', factory: IDBFactory = in
       // Recovery is explicit and atomic. Keep the damaged record in its own
       // slot and refuse to replace a newer save or a concurrent tab's write.
       async function recover(observed:unknown,input:Snapshot|null):Promise<Commit>{
-        const expected=JSON.stringify(observed)
         const next=structuredClone(input)
         if(next){
           assertSnapshot(next,gameId)
@@ -140,13 +146,13 @@ export function openSlot(gameId: string, slot = 'main', factory: IDBFactory = in
           let outcome:Commit='conflict'
           const get=store.get(current)
           get.onsuccess=()=>{
-            if(get.result===undefined||JSON.stringify(get.result)!==expected)return
+            if(get.result===undefined||!sameRecord(get.result,observed))return
             store.put(get.result,[slot,'damaged'])
             if(next)store.put(next,current)
             else{
               store.delete(current)
               // The next game starts without these rewards, so it must be able to earn them.
-              const ledger=tx.objectStore('claims'),keys=ledger.getAllKeys()
+              const ledger=tx.objectStore('claims'),keys=claimRange ? ledger.getAllKeys(claimRange) : ledger.getAllKeys()
               keys.onsuccess=()=>{for(const key of keys.result as [string,string][])if(key[0]===slot)ledger.delete(key)}
             }
             outcome='ok'
@@ -155,7 +161,7 @@ export function openSlot(gameId: string, slot = 'main', factory: IDBFactory = in
           tx.oncomplete=()=>done(outcome)
         })
       }
-      resolve({recover,checkpoints:()=>history(false),older:()=>history(true),archived:()=>read([slot,'damaged'],false), load: () => read(current), backup: () => read(backup), exportRaw: () => read(current,false),
+      resolve({gameId,recover,checkpoints:()=>history(false),older:()=>history(true),archived:()=>read([slot,'damaged'],false), load: () => read(current), backup: () => read(backup), exportRaw: () => read(current,false),
         commit, close: () => db.close() })
     }
   })
@@ -163,6 +169,58 @@ export function openSlot(gameId: string, slot = 'main', factory: IDBFactory = in
 
 function intact(raw: unknown): raw is Snapshot {
   try { assertSnapshot(raw, (raw as Snapshot)?.gameId); return true } catch { return false }
+}
+// Conservative structural equality for IDB records during recovery. Safe on BigInt, cycles, Date, RegExp, Map, Set and typed arrays;
+// fails closed on unsupported host/binary objects (such as Blob) so recovery never silently overwrites a concurrent write.
+function sameRecord(a: unknown, b: unknown, seenA = new Map<object, object>(), seenB = new Map<object, object>()): boolean {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (seenA.has(a) || seenB.has(b)) return seenA.get(a) === b && seenB.get(b) === a
+  const protoA = Object.getPrototypeOf(a), protoB = Object.getPrototypeOf(b)
+  if (protoA !== protoB) return false
+  seenA.set(a, b); seenB.set(b, a)
+  if (a instanceof Date) return Object.is(a.getTime(), (b as Date).getTime())
+  if (a instanceof RegExp) return a.source === (b as RegExp).source && a.flags === (b as RegExp).flags
+  if (ArrayBuffer.isView(a) && ArrayBuffer.isView(b)) {
+    if (a.byteLength !== b.byteLength) return false
+    const va = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
+    const vb = new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
+    for (let i = 0; i < va.length; i++) if (va[i] !== vb[i]) return false
+    return true
+  }
+  if (a instanceof ArrayBuffer && b instanceof ArrayBuffer) {
+    if (a.byteLength !== b.byteLength) return false
+    const va = new Uint8Array(a), vb = new Uint8Array(b)
+    for (let i = 0; i < va.length; i++) if (va[i] !== vb[i]) return false
+    return true
+  }
+  if (a instanceof Set && b instanceof Set) {
+    if (a.size !== b.size) return false
+    const va = [...a], vb = [...b]
+    for (let i = 0; i < va.length; i++) if (!sameRecord(va[i], vb[i], seenA, seenB)) return false
+    return true
+  }
+  if (a instanceof Map && b instanceof Map) {
+    if (a.size !== b.size) return false
+    const ea = [...a.entries()], eb = [...b.entries()]
+    for (let i = 0; i < ea.length; i++) {
+      if (!sameRecord(ea[i][0], eb[i][0], seenA, seenB) || !sameRecord(ea[i][1], eb[i][1], seenA, seenB)) return false
+    }
+    return true
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (Object.hasOwn(a, i) !== Object.hasOwn(b, i)) return false
+      if (Object.hasOwn(a, i) && !sameRecord(a[i], b[i], seenA, seenB)) return false
+    }
+    return true
+  }
+  // Only compare plain objects; fail closed on unsupported structured-clone host objects (e.g. Blob, File, ImageData).
+  if (protoA !== Object.prototype && protoA !== null) return false
+  const ka = Object.keys(a), kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  return ka.every(k => Object.hasOwn(b, k) && sameRecord((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], seenA, seenB))
 }
 function revisionOf(raw: unknown) {
   const revision = (raw as Partial<Snapshot> | null)?.revision
@@ -187,7 +245,7 @@ export async function loadOrRepair(slot: SaveSlot, usable: (snapshot: Snapshot) 
   let failure: unknown
   try { return { snapshot: await slot.load(), damaged: false } } catch (error) { failure = error }
   const observed = await slot.exportRaw()
-  // Readable after all, so the read itself failed. Leave the save alone.
+  // Readable after all (including a valid save from another game sharing this store), so leave it untouched.
   if (intact(observed)) throw failure
   const good = (await slot.older()).find(s => { try { return usable(s) } catch { return false } })
   const snapshot = good ? { ...good, revision: revisionOf(observed) + 1 } : null
@@ -232,4 +290,258 @@ export function migrate(source: Snapshot, version: number, steps: Record<number,
   next.revision++
   assertSnapshot(next,source.gameId)
   return next
+}
+
+/** Serialize autosaves and combine requests made during a commit into one fresh snapshot.
+ * Each caller waits for the last write. The snapshot must name the next revision, and
+ * saved must advance the game's revision. A conflict stops the queue until a reload.
+ * Use flush before leaving a screen to wait or retry a failed save without an idle write. */
+export function createSaveQueue(options: {
+  slot: Pick<Storage, 'commit'> | null | undefined
+  snapshot(): Snapshot
+  saved(snapshot: Snapshot): void
+  conflict(): void
+  error(error: unknown): void
+}) {
+  let active: Promise<boolean> | undefined
+  let dirty = false, blocked = false
+  async function drain() {
+    try {
+      while (dirty) {
+        dirty = false
+        const next = options.snapshot()
+        if (await options.slot!.commit(next, next.revision - 1) !== 'ok') {
+          blocked = true
+          dirty = false
+          options.conflict()
+          return false
+        }
+        try {
+          options.saved(next)
+        } catch (error) {
+          // Commit already succeeded; do not re-dirty with the old revision or the next retry will conflict.
+          try { options.error(error) } catch { /* ignore notification throw */ }
+          return false
+        }
+      }
+      return true
+    } catch (error) {
+      dirty = true
+      options.error(error)
+      return false
+    } finally {
+      active = undefined
+    }
+  }
+  function save() {
+    if (!options.slot || blocked) return Promise.resolve(false)
+    dirty = true
+    // Publish the promise before invoking game code, including synchronous failures.
+    return active ??= Promise.resolve().then(drain)
+  }
+  return {
+    save,
+    flush: () => !options.slot ? Promise.resolve(false) : active ?? (dirty ? save() : Promise.resolve(!blocked)),
+    get writing() { return !!active },
+    get dirty() { return dirty || !!active },
+    get blocked() { return blocked },
+  }
+}
+
+/** Restore a validated checkpoint only if the revision shown to the player is still current. Archives the displaced run.
+ *  Pass `upgrade` to migrate an older-version checkpoint up to the current saveVersion before committing. */
+export async function restoreCheckpoint(
+  slot: Pick<SaveSlot, 'exportRaw' | 'recover'>,
+  snapshot: Snapshot,
+  revision: number,
+  upgrade?: (older: Snapshot, targetVersion: number) => Snapshot,
+): Promise<Commit> {
+  const current = await slot.exportRaw()
+  assertSnapshot(current, snapshot.gameId)
+  if (current.revision !== revision) return 'conflict'
+  const prepared = snapshot.saveVersion < current.saveVersion && upgrade ? upgrade(structuredClone(snapshot), current.saveVersion) : snapshot
+  ensure(prepared.saveVersion >= current.saveVersion, 'Checkpoint saveVersion is older than current save')
+  return slot.recover(current, { ...prepared, savedAt: Date.now(), revision: revision + 1 })
+}
+
+/** Load outcome for `createSaveSession`. Games own all dialogs, wording and recovery choices. */
+export type SaveSessionStatus = 'empty' | 'loaded' | 'repaired' | 'newer-version' | 'invalid' | 'foreign' | 'unavailable'
+
+/** Options for `createSaveSession`. */
+export type SaveSessionOptions = {
+  gameId: string
+  saveVersion: number
+  slot?: string
+  factory?: IDBFactory
+  keep?: number
+  every?: number
+  database?: string
+  /** Returns true when a snapshot's game-owned state is accepted by this build (may throw to refuse). */
+  usable?: (snapshot: Snapshot) => boolean
+  /** Optional migration upgrading an older checkpoint/save up to `targetVersion` before restore or validation. */
+  upgrade?: (older: Snapshot, targetVersion: number) => Snapshot
+  onSaved?: (snapshot: Snapshot) => void
+  onConflict?: () => void
+  onError?: (error: unknown) => void
+}
+
+/** Headless save lifecycle controller owning slot open/close, revision tracking, serialized writes,
+ *  safe recovery states and checkpoint restoration, while leaving all UI and confirmation policy to the game. */
+export async function createSaveSession(options: SaveSessionOptions) {
+  const { gameId, saveVersion, slot: slotName = 'main', factory = indexedDB, keep = 0, every = 10, database, usable = () => true, upgrade } = options
+  const canUse = (snap: Snapshot): boolean => {
+    if (snap.gameId !== gameId || snap.saveVersion > saveVersion) return false
+    try { return !!usable(snap) } catch { return false }
+  }
+  const prepareOlder = (snap: Snapshot): Snapshot | null => {
+    if (snap.gameId !== gameId || snap.saveVersion > saveVersion) return null
+    try {
+      const next = snap.saveVersion < saveVersion && upgrade ? upgrade(structuredClone(snap), saveVersion) : snap
+      if (next.saveVersion > saveVersion) return null
+      return canUse(next) ? next : null
+    } catch { return null }
+  }
+
+  let slot: SaveSlot | null = null
+  let status: SaveSessionStatus = 'empty'
+  let snapshot: Snapshot | null = null
+  let revision = 0
+  let refused: Snapshot | null = null
+  let blocked = false
+  /** An intact save of this game, upgraded when it is an older one. The stored one stays as it is until the next save. */
+  const take = (stored: Snapshot) => {
+    const ready = prepareOlder(stored)
+    revision = stored.revision
+    if (ready) { status = 'loaded'; snapshot = { ...ready, revision } } else { status = 'invalid'; refused = stored }
+  }
+
+  try {
+    slot = await openSlot(gameId, slotName, factory, { keep, every, database })
+    let raw: unknown
+    try {
+      const loaded = await slot.load()
+      if (!loaded) {
+        status = 'empty'
+      } else if (loaded.saveVersion > saveVersion) {
+        status = 'newer-version'
+        refused = loaded
+        revision = loaded.revision
+        blocked = true
+      } else take(loaded)
+    } catch {
+      raw = await slot.exportRaw()
+      if (intact(raw)) {
+        if (raw.gameId !== gameId) {
+          status = 'foreign'
+          blocked = true
+        } else if (raw.saveVersion > saveVersion) {
+          status = 'newer-version'
+          refused = raw
+          revision = raw.revision
+          blocked = true
+        } else take(raw) // One read failed, and the save itself is fine.
+      } else {
+        const repaired = await loadOrRepair(slot, s => prepareOlder(s) !== null)
+        status = 'repaired'
+        snapshot = repaired.snapshot && { ...prepareOlder(repaired.snapshot)!, revision: repaired.snapshot.revision }
+        revision = repaired.snapshot?.revision ?? 0
+      }
+    }
+  } catch {
+    slot?.close()
+    slot = null
+    status = 'unavailable'
+  }
+
+  let active: Promise<boolean> | undefined
+  let dirty = false
+  let pendingBuilder: ((nextRevision: number) => Snapshot) | undefined
+
+  async function drain() {
+    try {
+      while (dirty) {
+        dirty = false
+        const builder = pendingBuilder
+        if (!builder || !slot) return false
+        const next = builder(revision + 1)
+        const outcome = await slot.commit(next, revision)
+        if (outcome !== 'ok') {
+          blocked = true
+          dirty = false
+          try { options.onConflict?.() } catch { /* ignore notification throw */ }
+          return false
+        }
+        // Own the committed revision before calling optional UI notifications.
+        revision = next.revision
+        snapshot = next
+        if (status === 'empty' || status === 'repaired') status = 'loaded'
+        try { options.onSaved?.(next) } catch (err) { try { options.onError?.(err) } catch { /* ignore */ } }
+      }
+      return true
+    } catch (error) {
+      dirty = true
+      try { options.onError?.(error) } catch { /* ignore */ }
+      return false
+    } finally {
+      active = undefined
+    }
+  }
+
+  const closed = () => !slot || blocked || status === 'invalid' || status === 'newer-version' || status === 'foreign'
+  function save(buildSnapshot: (nextRevision: number) => Snapshot) {
+    if (closed()) return Promise.resolve(false)
+    pendingBuilder = buildSnapshot
+    dirty = true
+    return active ??= Promise.resolve().then(drain)
+  }
+
+  return {
+    get slot() { return slot },
+    get status() { return status },
+    get snapshot() { return snapshot },
+    get refused() { return refused },
+    get revision() { return revision },
+    get writing() { return !!active },
+    get dirty() { return dirty || !!active },
+    get blocked() { return blocked },
+    save,
+    flush: () => closed() ? active ?? Promise.resolve(false) : active ?? (dirty && pendingBuilder ? save(pendingBuilder) : Promise.resolve(true)),
+    /** Lists earlier usable checkpoints and backups (newest first), upgraded when `upgrade` is supplied. */
+    async checkpoints(): Promise<Snapshot[]> {
+      if (!slot) return []
+      const list = await slot.older()
+      return list.map(prepareOlder).filter((s): s is Snapshot => s !== null)
+    },
+    /** Replaces an unreadable/refused save with a fresh one after explicit player confirmation, archiving the old record. */
+    async startOver(fresh: { snapshot(nextRevision: number): Snapshot }): Promise<number> {
+      ensure(slot, 'Storage unavailable')
+      ensure(status !== 'newer-version', 'Newer save protected')
+      ensure(status !== 'foreign', 'Foreign save protected')
+      const nextRev = await startOver(slot, fresh, revision)
+      revision = nextRev
+      refused = null
+      status = 'loaded'
+      blocked = false
+      snapshot = await slot.load()
+      return nextRev
+    },
+    /** Restores a validated checkpoint if this session's revision is still current, archiving the displaced run. */
+    async restore(candidate: Snapshot): Promise<Commit> {
+      ensure(slot, 'Storage unavailable')
+      ensure(status !== 'newer-version' && status !== 'foreign', 'Current save protected')
+      if (dirty || active || blocked) return 'conflict'
+      const outcome = await restoreCheckpoint(slot, candidate, revision, upgrade)
+      if (outcome === 'ok') {
+        revision++
+        refused = null
+        status = 'loaded'
+        snapshot = await slot.load()
+      } else {
+        blocked = true
+        try { options.onConflict?.() } catch { /* ignore */ }
+      }
+      return outcome
+    },
+    close() { slot?.close(); slot = null },
+  }
 }

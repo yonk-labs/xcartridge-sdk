@@ -12,6 +12,14 @@ Open http://127.0.0.1:8080. Then edit the files in `my-game`. `npm run samples`
 checks them all in headless Chromium. `npx xcartridge starters` lists the packages
 each one bundles.
 
+## Features to try
+
+- In **Harbor League** and **Ember Road**, choose **Earlier saves** on the title screen after playing. Pick a dated run, review what changes, then cancel or restore. The current run moves to the archive.
+- In **Stone Pass**, **Harbor League** or either **Supply Line**, open **Replays** on the title screen and choose **Record this session**. After a battle or match, **Review game** opens a timeline with game statistics. Export the replay before reloading.
+- In **Last Beacon**, choose **Guide first raid** before buying a unit. Queue a guard, move the spare defender north, then start the clock. The queue shows cumulative time until each unit arrives. A guard finishing at the instant of the raid counts toward defense.
+- In **Reed Watch**, watch the wave countdown and the cheapest upgrade for an existing tower. The hint shows the spot number, price or shortage. An upgrade takes effect immediately. The clock uses game seconds, so triple speed shortens the time available to act.
+- In **Dry Creek**, **Sublevel**, **Lantern Company** and **Alley Kings**, visited areas are cached as you play. Choose **Settings → Download full game for offline play** before heading somewhere without a connection.
+
 ## Full games
 
 Start here to see what a finished game looks like. Each has a title screen, teaching,

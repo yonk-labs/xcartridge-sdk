@@ -39,6 +39,7 @@ usage.
 
 ```sh
 npx xcartridge new my-game --starter tactics
+npx xcartridge new my-artist-copy --rts --with-baker  # Include the sprite baker and medium-detail models
 npx xcartridge new quick-look
 npx xcartridge new my-game-2 ../games/my-game-2 --tactics
 ```
@@ -49,6 +50,10 @@ as it is. `--tactics` is short for
 `--starter tactics`. The new folder holds `index.html`, `game.js`, `style.css`,
 `sdk.js`, `sw.js`, `game.manifest.json`, `AGENTS.md` (rules for coding agents)
 and `CLAUDE.md`, plus `shell.js` or `hint.js` depending on the sample.
+
+The generated `sdk.js` is minified. Game rules and screen files stay readable.
+The offline installer caches up to six files at once. The smaller games show
+an update button in the footer when paused or finished.
 
 ## bundle
 

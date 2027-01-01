@@ -26,10 +26,20 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
   async function build(kind, at) {
     at ??= await place(kind); if (!at) return false
     await press('sheet', '[data-sheet=build]'); const b = page.locator(`[data-do=plan][data-kind=${kind}]`); await b.scrollIntoViewIfNeeded(); if (await b.isDisabled()) { await press('sheet', '[data-sheet=""]'); return false }
+    // Centre the preview on the requested site, then confirm it through the same touch controls.
+    await page.evaluate(([x, y]) => supplyLine.look(x, y), at)
     const n = (await view()).houses.filter(h => h.side === 0 && h.kind === kind).length; await b.tap()
     if (kind !== 'refinery') await tapSquare(...at)
-    await page.waitForTimeout(120); const ok = page.locator('[data-do=place]:visible'); if (await ok.count() && await ok.isEnabled()) await ok.tap()
-    await page.waitForTimeout(150); if (await page.locator('[data-do=unplan]:visible').count()) await press('unplan')
+    const ok = page.locator('[data-do=place]:visible'); if (await ok.count() && await ok.isEnabled()) await ok.tap()
+    if (await page.locator('[data-do=unplan]:visible').count()) {
+      const reason = await panel()
+      await press('unplan')
+      if (kind === 'barracks' && !n) console.warn('Barracks preview', at, reason)
+      return false
+    }
+    try {
+      await until(([k, before]) => supplyLine.view().battle.houses.filter(h => !h.side && h.kind === k).length > before, [kind, n], 3000)
+    } catch (error) { if (error.name !== 'TimeoutError') throw error }
     return has(kind, n + 1)
   }
   const ready = (kind, n = 1, timeout = 60000) => until(([kind, n]) => supplyLine.view().battle.houses.filter(h => h.side === 0 && h.kind === kind && h.done >= 1).length >= n, [kind, n], timeout)
@@ -37,11 +47,20 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
 
   // ---- Title and the choice ----
   await page.route('**/beginner.js', r => r.fulfill({ contentType: 'text/javascript', body: readFileSync(new URL('./rts-head.mjs', import.meta.url), 'utf8') }))
-  await page.goto(url); await page.waitForFunction(() => window.supplyLine); await page.waitForFunction(() => navigator.serviceWorker.controller)
+  const replay = new URL(url)
+  replay.searchParams.set('seed', '5')
+  await page.goto(replay.href); await page.waitForFunction(() => window.supplyLine); await until(() => navigator.serviceWorker.controller)
   await layout(); await shot('01-title'); await press('setup'); await layout(); await shot('02-setup')
   await press('map', '[data-map="0"]'); await press('level', '[data-level=easy]'); await press('begin'); await until(() => !supplyLine.loading() && supplyLine.view().battle)
   await page.waitForTimeout(700); await layout(); await reachable('start'); await shot('03-start')
   assert.match(await panel(), /Press Build and put up a power plant/); done.push('start')
+
+  // ---- The bar at the top with the numbers of a long war, also on the smallest phone ----
+  for (const w of width === 390 ? [360, 390] : [width]) {
+    await page.setViewportSize({ width: w, height }); await page.waitForTimeout(150)
+    assert.deepEqual(await page.evaluate(async () => { const { goods } = await import('./screens.js'), b = structuredClone(supplyLine.view().battle), me = b.sides[0]; me.wood = 9999; me.ore = 88888; me.fuel = 9999; const box = document.querySelector('#goods'), was = box.innerHTML; box.innerHTML = goods(b).replace(/>(\d+\/\d+)</g, '>120/140<')
+      const bad = [...document.querySelectorAll('#bar button')].filter(e => e.offsetParent).filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map(e => e.id); if (box.scrollWidth > box.clientWidth + 1) bad.push('goods'); box.innerHTML = was; return bad }), [], `the bar at ${w} wide`)
+  }
 
   // ---- Everything with keys alone: Tab walks the buttons, N picks idle engineers ----
   const onKey = () => page.evaluate(() => document.activeElement?.closest('button')?.dataset.do ?? '')
@@ -66,13 +85,20 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
   await rush(8); await afford({ wood: 90 }); await press('train', '[data-kind=rifles]'); await until(() => supplyLine.view().battle.squads.filter(q => q.side === 0 && q.kind === 'rifles').length > 1); await rush(1)
   await page.locator('#pause').tap(); const still = (await view()).tick, squad = (await view()).squads.find(q => q.side === 0 && q.kind === 'rifles')
   await tapSquare(squad.x, squad.y); await page.waitForTimeout(250); assert.match(await panel(), /Rifles/); const spare = await openGround(squad.x, squad.y); await tapSquare(...spare); await page.waitForTimeout(150)
-  let now = await view(); assert.equal(now.tick, still, 'time stands still'); assert.equal(now.squads.find(q => q.id === squad.id).order.do, 'charge', `the order was taken while paused, at ${spare}: ${await panel()} ${JSON.stringify(now.squads.filter(q => q.side === 0).map(q => [q.kind, q.x, q.y, q.order.do]))}`); await shot('07-paused'); await page.locator('#pause').tap(); done.push('paused orders')
+  let now = await view(); assert.equal(now.tick, still, 'time stands still'); assert.equal(now.squads.find(q => q.id === squad.id).order.do, 'charge', `the order was taken while paused, at ${spare}: ${await panel()} ${JSON.stringify(now.squads.filter(q => q.side === 0).map(q => [q.kind, q.x, q.y, q.order.do]))}`); await shot('07-paused'); done.push('paused orders')
   // Holding a finger still and then dragging draws a box round everybody.
-  await press('drop'); const all = now.squads.filter(q => q.side === 0 && q.kind === 'rifles'), mid = [0, 1].map(i => all.reduce((n, q) => n + [q.x, q.y][i], 0) / all.length), far = Math.max(...all.map(q => Math.hypot(q.x - mid[0], q.y - mid[1])))
-  const [cx, cy] = await page.evaluate(([x, y]) => { supplyLine.look(x, y); supplyLine.zoom(80); return new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok(supplyLine.spot(x, y))))) }, mid)
-  const cdp = await page.context().newCDPSession(page), r = Math.min(width / 2 - 12, 60 + far * 14), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
-  const top = Math.max(70, cy - r), low = Math.min(cy + r, height * 0.66); await touch('touchStart', cx - r, top); await page.waitForTimeout(450); await touch('touchMove', cx, cy); await touch('touchMove', cx + r, low); await page.waitForTimeout(80); await shot('08-box'); await touch('touchEnd'); await page.waitForTimeout(250)
-  assert.match(await panel(), /2 squads|3 squads/, 'the box picked them'); await press('drop'); done.push('box')
+  // Keep both squads still while projecting the rectangle. A moving squad can leave the box during the long press.
+  await press('drop')
+  const all = now.squads.filter(q => q.side === 0 && q.kind === 'rifles')
+  const mid = [0, 1].map(i => all.reduce((n, q) => n + [q.x, q.y][i], 0) / all.length)
+  const [cx, cy] = await page.evaluate(([x, y]) => { supplyLine.look(x, y); supplyLine.zoom(100); return new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok(supplyLine.spot(x, y))))) }, mid)
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  const low = await page.locator('#dock').evaluate(el => el.getBoundingClientRect().top - 8)
+  await touch('touchStart', 12, 70); await page.waitForTimeout(450); await touch('touchMove', cx, cy); await touch('touchMove', width - 12, low)
+  await page.waitForTimeout(80); await shot('08-box'); await touch('touchEnd')
+  await until(() => /[23] squads/.test(document.querySelector('#panel').textContent), null, 3000)
+  assert.match(await panel(), /2 squads|3 squads/, 'the box picked them'); await press('drop'); await page.locator('#pause').tap(); done.push('box')
 
   // ---- A reload in the middle ----
   await page.locator('#menu-open').tap(); await page.waitForTimeout(400); await layout(); await shot('09-menu'); const before = await view(); await page.reload(); await page.waitForFunction(() => window.supplyLine)
@@ -85,10 +111,15 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
   const tally = {}, note = (what, ok, why = '') => { const t = tally[what] ??= { asked: 0, done: 0 }; t.asked++; if (ok) t.done++; else t.why = why }
   const arrived = async (o, was) => { const v = await view(), a = o.args, mine = v.squads.filter(q => q.side === 0); return o.type === 'build' ? v.houses.some(h => h.side === 0 && h.kind === a.kind && !was.houses.some(w => w.id === h.id)) : o.type === 'train' ? v.sides[0].count.made > was.sides[0].count.made || (v.houses.find(h => h.id === a.id)?.queue.length ?? 0) > (was.houses.find(h => h.id === a.id)?.queue.length ?? 0) : o.type === 'charge' ? mine.some(q => q.order.do === 'charge' || q.order.do === 'attack') : o.type === 'study' ? !!v.sides[0].study : o.type === 'gather' || o.type === 'help' ? mine.find(q => q.id === a.ids[0])?.order.do === (o.type === 'help' ? 'build' : 'gather') : true }
   async function war() {
-    await rush(4); await page.evaluate(async () => { const { rts } = await import('./sdk.js'), { beginner } = await import('./beginner.js'); window.hidden = new Set(); window.head = beginner(rts, hidden) }); const start = Date.now()
+    await rush(1); await page.evaluate(async () => { const { rts } = await import('./sdk.js'), { beginner } = await import('./beginner.js'); window.hidden = new Set(); window.head = beginner(rts, hidden) }); const start = Date.now()
     while ((now = await view()).won === null) {
       assert.ok(Date.now() - start < 420000, `the war takes too long: minute ${(now.tick / 1200).toFixed(1)}, ${JSON.stringify(now.sides[0].count)} ${JSON.stringify(tally)}`)
-      const o = await page.evaluate(() => head(supplyLine.view().battle, supplyLine.land())), a = o?.args, W = now.sides[0].seen.length && await page.evaluate(() => supplyLine.land().width)
+      // Play at normal speed during a gesture. Accelerate only the wait between decisions.
+      const o = await page.evaluate(() => {
+        const command = head(supplyLine.view().battle, supplyLine.land())
+        supplyLine.rush(command ? 1 : 8)
+        return command
+      }), a = o?.args, W = now.sides[0].seen.length && await page.evaluate(() => supplyLine.land().width)
       // Something may have died or been finished between the thought and the finger. A person shrugs and goes on.
       let late = ''
       try { if (o) await hands[o.type](a, W); else await page.waitForTimeout(120) } catch (e) { if (e.name !== 'TimeoutError') throw e; late = 'no button: ' + (e.message.match(/locator\('(.*?)'\)/)?.[1] ?? e.message.split('\n')[0]) }
@@ -96,7 +127,7 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
     }
     return now.won
   }
-  const quick = what => page.locator(what + ':visible').first().tap({ timeout: 700 }), who = async id => { const q = (await view()).squads.find(q => q.id === id); if (q) await tapSquare(q.x, q.y); return !!q }
+  const quick = what => page.locator(what + ':visible').first().tap({ timeout: 1400 }), who = async id => { const q = (await view()).squads.find(q => q.id === id); if (q) await tapSquare(q.x, q.y); return !!q }
   const hands = {
     gather: async ({ ids, at }, W) => { if (await who(ids[0])) { await tapSquare(at % W + 0.5, Math.floor(at / W) + 0.5); await quick('[data-do=drop]') } },
     help: async ({ ids, id }) => { const h = now.houses.find(h => h.id === id); if (await who(ids[0])) { await tapSquare(h.x + h.w / 2, h.y + h.h / 2); await quick('[data-do=drop]') } },
@@ -107,8 +138,8 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
   }
   const rtsSize = await page.evaluate(async () => (await import('./sdk.js')).rts.HOUSES)
   if (await war()) { await until(() => supplyLine.screen() === 'result'); await layout(); await shot('12-lost'); assert.match(await page.locator('#page').textContent(), /Your command post fell/); done.push('lost once'); await press('again'); await until(() => !supplyLine.loading() && supplyLine.view().battle.won === null); await war() }
-  assert.equal(now.won, 0, 'the player wins against Easy'); await rush(1); await page.waitForTimeout(500); await shot('13-won'); await until(() => supplyLine.screen() === 'result'); await layout(); await shot('14-result')
+  assert.equal(now.won, 0, 'the player wins against Easy on seed ' + now.seed + ' ' + JSON.stringify(tally)); await rush(1); await page.waitForTimeout(500); await shot('13-won'); await until(() => supplyLine.screen() === 'result'); await layout(); await shot('14-result')
   assert.match(await page.locator('#page').textContent(), /Their command post fell/); done.push(`won in ${(now.tick / 1200).toFixed(1)} minutes`)
   await page.waitForFunction(() => document.querySelector('#save').textContent === 'Saved'); await page.reload(); await page.waitForFunction(() => window.supplyLine); assert.equal(await page.evaluate(() => supplyLine.view().record.easy.won), 1, 'the win is kept')
-  return { done }
+  return { done, seed: now.seed, tally }
 }

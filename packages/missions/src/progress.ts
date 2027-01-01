@@ -8,30 +8,36 @@ import { type Mission, type MissionProgress, type MissionsState, type ProgressCo
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x))
 
 /**
- * A plain `{ metric, gte|eq }` leaf doubles as a progress display source (current value and target
- * value), so simple missions get a real progress bar with no extra authoring. Compound requirements
- * (`all`/`any`/`flag`) have no obvious continuous progress, so they fall back to boolean (0 or 1).
+ * A plain `{ metric, gte }` leaf doubles as a progress display source (current value and target
+ * value), so simple missions get a real progress bar with no extra authoring. Requirements with
+ * upper/exact bounds (`lte`/`eq`) or compound clauses (`all`/`any`/`flag`) fall
+ * back to authoritative boolean progress from `meetsRequirement`.
  */
-const stateProgress = (req: Requirement, ctx: ProgressContext): { current: number; target: number } => {
-  if ('metric' in req) {
-    const target = req.gte ?? req.eq ?? 1
-    const current = ctx.metrics?.[req.metric] ?? 0
-    return { current: Math.min(current, target), target }
-  }
+const stateProgress = (req: Requirement, ctx: ProgressContext): { current: number; target: number; met: boolean } => {
   const met = meetsRequirement(req, ctx)
-  return { current: met ? 1 : 0, target: 1 }
+  if ('metric' in req && req.gte !== undefined && req.lte === undefined && req.eq === undefined) {
+    const target = req.gte
+    const current = ctx.metrics?.[req.metric] ?? 0 // nothing counted yet: 0 of 10, and not 0 of 1
+    return { current: Math.min(current, target), target, met }
+  }
+  return { current: met ? 1 : 0, target: 1, met }
 }
 
 /** Returns a mission's current value, target, fraction and status. */
 export const missionProgress = (mission: Mission, ctx: ProgressContext, state: MissionsState): MissionProgress => {
   const claimed = state.claimedIds.includes(mission.id)
-  const { current, target } =
+  const evald =
     mission.goal.kind === 'counter'
-      ? { current: ctx.counters?.[mission.goal.counterKey] ?? 0, target: mission.goal.target }
+      ? (() => {
+          const current = ctx.counters?.[mission.goal.counterKey] ?? 0
+          const target = mission.goal.target
+          return { current, target, met: target <= 0 || current >= target }
+        })()
       : stateProgress(mission.goal.requirement, ctx)
-  const fraction = target <= 0 ? 1 : clamp01(current / target)
+  const { current, target, met } = evald
+  const fraction = target <= 0 ? (met ? 1 : 0) : clamp01(current / target)
   const expired = mission.expiresBy !== undefined && ctx.now !== undefined && ctx.now > mission.expiresBy
-  const status: MissionStatus = claimed ? 'claimed' : fraction >= 1 ? 'claimable' : expired ? 'failed' : 'in_progress'
+  const status: MissionStatus = claimed ? 'claimed' : met ? 'claimable' : expired ? 'failed' : 'in_progress'
   return { current, target, fraction, status }
 }
 

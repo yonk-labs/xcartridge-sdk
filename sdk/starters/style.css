@@ -10,7 +10,8 @@ button{min-height:46px;min-width:44px;border:1px solid #617089;border-radius:9px
 button:hover,button:focus-visible{border-color:var(--accent)}
 button:active,.active{background:var(--accent);color:#142131}
 button:disabled{opacity:.55}
-nav button{flex:1}footer{margin-top:14px;border-top:1px solid #354357;padding-top:12px}
+nav button{flex:1}footer .update-ready{position:static}
+footer{flex-wrap:wrap;margin-top:14px;border-top:1px solid #354357;padding-top:12px}
 #stage{display:grid;margin:auto;gap:4px;max-width:430px}
 #stage button{aspect-ratio:1;min-height:0;position:relative;font-size:clamp(18px,5vw,29px);padding:0}
 #stage .ally{background:#236554}#stage .foe{background:#913c4b}
@@ -24,7 +25,7 @@ canvas{display:block;width:100%;border-radius:12px;image-rendering:pixelated}
 @media(orientation:landscape) and (max-height:530px){
  main{max-width:920px;display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;align-items:center;padding:10px}
  #stage{grid-column:1;grid-row:1/6;width:100%;max-width:calc(100dvh - 30px)}
- #stage:has(canvas){max-width:100%}header,footer,nav,p{grid-column:2;margin:0}
+ #stage:has(canvas){max-width:100%}main > header,main > footer,main > nav,main > p{grid-column:2;margin:0}
  h1{font-size:26px}button{padding:4px}p{font-size:14px}
 }
 #stage.list{display:flex;flex-direction:column;gap:9px;max-width:none}

@@ -14,11 +14,11 @@ const only = (all: Record<string, Entry>, names: Iterable<string>) => Object.fro
  *  a ready-made person, an animal, a weapon, a hat or extra, or a move. `high` and `ultra` bring what those qualities ask for, for everybody, and
  *  `west-sheriff:ultra` the shape of one alone. The lists only name what is there, and `tris` in them only the levels that are.
  *  The era `none` brings nobody but those. `before` is what a folder has already. Names the library no longer knows are left out of it. */
-export function peopleFiles(sdk: string, era: string, wanted = '', before: string[] = []): (readonly [string, Buffer | string])[] {
+export function peopleFiles(sdk: string, era: string, wanted = '', before: string[] = [], lowOnly = false): (readonly [string, Buffer | string])[] {
   const from = source(sdk), json = (f: string) => JSON.parse(readFileSync(join(from, f), 'utf8'))
   const looks = json('people/people.json'), plugin = json('library/plugin.json'), beasts = json('beasts/plugin.json'), made = json('weapons.json'), { moves, holds } = json('moves/moves.json')
   const eras = [...new Set(Object.values<Entry>(looks).map(l => l.era))], own = eraOf(era), asked = wanted.split(',').filter(Boolean)
-  const all = Math.max(1, ...asked.map(n => finer(n))), named = [...asked.filter(n => !finer(n)), ...before].map(n => n.split(':')), odd = named.find(([n, much]) => !n || much !== undefined && !finer(much))
+  const all = lowOnly ? 0 : Math.max(1, ...asked.map(n => finer(n))), named = [...asked.filter(n => !finer(n)), ...before].map(n => n.split(':')), odd = named.find(parts => parts.length > 2 || !parts[0] || (parts[1] !== undefined && !finer(parts[1])))
   if (odd) throw Error(`${odd.join(':')}: write a name, and after it :high or :ultra`)
   const fine = (id: string) => Math.max(all, ...named.filter(([n]) => n === id).map(([, much]) => finer(much)))
   if (era !== 'none' && !eras.includes(own)) throw Error('Choose an era from ' + eras.join(', '))
@@ -57,7 +57,10 @@ export function writePeople(sdk: string, era: string, folder: string, wanted = '
   const { models, weapons, gear } = read('library/plugin.json'), before = !isOurs(target, readFileSync(join(source(sdk), 'SOURCES.txt'))) ? []
     : [...had('', read('people/people.json')), ...Object.keys(read('weapons.json')), ...Object.keys(read('moves/moves.json').moves ?? {}), ...[models, weapons, gear].flatMap(l => had('library/', l)), ...had('beasts/', read('beasts/plugin.json').models)]
   // Full-size pictures only come when everybody was asked for in detail. So whoever joins them comes that way too.
-  const everybody = before.length && existsSync(join(target, 'cloth/cloth.webp')) ? [had('', read('people/people.json')).every(n => n.endsWith(':ultra')) ? 'ultra' : 'high'] : []
+  const outfits = read('people/people.json')
+  const meshOutfits = Object.fromEntries(Object.entries<Entry>(outfits).filter(([, e]) => e.art !== 'mainstreet'))
+  const existingLevels = [...had('', meshOutfits), ...had('library/', models), ...had('beasts/', read('beasts/plugin.json').models)]
+  const everybody = before.length && existsSync(join(target, 'cloth/cloth.webp')) ? [existingLevels.length > 0 && existingLevels.every(n => n.endsWith(':ultra')) ? 'ultra' : 'high'] : []
   return { era, ...writeInto(folder, peopleFiles(sdk, era, [wanted, ...everybody].join(), before)) }
 }
 

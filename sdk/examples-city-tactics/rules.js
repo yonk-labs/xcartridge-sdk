@@ -314,7 +314,8 @@ export function actions(run) {
     if (t.kind === 'relic') add('lift', `Take the ${job.what}`, 1.8)
     if (t.kind === 'lamp') add('light', `Light it, and hold for ${HOLD} turns`, 1.8)
     // Chests belong to the bandits and the bones. The ones in people's homes stay shut.
-    if (t.kind === 'chest' && !run.opened.includes(t.id) && (heart?.door === run.at.door || !run.away && ['crypt', 'hideout', 'watch'].includes(nameAt(run)))) add('chest', 'Open the chest', 1.6)
+    const chestKey = run.away && !t.id.startsWith('away:') ? 'away:' + t.id : t.id
+    if (t.kind === 'chest' && !run.opened.includes(chestKey) && (heart?.door === run.at.door || !run.away && ['crypt', 'hideout', 'watch'].includes(nameAt(run)))) add('chest', 'Open the chest', 1.6, { id: chestKey })
   }
   for (const who of people(run)) list.push({ kind: 'talk', id: who.id, x: who.x, y: who.y, text: (who.shop ? 'Shop: ' : 'Talk: ') + who.name, reach: who.reach ?? 2.8 })
   return list

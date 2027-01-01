@@ -1,7 +1,7 @@
 // Wires the rules to the screen: runtime, saves, pause and input.
 import type { Snapshot } from '@xcartridge/contracts'
 import { createRuntime } from '@xcartridge/runtime'
-import { loadOrRepair, openSlot, startOver, type SaveSlot } from '@xcartridge/storage'
+import { createSaveQueue, loadOrRepair, openSlot, startOver, type SaveSlot } from '@xcartridge/storage'
 import { mountScene } from '@xcartridge/ui'
 import { manifest, night } from './rules.js'
 import { draw, element } from './screen.js'
@@ -27,22 +27,21 @@ try {
 }
 
 // Commits run one after another. 'conflict' means another tab saved first.
-let queue = Promise.resolve()
-function save() {
-  let snapshot: Snapshot
-  try { snapshot = game.snapshot(0) } catch { element('save').textContent = 'Could not save'; return }
-  queue = queue.then(async () => {
-    if (!slot) return
-    const result = await slot.commit({ ...snapshot, revision: revision + 1 }, revision)
-    if (result === 'ok') element('save').textContent = 'Saved · ' + ++revision
-    else {
-      slot = null
-      element('save').textContent = 'Saved in another tab. Reload to continue there.'
-    }
-  }).catch(() => { element('save').textContent = 'Could not save' })
-}
+const saves = createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(next) {
+    revision = next.revision
+    element('save').textContent = 'Saved · ' + revision
+  },
+  conflict() {
+    element('save').textContent = 'Saved in another tab. Reload to continue there.'
+    redraw()
+  },
+  error() { element('save').textContent = 'Could not save' },
+})
 
-const redraw = () => draw(game.view(), !!game.paused)
+const redraw = () => draw(game.view(), !!game.paused || saves.blocked)
 
 function mount() {
   return mountScene(game, { pause: element('pause'), overlay: element('paused'), resume: element('resume') }, {
@@ -54,21 +53,22 @@ function mount() {
 let scene = mount()
 
 function act(type: 'cast' | 'stow') {
-  if (game.paused) return
+  if (element<HTMLButtonElement>(type).disabled) return
   game.enqueue({ tick: game.tick + 1, seq: 0, type, args: null })
   if (!game.step()) return
   redraw()
-  save()
+  void saves.save()
 }
 
 element('cast').onclick = () => act('cast')
 element('stow').onclick = () => act('stow')
 element('again').onclick = () => {
+  if (saves.blocked) return
   scene.dispose() // Also disposes the old runtime.
   game = createRuntime(manifest, night, ++seed)
   scene = mount()
   redraw()
-  save()
+  void saves.save()
 }
 addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return

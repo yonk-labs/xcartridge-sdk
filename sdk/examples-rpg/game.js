@@ -1,4 +1,5 @@
 // The shell: saves, screens, taps and keys. The rules live in rules.js, and every change goes through `command`.
+import { checkpoints } from './checkpoints.js'
 import { debug, input, release, rpgui, runtime, storage, ui } from './sdk.js'
 import { FOES, ITEMS, KINDS } from './data.js'
 import { BARKS, PEOPLE, questOf } from './quests.js'
@@ -33,7 +34,7 @@ const keyLine = () => input.connectedPad()
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
 // ---- Saves. An older copy is kept every few commands, so a damaged save can go back. ----
-let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false
 const usable = snapshot => snapshot.saveVersion <= manifest.saveVersion && !!campaign.decode(snapshot.state, snapshot.saveVersion)
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 4, every: 12 })
@@ -51,26 +52,18 @@ const unsaved = on => document.body.classList.toggle('unsaved', on)
 unsaved(!slot)
 
 let game, scene, s
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked || refused) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        label('Another tab is playing this game. Reload to go on here.')
-        document.body.classList.add('blocked')
-        return
-      }
-      revision++
-      label()
-      unsaved(false)
-    }
-  } catch (error) { dirty = true; recorder?.error(error); label('Could not save'); unsaved(true) }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => ({ ...game.snapshot(revision + 1), savedAt: Date.now() }),
+  saved(snapshot) { revision = snapshot.revision; label(); unsaved(false) },
+  conflict() {
+    blocked = true
+    label('Another tab is playing this game. Reload to go on here.')
+    document.body.classList.add('blocked')
+  },
+  error(error) { recorder?.error(error); label('Could not save'); unsaved(true) },
+})
+const save = () => !refused && saves.save()
 
 // One player choice. Returns the events it caused, or null when the rules refuse it.
 function command(type, args = null) {
@@ -95,7 +88,7 @@ function show(next) {
   $('page').hidden = next === 'map' || next === 'battle'
   if (next === 'map') { map.layout(); map.read(s); hud() } else close()
   if (next === 'battle') { $('stage').dataset.bg = placeOf(s.map).bg; fight.open(s) }
-  if (!$('page').hidden) { ui.patch($('page'), next === 'title' ? screens.title(s, { note, refused, sound: settings.sound }) : next === 'classes' ? screens.classes(s.phase !== 'new') : screens.over(s)); $('page').scrollTop = 0 }
+  if (!$('page').hidden) { ui.patch($('page'), next === 'title' ? screens.title(s, { note, refused, history: !!slot && !blocked && revision > 0, sound: settings.sound }) : next === 'classes' ? screens.classes(s.phase !== 'new') : screens.over(s)); $('page').scrollTop = 0 }
   recorder?.scene(next, { map: s.map })
 }
 const current = () => s.phase === 'new' ? 'title' : s.phase
@@ -184,13 +177,15 @@ function after(events) { if (!events) return false; report(events); map.read(s);
 let trip = 0
 async function walk(leg, mine) {
   if (!leg.path.length) return true
+  const from = { x: s.x, y: s.y }
   const events = command('walk', { x: leg.path.at(-1).x, y: leg.path.at(-1).y })
   if (!events) return false
   const path = events.find(e => e.type === 'walk').path
   report(events)
+  const going = map.go(path, from)
   map.read(s)
   const steps = setInterval(() => sound.play('step'), 270)
-  await map.go(path)
+  await going
   clearInterval(steps)
   map.read(s)
   hud()
@@ -294,6 +289,10 @@ function startFight(id) {
 
 // ---- Buttons ----
 const doing = {
+  checkpoints: () => checkpoints({ slot, saves, revision, usable, describe: state => {
+    if (state.phase === 'new') return 'New journey'
+    return placeOf(state.map).name + ' · ' + (goal(state)?.step.title ?? 'The road is quiet')
+  } }),
   continue: () => { show(current()); if (s.phase === 'map') map.read(s) },
   title: () => { note = ''; show('title') },
   classes() { if (screen === 'map' && !starting.tap('classes')) { sure = true; return drawSheet() } show('classes') },
@@ -421,8 +420,8 @@ function mount(next) {
     release() {},
     // A pause ends any animation at its result, so nothing is half done when the player comes back.
     suspend(paused) { sound.suspend(paused); if (paused) { map.cut(); if (screen === 'battle') fight.settle() } },
-    checkpoint: save,
-    dirty: () => dirty,
+    checkpoint: saves.flush,
+    dirty: () => saves.dirty,
   }, { autoResume: true })
 }
 mount(runtime.createRuntime(manifest, campaign, 1, saved ?? undefined))
@@ -431,6 +430,6 @@ if (recorder) debug.recorderPanel(recorder)
 artReady.then(() => { if (screen === 'map') map.layout() })
 named(); buttons.onChange(named)
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('No offline copy in this browser'))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || refused || save() }).catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.emberRoad = { view: () => game.view(), busy: () => map.busy || fight.busy, screen: () => screen, where: id => map.where(id) }

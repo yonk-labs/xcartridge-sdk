@@ -24,11 +24,14 @@ export function createMap(canvas) {
     dark.width = Math.ceil(W / 4); dark.height = Math.ceil(H / 4)
     ground = null
   }
+  let groundKey = ''
   // What stands where. Worked out once after each command, not on every frame.
   const read = next => {
     s = next
     const moved = place?.id !== s.map
-    place = placeOf(s.map); known = facts(s); rows = rowsNow(place, known); things = here(s); ground = null
+    place = placeOf(s.map); known = facts(s); rows = rowsNow(place, known); things = here(s)
+    const nextKey = `${place.id}:${T}:${rows.join('')}`
+    if (nextKey !== groundKey) { ground = null; groundKey = nextKey }
     const fresh = news(s), steps = openNow(s), main = goal(s), jobs = jobsNow(s)
     marks = new Map(things.map(t => {
       const path = place.id + '/' + t.id
@@ -160,9 +163,11 @@ export function createMap(canvas) {
     still(value) { still = value },
     get busy() { return !!walk },
     /** Walks along a path that the rules already took. The promise says whether it got to the end. */
-    go(path) {
+    go(path, from) {
       walk?.end(false)
-      return new Promise(end => { walk = { path, from: { ...at, x: Math.round(at.x), y: Math.round(at.y) }, start: performance.now(), step: STEP * Math.min(1, 14 / path.length), done: 0, end } })
+      const startAt = from ? { x: from.x, y: from.y } : { ...at, x: Math.round(at.x), y: Math.round(at.y) }
+      at = { ...startAt }
+      return new Promise(end => { walk = { path, from: startAt, start: performance.now(), step: STEP * Math.min(1, 14 / path.length), done: 0, end } })
     },
     cut() { if (walk) { const { end } = walk; walk = null; at = { x: s.x, y: s.y }; end(false) } },
     /** The tile under a point, and the thing whose picture is there. */

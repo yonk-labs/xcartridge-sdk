@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0-alpha.36",
+  "version": "2.0.0-alpha.38",
   "modules": {
     "contracts": {},
     "opponents": {},
@@ -139,6 +139,7 @@
     "fps": {
       "seeds": [
         "fps-core/src/fps",
+        "common/src/angles",
         "common/src/rng"
       ]
     },
@@ -203,14 +204,18 @@
         "place-maps/src/vehicles",
         "place-maps/src/jobs",
         "common/src/rng"
-      ]
+      ],
+      "seedExports": {
+        "./internal/maps": "place-maps/src/places",
+        "./internal/town": "place-maps/src/town",
+        "./internal/interior": "place-maps/src/interior"
+      }
     },
     "places-view": {
+      "dependencies": [
+        "places"
+      ],
       "seeds": [
-        "place-maps/src/places",
-        "place-maps/src/town",
-        "place-maps/src/interior",
-        "place-maps/src/vehicles",
         "place-view/src/engine",
         "place-view/src/view",
         "place-view/src/style",
@@ -224,7 +229,10 @@
         "people/src/army",
         "people/src/prone",
         "people/src/library"
-      ]
+      ],
+      "seedExports": {
+        "./internal/people": "people/src/people"
+      }
     },
     "people-mainstreet": {
       "seeds": [
@@ -244,8 +252,7 @@
         "rts-core/src/commander",
         "rts-core/src/data",
         "rts-core/src/land",
-        "fps-core/src/fps",
-        "common/src/rng"
+        "common/src/angles"
       ]
     },
     "vehicles": {
@@ -253,38 +260,40 @@
         "vehicles/src/vehicles",
         "vehicles/src/aircraft",
         "vehicles/src/turn",
-        "fps-core/src/fps",
-        "common/src/rng"
-      ]
+        "common/src/angles"
+      ],
+      "seedExports": {
+        "./internal/vehicles": "vehicles/src/vehicles",
+        "./internal/aircraft": "vehicles/src/aircraft"
+      }
     },
     "vehicles-view": {
+      "dependencies": [
+        "vehicles"
+      ],
       "seeds": [
         "vehicles/src/view",
-        "vehicles/src/engine",
-        "vehicles/src/vehicles",
-        "vehicles/src/aircraft",
-        "vehicles/src/turn",
-        "fps-core/src/fps",
-        "common/src/rng"
+        "vehicles/src/engine"
       ]
     },
     "sprites": {
       "seeds": [
         "people/src/sprites",
         "people/src/player"
-      ]
+      ],
+      "seedExports": {
+        "./internal/sprites": "people/src/sprites"
+      }
     },
     "sprite-maker": {
+      "dependencies": [
+        "people",
+        "sprites"
+      ],
       "seeds": [
         "people/src/sprite-maker",
         "people/src/booth",
-        "people/src/sheets",
-        "people/src/people",
-        "people/src/army",
-        "people/src/prone",
-        "people/src/library",
-        "people/src/sprites",
-        "people/src/player"
+        "people/src/sheets"
       ]
     },
     "city": {

@@ -10,6 +10,19 @@ npx xcartridge new my-war --starter rts      # 3D, with three.js
 npx xcartridge new my-war --starter rts-2d   # The same game, flat
 ```
 
+Both starters offer skirmishes and two linked field missions. In **Lost patrol**,
+send rifles to the gold ring and lead the engineers home. In **Hold the oil**,
+defend the first completed refinery for three minutes. Selling it also loses
+the mission. Destroying the enemy command post wins either mission. Mission
+progress is saved separately from skirmish results. Tap the objective to
+centre the view. Speed is also in Menu on narrow screens.
+
+The 3D starter switches to a local 2D renderer if WebGL 2 is unavailable.
+Choose **Graphics · 2D** on the title screen to use it on slower devices.
+It uses baked terrain for the three standard maps and draws generated land
+from the same height grid. Both renderers use the same save slot in this build.
+The standalone flat starter still ships only the three standard maps.
+
 ## A battle in a few lines
 
 `places` makes the land, `landOf` turns it into the grid the rules use, and
@@ -63,19 +76,30 @@ cannot do anything a player cannot.
 | --- | --- | --- |
 | `go` | `ids`, `x`, `y` | They walk there and do not look round |
 | `charge` | `ids`, `x`, `y` | They fight whatever they meet on the way |
+| `follow` | `ids`, `id` | Follow another friendly squad and wait if it dies |
 | `attack` | `ids`, `id` | They go after one target. A bomber drops its bombs on it |
 | `stop`, `hold`, `retreat` | `ids` | Stand, stand and never chase, or go home |
 | `gather` | `ids`, `at` | Engineers fetch wood or ore from square `at`, and carry on with the next one |
-| `build` | `ids`, `kind`, `x`, `y`, and `to` for a line of walls | Engineers put it up |
+| `build` | `ids`, `kind`, `x`, `y`, and `to` for a line of walls | Requires a living friendly engineer. A wall line can build only the affordable, valid sections |
 | `help` | `ids`, `id` | Engineers finish or repair a building |
 | `train`, `cancel`, `rally` | `id` and `kind`, `n`, or `x` and `y` | For a building that trains |
 | `study` | `tech` | Research, one at a time |
-| `sell` | `id` | Half the price back. All of it while it is being built, but not what levelling the ground cost |
+| `sell` | `id` | Half the base price back on completion, full base price during construction. Grading ore is refundable until work starts |
 
 `obey(battle, land, order)` carries out one order at once, also while time
 stands still, and returns `null` or the reason why not in plain words. Show
 that text. `unfit`, `locked`, `untrained` and `unready` give the same reasons
-before the player taps, so a grey button can say why it is grey.
+before the player taps, so a grey button can say why it is grey. A rejected
+command passed to `step` emits a `refused` event with the side, command name
+and reason. Use `quoteBuild(battle, land, side, kind, x, y, to)` for a preview
+with grading included. Read `total`, `count`, `why` and each site's `ok`.
+The optional endpoint `to` is an array of two coordinates for walls and
+sandbags. Check for a living crew separately. The Move only action always targets ground. Right-click cancels
+an armed action on the field or minimap.
+
+`encode` captures a detached snapshot. `count.made` includes the starting
+force and reinforcements. Use `count.trained` for completed production.
+Loading older saves subtracts the opening force to recover this counter.
 
 ```js
 import { makeRegion, playerStarts, TILE } from '@xcartridge/places'
@@ -112,6 +136,21 @@ three commanders: how often they decide, how large an army they wait for, and
 whether they raid, pull back and learn from what beat them. A level changes how
 well it thinks. It never gets free goods and never sees through the fog. The
 `seed` of the battle picks its character: steady, tanks first, or many soldiers.
+
+Set `battle.sides[1].mind.style` to 0 for balanced, 1 for armour or 2 for
+infantry when that side has a commander. Leave it unset for seeded selection.
+Append `?seed=5` to the starter URL to repeat a skirmish opening. The result
+screen shows the seed. Rematch keeps both seed and tactics.
+
+## Scenario objectives
+
+See `missions.js` in either starter. `reinforce(battle, land, side, kind, x, y)`
+returns the arriving squad or `null` if a nearby spawn is unavailable.
+The scenario sets the cost and population policy. The second mission uses
+two scripted waves in addition to the regular commander. Save the target ID
+and start tick with the game, then check them after each simulation step.
+`finishBattle(battle, winner)` accepts side 0 or 1, emits one `over` event
+and freezes the battle clock. The first result stands.
 
 ## Draw it
 
@@ -150,10 +189,10 @@ const { image, frames } = packPictures(pictures)     // A canvas, and where each
 - **`print(area)`** makes one large picture of the ground. This is why the flat
   sample has three maps and not an endless number of them.
 
-`bake.html` in the `rts` sample does all of this for a whole game: the ground,
-14 buildings in two colors, their ruins, trees, 960 pictures of soldiers, tanks
-from 16 sides. The result is under 3 MB, and the flat game opens in a third of
-a second.
+Run `npx xcartridge new my-art --rts --with-baker` to include `bake.html`
+and the medium-detail models for authoring. The baker captures the ground,
+buildings in two colours, ruins, trees, soldiers and vehicles. The default
+playable build uses the low-detail unit meshes at every graphics setting.
 
 ## One finger and a mouse
 

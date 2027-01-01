@@ -427,6 +427,11 @@ for games that run their own audio output.
   For a 3D game, `resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })` with `ratio(devicePixelRatio, innerWidth * innerHeight)` never
   draws more than about 2.6 million pixels, which a laptop can do, and may go under 1. Only a window so large that `least` needs more,
   such as a whole 4K screen, gets more. A window of 2000 by 1070 on a sharp screen has 7 million pixels otherwise.
+  Add `slowFrames: 10` to take a step down after ten consecutive frames slower than 15 FPS.
+  A single long stall still leaves the picture alone.
+- `menuAnimation(20)` limits decorative draws while menu input stays responsive.
+  Pass the frame time and reduced motion setting to `draw`. Call `invalidate()` when
+  the canvas changes size, the title reopens or new art arrives.
 - `stackLabel(taken, label, height)` moves a label up until it covers no other.
 - `idlePolicy(idleFps)` tells you when to skip a frame that would look the same.
 - `frameObjective(player, target, min, max)` keeps a target clear of your HUD,

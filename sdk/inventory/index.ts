@@ -12,6 +12,7 @@ export type Definition = {
 export type Rules = { capacity:number; catalog:Record<string,Definition>; vaultCapacity?:number }
 export type Action =
   | { type:'grant'|'buy'|'craft'; key:string; count?:number }
+  | { type:'consume'; key:string; count?:number; place?:Place|'any' }
   | { type:'store'|'withdraw'|'sell'|'salvage'|'unequip'|'upgrade'|'repair'|'lock'|'unlock'; id:number }
   | { type:'equip'; id:number; slot:string }
   | { type:'attach'|'detach'; id:number; part:number }
@@ -38,12 +39,19 @@ export function contents(s:Inventory, place:Place='bag') {
   const attached = mountedIds(s)
   return s.items.filter(i=>!i.slot && i.place===place && !attached.has(i.id))
 }
+/** Returns the total count of loose items with `key` in the bag, vault, or both (when `place` is omitted). */
+export function countOf(s:Inventory, key:string, place?:Place):number {
+  const attached = mountedIds(s)
+  let total = 0
+  for (const i of s.items) if (i.key===key && !i.slot && !attached.has(i.id) && (place===undefined || i.place===place)) total += i.count
+  return total
+}
 /** Returns a new inventory with the given cash and stock and no items. */
 export function emptyInventory(cash=0,stock:Bundle={}):Inventory {
   return {revision:0,serial:0,cash:integer(cash),stock:{...stock},items:[]}
 }
 /** Throws unless the inventory's ids, stacks, slots, attachments and capacity all obey the rules. */
-export function validateInventory(rules:Rules,s:Inventory) {
+export function validateInventory(rules:Rules,s:Inventory,checkCapacity=true) {
   integer(s.serial); integer(s.revision); integer(s.cash)
   valid(s.stock && typeof s.stock==='object' && !Array.isArray(s.stock) && Array.isArray(s.items),'Invalid inventory')
   for (const [k,n] of Object.entries(s.stock)) { definition(rules,k); integer(n) }
@@ -70,7 +78,146 @@ export function validateInventory(rules:Rules,s:Inventory) {
       sockets.add(kind); mounted.add(id)
     }
   }
-  for (const place of ['bag','vault'] as const) valid(contents(s,place).length<=capacity(rules,place),place+' full')
+  if (checkCapacity) for (const place of ['bag','vault'] as const) valid(contents(s,place).length<=capacity(rules,place),place+' full')
+}
+
+function applyAction(rules:Rules, s:Inventory, action:Action) {
+  const find = (id:number) => {
+    const item=s.items.find(i=>i.id===id)
+    valid(item,'Missing item')
+    return item
+  }
+  function pay(cost:number) { valid(s.cash>=integer(cost),'Insufficient funds'); s.cash-=cost }
+  function stock(key:string) {
+    valid(Object.hasOwn(s.stock,key),'Not traded')
+    return s.stock[key]
+  }
+  function receive(key:string,count:number,overflow:boolean) {
+    const d=definition(rules,key), limit=maxStack(d)
+    integer(count,1)
+    for (const place of ['bag','vault'] as const) {
+      if (place==='vault' && !overflow) break
+      const entries=contents(s,place)
+      for (const i of entries) if (i.key===key && !i.locked) {
+        const moved=Math.min(count,limit-i.count)
+        i.count+=moved; count-=moved
+        if (!count) return
+      }
+      const free=capacity(rules,place)-entries.length
+      for (let n=0;n<free && count;n++) {
+        valid(n<10000,'Excessive grant')
+        const moved=Math.min(limit,count)
+        s.items.push({id:++s.serial,key,count:moved,place,rank:0,durability:d.durability??0,parts:[]})
+        count-=moved
+      }
+      if (!count) return
+    }
+    valid(!count,'No storage space')
+  }
+  function consume(i:Stack, count:number) {
+    valid(i.count>=integer(count,1),'Missing quantity')
+    i.count-=count
+    if (!i.count) s.items=s.items.filter(x=>x.id!==i.id)
+  }
+  if ('key' in action) {
+    const d=definition(rules,action.key)
+    const count=integer(action.count??1,1)
+    if (action.type==='consume') {
+      const places: Place[] = action.place === 'any' ? ['bag', 'vault'] : [action.place ?? 'bag']
+      valid(places.every(p => p==='bag' || p==='vault'),'Unknown container')
+      let need=count
+      for (const place of places) {
+        for (const i of contents(s,place)) if (i.key===action.key && !i.locked && !i.parts.length) {
+          const used=Math.min(need,i.count)
+          consume(i,used); need-=used
+          if (!need) break
+        }
+        if (!need) break
+      }
+      valid(!need,'Missing quantity')
+      return
+    }
+    if (action.type==='buy') {
+      valid(d.buy!==undefined && stock(action.key)>=count,'Out of stock')
+      pay(integer(d.buy)*count)
+      s.stock[action.key]-=count
+    } else if (action.type==='craft') {
+      valid(d.recipe && Object.keys(d.recipe).length,'No recipe')
+      for (const [key,quantity] of Object.entries(d.recipe)) {
+        let need=integer(integer(quantity,1)*count,1)
+        // Upgraded and locked items are never ingredients. The player would lose them unasked.
+        for (const i of contents(s)) if (i.key===key && !i.rank && !i.locked && !i.parts.length && !definition(rules,key).protected) {
+          const used=Math.min(need,i.count)
+          consume(i,used); need-=used
+          if (!need) break
+        }
+        valid(!need,'Missing ingredient')
+      }
+    } else valid(action.type==='grant','Unknown action')
+    receive(action.key,count,action.type==='grant')
+  } else {
+    const i=find(action.id), d=definition(rules,i.key)
+    valid(!mountedIds(s).has(i.id),'Detach first')
+    valid(i.place===(action.type==='withdraw'?'vault':'bag'),'Wrong container')
+    switch(action.type) {
+      case 'store': case 'withdraw': {
+        valid(!i.slot,'Unequip first')
+        i.place=action.type==='store'?'vault':'bag'
+        for (const id of i.parts) find(id).place=i.place
+        break
+      }
+      case 'equip': {
+        valid(d.slots?.includes(action.slot) && (!d.durability || i.durability>0),'Incompatible or broken gear')
+        const previous=s.items.find(x=>x.slot===action.slot)
+        if (previous) delete previous.slot
+        i.slot=action.slot
+        break
+      }
+      case 'lock': i.locked=true; break
+      case 'unlock': delete i.locked; break
+      case 'unequip': valid(i.slot,'Not equipped'); delete i.slot; break
+      case 'attach': {
+        const part=find(action.part)
+        valid(part.place==='bag' && !part.slot && !mountedIds(s).has(part.id),'Part unavailable')
+        i.parts.push(part.id)
+        break
+      }
+      case 'detach':
+        valid(i.parts.includes(action.part),'Not attached')
+        i.parts=i.parts.filter(id=>id!==action.part)
+        break
+      case 'upgrade': {
+        const cost=d.upgrades?.[i.rank]
+        valid(cost!==undefined,'Maximum rank')
+        pay(cost); i.rank++
+        break
+      }
+      case 'wear':
+        valid(d.durability,'Not durable')
+        i.durability=Math.max(0,i.durability-integer(action.amount,1))
+        // Broken gear keeps its slot so a full bag cannot cancel wear.
+        break
+      case 'repair':
+        valid(d.durability && i.durability<d.durability,'No repair needed')
+        pay(d.durability-i.durability); i.durability=d.durability
+        break
+      case 'sell':
+        valid(!i.locked,'Unlock first')
+        valid(!d.protected && !i.slot && !i.parts.length && d.sell!==undefined,'Cannot sell')
+        s.cash=integer(s.cash+integer(d.sell))
+        s.stock[i.key]=integer(stock(i.key)+1)
+        consume(i,1)
+        break
+      case 'salvage':
+        valid(!i.locked,'Unlock first')
+        valid(!d.protected && d.salvage && Object.keys(d.salvage).length,'Cannot salvage')
+        consume(i,1)
+        // Removing the parent releases its named parts exactly once.
+        for (const [key,n] of Object.entries(d.salvage)) receive(key,n,true)
+        break
+      default: throw Error('Unknown action')
+    }
+  }
 }
 
 // Preview and commit share a detached transaction. Only trusted reward code
@@ -81,127 +228,7 @@ export function transact(rules:Rules, source:Inventory, action:Action, expected=
     validateInventory(rules,source)
     valid(expected===source.revision,'Stale inventory')
     const s = structuredClone(source)
-    const find = (id:number) => {
-      const item=s.items.find(i=>i.id===id)
-      valid(item,'Missing item')
-      return item
-    }
-    function pay(cost:number) { valid(s.cash>=integer(cost),'Insufficient funds'); s.cash-=cost }
-    function stock(key:string) {
-      valid(Object.hasOwn(s.stock,key),'Not traded')
-      return s.stock[key]
-    }
-    function receive(key:string,count:number,overflow:boolean) {
-      const d=definition(rules,key), limit=maxStack(d)
-      integer(count,1)
-      for (const place of ['bag','vault'] as const) {
-        if (place==='vault' && !overflow) break
-        const entries=contents(s,place)
-        for (const i of entries) if (i.key===key && !i.locked) {
-          const moved=Math.min(count,limit-i.count)
-          i.count+=moved; count-=moved
-          if (!count) return
-        }
-        const free=capacity(rules,place)-entries.length
-        for (let n=0;n<free && count;n++) {
-          valid(n<10000,'Excessive grant')
-          const moved=Math.min(limit,count)
-          s.items.push({id:++s.serial,key,count:moved,place,rank:0,durability:d.durability??0,parts:[]})
-          count-=moved
-        }
-        if (!count) return
-      }
-      valid(!count,'No storage space')
-    }
-    function consume(i:Stack, count:number) {
-      valid(i.count>=integer(count,1),'Missing quantity')
-      i.count-=count
-      if (!i.count) s.items=s.items.filter(x=>x.id!==i.id)
-    }
-    if ('key' in action) {
-      const d=definition(rules,action.key)
-      const count=integer(action.count??1,1)
-      if (action.type==='buy') {
-        valid(d.buy!==undefined && stock(action.key)>=count,'Out of stock')
-        pay(integer(d.buy)*count)
-        s.stock[action.key]-=count
-      } else if (action.type==='craft') {
-        valid(d.recipe && Object.keys(d.recipe).length,'No recipe')
-        for (const [key,quantity] of Object.entries(d.recipe)) {
-          let need=integer(integer(quantity,1)*count,1)
-          // Upgraded and locked items are never ingredients. The player would lose them unasked.
-          for (const i of contents(s)) if (i.key===key && !i.rank && !i.locked && !i.parts.length && !definition(rules,key).protected) {
-            const used=Math.min(need,i.count)
-            consume(i,used); need-=used
-            if (!need) break
-          }
-          valid(!need,'Missing ingredient')
-        }
-      } else valid(action.type==='grant','Unknown action')
-      receive(action.key,count,action.type==='grant')
-    } else {
-      const i=find(action.id), d=definition(rules,i.key)
-      valid(!mountedIds(s).has(i.id),'Detach first')
-      valid(i.place===(action.type==='withdraw'?'vault':'bag'),'Wrong container')
-      switch(action.type) {
-        case 'store': case 'withdraw': {
-          valid(!i.slot,'Unequip first')
-          i.place=action.type==='store'?'vault':'bag'
-          for (const id of i.parts) find(id).place=i.place
-          break
-        }
-        case 'equip': {
-          valid(d.slots?.includes(action.slot) && (!d.durability || i.durability>0),'Incompatible or broken gear')
-          const previous=s.items.find(x=>x.slot===action.slot)
-          if (previous) delete previous.slot
-          i.slot=action.slot
-          break
-        }
-        case 'lock': i.locked=true; break
-        case 'unlock': delete i.locked; break
-        case 'unequip': valid(i.slot,'Not equipped'); delete i.slot; break
-        case 'attach': {
-          const part=find(action.part)
-          valid(part.place==='bag' && !part.slot && !mountedIds(s).has(part.id),'Part unavailable')
-          i.parts.push(part.id)
-          break
-        }
-        case 'detach':
-          valid(i.parts.includes(action.part),'Not attached')
-          i.parts=i.parts.filter(id=>id!==action.part)
-          break
-        case 'upgrade': {
-          const cost=d.upgrades?.[i.rank]
-          valid(cost!==undefined,'Maximum rank')
-          pay(cost); i.rank++
-          break
-        }
-        case 'wear':
-          valid(d.durability,'Not durable')
-          i.durability=Math.max(0,i.durability-integer(action.amount,1))
-          // Broken gear keeps its slot so a full bag cannot cancel wear.
-          break
-        case 'repair':
-          valid(d.durability && i.durability<d.durability,'No repair needed')
-          pay(d.durability-i.durability); i.durability=d.durability
-          break
-        case 'sell':
-          valid(!i.locked,'Unlock first')
-          valid(!d.protected && !i.slot && !i.parts.length && d.sell!==undefined,'Cannot sell')
-          s.cash=integer(s.cash+integer(d.sell))
-          s.stock[i.key]=integer(stock(i.key)+1)
-          consume(i,1)
-          break
-        case 'salvage':
-          valid(!i.locked,'Unlock first')
-          valid(!d.protected && d.salvage && Object.keys(d.salvage).length,'Cannot salvage')
-          consume(i,1)
-          // Removing the parent releases its named parts exactly once.
-          for (const [key,n] of Object.entries(d.salvage)) receive(key,n,true)
-          break
-        default: throw Error('Unknown action')
-      }
-    }
+    applyAction(rules, s, action)
     s.revision++
     validateInventory(rules,s)
     return {ok:true,state:s}
@@ -253,16 +280,25 @@ export function sortedContents(rules:Rules,s:Inventory,place:Place='bag',by:'nam
 }
 
 // Stage dismantling, crafting and equipment changes together. Never expose a
-// partially applied inventory if a later step fails.
-export function transactBatch(rules:Rules,source:Inventory,steps:Action[],expected=source.revision){
- if(expected!==source.revision||!steps.length)return {ok:false as const,state:source,reason:'Empty or stale batch'}
- let state=source
- for(const action of steps){
-  const result=transact(rules,state,action)
-  if(!result.ok)return {ok:false as const,state:source,reason:result.reason}
-  state=result.state
- }
- return {ok:true as const,state}
+// partially applied inventory if a later step fails. Each step is checked for
+// legality immediately while aggregate bag/vault capacity is checked once at the
+// end so full-bag swaps (e.g. unequip+store, withdraw+equip) succeed cleanly.
+export function transactBatch(rules:Rules,source:Inventory,steps:Action[],expected=source.revision):
+  {ok:true; state:Inventory} | {ok:false; reason:string; state:Inventory} {
+  if(expected!==source.revision||!steps.length)return {ok:false,state:source,reason:'Empty or stale batch'}
+  try {
+    validateInventory(rules,source)
+    const state=structuredClone(source)
+    for(const action of steps){
+      applyAction(rules,state,action)
+      validateInventory(rules,state,false)
+    }
+    state.revision++
+    validateInventory(rules,state,true)
+    return {ok:true,state}
+  } catch(error) {
+    return {ok:false,state:source,reason:error instanceof Error ? error.message : 'Invalid transaction'}
+  }
 }
 
 // Resolve a design against today's owned items. A partial design touches only

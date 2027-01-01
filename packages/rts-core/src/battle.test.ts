@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUND, HOUSES, RULES, SQUADS, TECHS, decode, encode, groundwork, locked, makeBattle, obey, powerOf, roomOf, seenBy, step, unfit, wayTo } from './index.js'
+import { GROUND, HOUSES, RULES, SQUADS, TECHS, decode, encode, finishBattle, reinforce, groundwork, quoteBuild, locked, makeBattle, obey, powerOf, roomOf, seenBy, step, unfit, wayTo } from './index.js'
 import type { Battle, HouseKind, Land, Squad, SquadKind } from './index.js'
 
 // A field of 60 by 44 with a wood and a rock beside each start, and a ridge of rock across the middle with one gap.
@@ -161,5 +161,80 @@ describe('moving and fighting', () => {
   })
   it('ends when a command post falls', () => {
     const land = field(), s = alone(land); s.houses.find(b => b.side === 1)!.hp = 0; step(s, land); expect(s.won).toBe(0); const t = s.squads.map(q => q.x); step(s, land); expect(s.squads.map(q => q.x)).toEqual(t)
+  })
+})
+
+describe('orders, results and scenario support', () => {
+  it('requires living friendly engineers and refunds grading only before work starts', () => {
+    const land = field({ hill: true }), s = alone(land), me = s.sides[0]!, [dead, live] = crew(s)
+    me.seen.fill(1)
+    s.squads.find(q => q.id === dead)!.hp = 0
+    const build = (ids: number[], kind = 'power') => obey(s, land, { side: 0, type: 'build', args: { ids, kind, x: 22, y: 11, to: [26, 11] } })
+    const start = encode(s)
+    for (const ids of [[], [999], [dead!], crew(s, 1), [s.squads[3]!.id]]) {
+      expect(build(ids)).toMatch(/engineers/)
+      expect(build(ids, 'wall')).toMatch(/engineers/)
+    }
+    expect(encode(s)).toEqual(start)
+    const extra = groundwork(s, land, 'power', 22, 11).ore
+    const cost = extra + HOUSES.power.cost.ore!
+    me.ore = cost - 1
+    expect(build([live!])).toMatch(/ore/)
+    expect(s.houses.length).toBe(2)
+    me.ore++
+    expect(build([live!])).toBeNull()
+    expect(me.ore).toBe(0)
+    const sell = () => obey(s, land, { side: 0, type: 'sell', args: { id: s.houses.at(-1)!.id } })
+    expect(sell()).toBeNull()
+    expect(me.ore).toBe(cost)
+    expect(build([live!])).toBeNull()
+    run(s, land, 40, () => !s.houses.at(-1)!.deposit)
+    expect(s.houses.at(-1)!.rough).toBeGreaterThan(0)
+    expect(sell()).toBeNull()
+    expect(me.ore).toBe(cost - extra)
+  })
+  it('quotes the exact affordable sections of a wall and charges once', () => {
+    const land = field(), s = alone(land), me = s.sides[0]!
+    me.seen.fill(2); me.ore = 29
+    const quote = quoteBuild(s, land, 0, 'wall', 15, 3, [20, 3])
+    expect(quote.sites.filter(t => t.ok).map(t => t.x)).toEqual([15, 18])
+    expect(quote.total.ore).toBe(20)
+    expect(me.ore).toBe(29)
+    const cmd = { side: 0, type: 'build', args: { ids: crew(s), kind: 'wall', x: 15, y: 3, to: [20, 3] } }
+    expect(obey(s, land, cmd)).toBeNull()
+    expect(me.ore).toBe(9)
+    expect(s.houses.filter(h => h.kind === 'wall').map(h => h.x)).toEqual([15, 18])
+    step(s, land, [cmd])
+    expect(s.events).toContainEqual(expect.objectContaining({ is: 'refused', command: 'build', reason: 'Needs 1 more ore' }))
+  })
+  it('detaches snapshots, migrates old counts and stops on the first result', () => {
+    const land = field(), s = alone(land), old = encode(s)
+    expect(obey(s, land, { side: 0, type: 'train', args: { id: s.houses[0]!.id, kind: 'engineers' } })).toBeNull()
+    run(s, land, 11)
+    expect(old.houses[0]!.queue).toHaveLength(0)
+    expect(old.sides[0]!.count.trained).toBe(0)
+    expect(s.sides[0]!.count.trained).toBe(1)
+    const legacy = JSON.parse(JSON.stringify(encode(s)))
+    delete legacy.sides[0].count.trained
+    expect(decode(legacy, land).sides[0]!.count.trained).toBe(1)
+    finishBattle(s, 0)
+    const end = encode(s)
+    finishBattle(s, 1); run(s, land, 8)
+    expect(s.events.filter(e => e.is === 'over')).toEqual([{ is: 'over', won: 0, tick: end.tick }])
+    expect(encode(s)).toEqual(end)
+    expect(reinforce(s, land, 0, 'rifles', 10, 20)).toBeNull()
+  })
+  it('follows a friendly escort, then waits if the escort dies', () => {
+    const land = field(), s = alone(land), leader = s.squads[3]!
+    const q = reinforce(s, land, 0, 'engineers', 25, 13)!
+    expect(s.sides[0]!.count.trained).toBe(0)
+    const follow = (id: number) => obey(s, land, { side: 0, type: 'follow', args: { ids: [q.id], id } })
+    expect(follow(q.id)).toBeTruthy()
+    expect(follow(s.squads.at(-2)!.id)).toBeTruthy()
+    expect(follow(leader.id)).toBeNull()
+    run(s, land, 20)
+    expect(Math.hypot(q.x - leader.x, q.y - leader.y)).toBeLessThan(4)
+    leader.hp = 0; step(s, land)
+    expect(q.order.do).toBe('stand')
   })
 })

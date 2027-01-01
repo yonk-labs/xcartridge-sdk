@@ -1,4 +1,4 @@
-import {debug,input,runtime,storage,ui} from './sdk.js'
+import {debug,input,release,runtime,storage,ui} from './sdk.js'
 export const $=selector=>document.querySelector(selector)
 export const manifest=await (await fetch('./game.manifest.json')).json()
 export function board(size,action){
@@ -14,7 +14,7 @@ export function canvas(width,height){
 export const rulesOf=game=>({
   init:game.init,decode:s=>s,encode:s=>s,project:s=>s,
   step(s,commands,dt){
-    if(commands[0]?.type==='restart')return game.init(103)
+    if(commands[0]?.type==='restart')return game.restart?.(s)??game.init(103)
     return game.update(s,commands[0],dt)
   }
 })
@@ -29,7 +29,7 @@ export async function play(game){
     const device=input.connectedPad()?'pad':matchMedia('(pointer:coarse)').matches?'touch':'keys'
     $('#goal').textContent=game.goal+(game.tip&&device!=='touch'?' '+buttons.text(game.tip,device):'')
   }
-  tip();buttons.onChange(tip);addEventListener('gamepadconnected',tip)
+  tip();buttons.onChange(tip);addEventListener('gamepadconnected',tip);addEventListener('gamepaddisconnected',tip)
   let slot,old,damaged=false,revision=0,blocked=false
   try{
     slot=await storage.openSlot(manifest.id,'main',indexedDB,{keep:2,every:10})
@@ -48,54 +48,54 @@ export async function play(game){
       if(!confirm('This save cannot be opened. Start again? The old one is kept.'))throw Error('Kept')
       revision=await storage.startOver(slot,gameLoop, revision)
       $('#save').textContent='Saved · '+revision
-    }catch{slot=null;$('#save').textContent='Session only'}
+    }catch{slot?.close();slot=null;$('#save').textContent='Session only'}
   }
   try{gameLoop=runtime.createRuntime(manifest,rulesOf(game),103,old??undefined)}
   catch(error){if(!old)throw error;await renew()}
   // Null unless the page was opened with ?log or ?debug.
   const recorder=debug.createRecorder({id:manifest.id,build:manifest.version})
-  let writing=false,dirty=false
-  async function save(){
-    if(!slot||blocked)return
-    dirty=true
-    if(writing)return
-    writing=true
-    try{
-      while(dirty){
-        dirty=false
-        const result=await slot.commit(gameLoop.snapshot(revision+1),revision)
-        if(result!=='ok'){
-          blocked=true
-          pause()
-          $('#save').textContent='Stale tab · reload'
-          return
-        }
-        $('#save').textContent='Saved · '+(++revision)
-      }
-    }catch(error){recorder?.error(error);$('#save').textContent='Could not save'}
-    finally{writing=false}
-  }
-  let controls
+  let controls,ended=false,waiting=false,savedTick=gameLoop.tick
+  const saves=storage.createSaveQueue({
+    slot,snapshot:()=>gameLoop.snapshot(revision+1),
+    saved(next){
+      savedTick=next.tick
+      revision=next.revision
+      $('#save').textContent='Saved · '+revision
+    },
+    conflict(){
+      blocked=true
+      pause()
+      draw()
+      $('#save').textContent='Saved in another tab'
+    },
+    error(error){recorder?.error(error);$('#save').textContent='Could not save'}
+  })
+  // The first draw can still refuse an old state and switch to session-only play.
+  const save=()=>slot&&saves.save()
   function draw(){
     const state=gameLoop.view()
-    const message=game.draw(state)
+    ended=!!game.finished?.(state)
+    waiting=!!game.waiting?.(state)
+    const message=game.draw(state,!!gameLoop.paused)
     if($('#status').textContent!==message)$('#status').textContent=message
-    $('#stage').inert=!!gameLoop.paused
-    $('nav').inert=!!gameLoop.paused
+    if($('#stage').inert!==!!gameLoop.paused)$('#stage').inert=!!gameLoop.paused
+    $('nav').inert=!!gameLoop.paused||ended
     $('#restart').disabled=!!gameLoop.paused
-    $('#pause').textContent=gameLoop.paused?'Resume':'Pause'
+    const label=blocked?'Reload':gameLoop.paused?'Resume':'Pause'
+    if($('#pause').textContent!==label)$('#pause').textContent=label
   }
   function pause(){
     if(gameLoop.paused)return
-    controls?.clear();gameLoop.pause();draw();save()
+    controls?.clear();gameLoop.pause();draw()
+    if(!blocked&&gameLoop.tick!==savedTick)save()
   }
   $('#pause').onclick=()=>{
-    if(blocked)return
+    if(blocked)return location.reload()
     if(!gameLoop.paused)return pause()
     gameLoop.resume();draw()
   }
   function act(type,args){
-    if(gameLoop.paused)return
+    if(gameLoop.paused||blocked||(ended&&type!=='restart'))return
     gameLoop.enqueue({type,args,tick:gameLoop.tick+1,seq:0})
     gameLoop.step();draw();save()
   }
@@ -110,7 +110,7 @@ export async function play(game){
   }
   // A game with held buttons reads keys and pad every frame. Its own name for an action is what gets saved.
   const as=name=>game.commands?.[name]??name
-  if(game.controls)controls=input.bindInput($('nav'),game.controls,buttons.keys,()=>!gameLoop.paused&&!$('dialog[open]'))
+  if(game.controls)controls=input.bindInput($('nav'),game.controls,buttons.keys,()=>!ended&&!gameLoop.paused&&!$('dialog[open]'))
   // In the other games a key or pad button presses the button on screen with the same name.
   input.listen(buttons,{
     go(name,event){
@@ -130,21 +130,29 @@ export async function play(game){
   if(recorder){recorder.attach(gameLoop);debug.recorderPanel(recorder)}
   let lastSave=0
   function frame(now){
-    controls?.pollPad(input.connectedPad(),buttons.pad)
-    if(!gameLoop.paused&&!game.finished(gameLoop.view())){
+    if(!gameLoop.paused&&!ended)controls?.pollPad(input.connectedPad(),buttons.pad)
+    // A fighter can also start from a key or pad while its clock is stopped.
+    if(waiting&&game.startWith&&!gameLoop.paused){
+      const button=controls.flush().button
+      if(game.startWith.includes(button))act(as(button))
+    }
+    if(!gameLoop.paused&&!ended&&!waiting){
       const steps=gameLoop.frame(now,tick=>{
         const {move,button}=controls?.flush()??{move:[]}
         gameLoop.enqueue({tick,seq:0,type:'frame',args:(button?[...move,button]:move).filter(a=>a!=='pause').map(as)})
       })
       if(steps){
         draw()
-        if(now-lastSave>=2000||game.finished(gameLoop.view())){lastSave=now;save()}
+        if(now-lastSave>=2000||ended||waiting){lastSave=now;save()}
       }
     }
     requestAnimationFrame(frame)
   }
   if(fixed)requestAnimationFrame(frame)
-  if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{$('#save').textContent='Offline cache unavailable'})
+  release.updateButton({
+    host:$('footer'),when:()=>!!gameLoop.paused||ended,
+    save:()=>!slot||blocked||saves.flush()
+  }).catch(()=>{$('#save').textContent='Offline cache unavailable'})
 }
 
 // Static controls preserve keyboard focus while results change.

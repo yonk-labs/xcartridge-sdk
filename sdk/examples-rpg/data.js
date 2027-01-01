@@ -130,7 +130,7 @@ export const FRIENDS = {
 
 // A branch is a line of three, then one of two. `skill` teaches a skill, `mods` change numbers for good.
 const branch = (owner, name, nodes) => nodes.map((n, i) => ({ owner, branch: name, cost: i > 2 ? 2 : 1, minLevel: [1, 2, 4, 7, 7][i],
-  requires: i ? [nodes[Math.min(i, 3) - 1].id] : [], mods: [], ...n, ...(i > 2 && { not: nodes[7 - i].id }) }))
+  requires: i ? [nodes[Math.min(i, 3) - 1].id] : [], mods: [], ...n, ...(i > 2 && { excludes: [nodes[7 - i].id] }) }))
 export const TREE = [
   ...branch('warden', 'Wall', [
     { id: 'thick', name: 'Thick Skin', mods: [mul('maxHp', 1.15), add('defense', 2)] }, { id: 'wall', skill: 'wall' },

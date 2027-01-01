@@ -119,7 +119,7 @@ export function player({ R, F, W, D }, run, memo, style = 'sensible') {
 // `lanternAhead(...)` plays on quickly without the screen.
 const teach = code => {
   window.lanternReady = (async () => {
-    const [R, F, W, D, { storage, places }] = await Promise.all(['rules', 'fight', 'world', 'data', 'sdk'].map(f => import(`./${f}.js`))), kit = { R, F, W, D }, player = new Function('return (' + code + ')')()
+    const [R, F, W, D, { storage, places }] = await Promise.all(['rules', 'fight', 'world', 'data', 'sdk'].map(f => import(/* @vite-ignore */ `./${f}.js`))), kit = { R, F, W, D }, player = new Function('return (' + code + ')')()
     const manifest = await (await fetch('./game.manifest.json')).json()
     let memo = {}, hand = null, moves = -1, since = 0
     // A finger can only touch what is on the screen and not under a panel. Browsers move a finger that lands beside a
@@ -205,6 +205,7 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   await page.waitForFunction(() => navigator.serviceWorker.controller)
   // Every live control is on the screen and nothing covers it.
   const check = async name => {
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#curtain')).visibility === 'hidden') // it fades for a moment
     await layout()
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && !b.disabled).flatMap(b => {
       const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
@@ -319,6 +320,9 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   await play((s, hand) => { if (hand.type === 'act' && hand.sel.plan === 'act') return page.evaluate(() => { document.querySelector('#info').textContent.length > 8 && window.told.push(document.querySelector('#info').textContent) }).then(() => false); return s.run.won > 0 && !s.run.fight })
   assert.equal(promises, 0); assert.ok((await page.evaluate(() => window.told.length)) > 1, 'the panel explains each blow')
   await page.waitForTimeout(300); await check('09-won')
+  // A promotion opens the talent picker after the victory animation. Finish choosing
+  // before tapping Pause, including when the picker opened during the screenshot.
+  await play((s, hand) => !hand.busy && hand.screen === 'play' && hand.type !== 'learn')
 
   // ---- Pause, then reload, also without a network ----
   await page.locator('#pause').tap(); await screen('paused')

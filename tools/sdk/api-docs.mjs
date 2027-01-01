@@ -25,6 +25,14 @@ function note(symbol, node) {
   }
   return flat(text).match(/^.*?[.!?](?=\s|$)/)?.[0] ?? flat(text)
 }
+// TypeScript assigns internal names like __0 to destructured parameters.
+function parameterName(parameter) {
+  const decl = parameter.valueDeclaration
+  const name = decl?.name && ts.isBindingPattern(decl.name)
+    ? (ts.isArrayBindingPattern(decl.name) ? 'values' : 'options')
+    : parameter.name
+  return name + (decl?.questionToken || decl?.initializer ? '?' : '')
+}
 const rows = []
 let undocumented = 0
 for (const name of Object.keys(modules)) {
@@ -38,9 +46,9 @@ for (const name of Object.keys(modules)) {
     if (symbol.flags & ts.SymbolFlags.Value) {
       const type = checker.getTypeOfSymbolAtLocation(symbol, node)
       const signature = type.getCallSignatures()[0]
-      const generics = signature?.typeParameters?.length ? `<${signature.typeParameters.map(t => t.label).join(', ')}>` : ''
+      const generics = signature?.typeParameters?.length ? `<${signature.typeParameters.map(t => checker.typeToString(t)).join(', ')}>` : ''
       const text = signature
-        ? `${label}${generics}(${signature.parameters.map(p => p.name + (p.valueDeclaration && (p.valueDeclaration.questionToken || p.valueDeclaration.initializer) ? '?' : '')).join(', ')})`
+        ? `${label}${generics}(${signature.parameters.map(parameterName).join(', ')})`
         : symbol.flags & ts.SymbolFlags.Class ? `class ${label}` : label
       if (!doc) undocumented++
       values.push(`| \`${text.replaceAll('|', '\\|')}\` | ${doc.replaceAll('|', '\\|')} |`)
@@ -49,9 +57,9 @@ for (const name of Object.keys(modules)) {
   const needs = modules[name].dependencies?.map(d => `\`${d}\``).join(', ')
   rows.push(`## ${name}\n\n\`import { … } from '@xcartridge/${name}'\`${needs ? ` · needs ${needs}` : ''}\n\n| Export | What it does |\n| --- | --- |\n${values.sort().join('\n')}\n${types.length ? `\nTypes: ${types.sort().join(', ')}\n` : ''}`)
 }
-const page = `# API reference\n\nGenerated from the source for SDK ${version} by \`npm run docs:api\`. Do not edit by hand.\nFull parameter types ship as \`.d.ts\` files with every package.\n\n${Object.keys(modules).map(n => `[${n}](#${n})`).join(' · ')}\n\n${rows.join('\n')}`
+const page = `# API reference\n\nGenerated from the source for SDK ${version} by \`node tools/sdk/api-docs.mjs\`. Do not edit by hand.\nFull parameter types ship as \`.d.ts\` files with every package.\n\n${Object.keys(modules).map(n => `[${n}](#${n})`).join(' · ')}\n\n${rows.join('\n')}`
 const out = 'sdk/docs/api.md'
 if (process.argv.includes('--check')) {
-  if (!existsSync(out) || readFileSync(out, 'utf8') !== page) { console.error('sdk/docs/api.md is stale. Run npm run docs:api.'); process.exit(1) }
+  if (!existsSync(out) || readFileSync(out, 'utf8') !== page) { console.error('sdk/docs/api.md is stale. Run node tools/sdk/api-docs.mjs.'); process.exit(1) }
 } else writeFileSync(out, page)
 console.log(`${Object.keys(modules).length} modules, ${undocumented} exports without a description`)

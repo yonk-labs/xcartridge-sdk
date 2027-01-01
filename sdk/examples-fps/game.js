@@ -9,7 +9,7 @@ const manifest = await (await fetch('./game.manifest.json')).json()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 // ---- Saves ----
-let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, blocked = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
   ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, station, 1, old))) // An older copy only counts when these rules can open it.
@@ -18,25 +18,18 @@ try {
 const note = (text, bad = false) => { if ($('save').textContent !== text) $('save').textContent = text; $('save').classList.toggle('bad', bad) }
 note(!slot ? 'This browser cannot save here' : damaged ? (saved ? 'Save was damaged · went back to an older one' : 'Save was damaged · started again') : '')
 
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        note('Open in another tab · reload to play here', true)
-        if (screen === 'play') pause()
-        return
-      }
-      revision++
-      if (!lost) note('Saved')
-    }
-  } catch (error) { dirty = true; recorder?.error(error); note('Could not save', true) }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; if (!lost) note('Saved') },
+  conflict() {
+    blocked = true
+    note('Open in another tab · reload to play here', true)
+    if (screen === 'play') pause()
+  },
+  error(error) { recorder?.error(error); note('Could not save', true) },
+})
+const save = saves.save
 
 const seed = () => Math.floor(Math.random() * 2 ** 31)
 let game
@@ -94,8 +87,8 @@ for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => noise.
 
 // ---- Screens. The game clock only runs on 'play'. ----
 let screen = 'title', lost = false, behind = 'title', state = game.view(), before = state, seenTick = game.tick, paint = null
-const quality = rendercanvas.resolutionController(2)
-const fit = () => { paint?.resize(quality.ratio(2)); if (screen !== 'play') still(); if (!$('chart').hidden) chart() }
+const quality = rendercanvas.resolutionController(2, 45, { least: 0.75, pixels: 2.6e6, slowFrames: 10 })
+const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight)); if (screen !== 'play') still(); if (!$('chart').hidden) chart() }
 function show(next, focus) {
   screen = document.body.dataset.screen = next
   document.body.classList.toggle('art', !state.run || next === 'title' || next === 'levels' || (next === 'settings' && behind === 'title'))
@@ -264,7 +257,7 @@ const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fi
 keyLine(); buttons.onChange(keyLine)
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pause(); if (dirty) save() }
+  if (document.hidden) { pause(); if (saves.dirty) void saves.flush() }
   noise.quiet(document.hidden || screen === 'paused')
 })
 addEventListener('resize', fit)
@@ -429,6 +422,6 @@ try {
   if ($('play').textContent === 'Loading…') $('play').textContent = 'Could not load. Reload to try again.'
 }
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available', true))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || save() }).catch(() => note('Offline play is not available', true))
 // For the browser tests and the console.
 window.signalStation = { view: () => game.view(), screen: () => screen, world: () => worldOf(state.run), tick: () => game.tick, picture: () => paint?.info }

@@ -23,7 +23,7 @@ export function title(s, { won, sound, note, refused }) {
   return `<div class="cover"><h1>Stone Pass</h1><p>Eight battles. One road over the mountain.</p>
     <nav>${going ? button(`Continue<small>${where(s)}</small>`, 'continue', { cls: 'main' }) : ''}
     ${button('New campaign', 'levels', { cls: going ? '' : 'main' })}
-    ${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}</nav>
+    <button type="button" data-replays>Replays</button>${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}</nav>
     ${won.length ? `<p class="won">Won on ${won.map(([level, medals]) => `${LEVELS[level].name} (${medals} of 24 medals)`).join(', ')}</p>` : ''}
     ${note ? `<p class="note">${note}</p>` : ''}</div>`
 }
@@ -97,7 +97,7 @@ export function report(s) {
     ${r.won ? `<p>${map.after}</p><ul class="medals">${medal(true, 'Won')}${medal(r.clean, 'Nobody fell')}${medal(r.quick, 'By round ' + map.par)}</ul>
       <p class="tip">+${r.supplies} supplies: 3 for the win and 1 for each extra medal.</p>` : `<p>${r.last ? 'There is nobody left to carry the banner.' : `The squad falls back to camp. Second chances left: ${s.banners}. You can change the squad and try again.`}</p>`}
     ${r.joined ? `<div class="who joined">${face(r.joined, 84)}<div><b>${CLASSES[r.joined].name} the ${CLASSES[r.joined].job.toLowerCase()} joins you.</b><p>${CLASSES[r.joined].text}</p></div></div>` : ''}
-    <ul class="heroes">${r.heroes.map(h => `<li class="hero">${face(h.id, 44)}<div><b>${CLASSES[h.id].name}</b><p>${h.dead ? 'Died in the pass.' : h.bench ? `Rested and healed. +${h.xp} experience.` : `${r.fell.includes(h.id) ? 'Fell. Badly hurt.' : h.hurt ? `Still hurt: ${h.hurt} health missing.` : 'In good health.'} ${h.kills ? `Beat ${h.kills}. ` : ''}+${h.xp} experience.`}</p></div></li>`).join('')}</ul></div>
+    <button type="button" data-replays>Review game</button><ul class="heroes">${r.heroes.map(h => `<li class="hero">${face(h.id, 44)}<div><b>${CLASSES[h.id].name}</b><p>${h.dead ? 'Died in the pass.' : h.bench ? `Rested and healed. +${h.xp} experience.` : `${r.fell.includes(h.id) ? 'Fell. Badly hurt.' : h.hurt ? `Still hurt: ${h.hurt} health missing.` : 'In good health.'} ${h.kills ? `Beat ${h.kills}. ` : ''}+${h.xp} experience.`}</p></div></li>`).join('')}</ul></div>
     <footer class="go">${button(r.last ? 'See how it ends' : 'To camp', 'next', { cls: 'main' })}</footer>`
 }
 
@@ -108,5 +108,5 @@ export function over(s) {
     <ul class="purse"><li><b>${s.medals}</b>of 24 medals</li><li><b>${LEVELS[s.level].name}</b>difficulty</li><li><b>${alive(s).length}</b>of ${s.heroes.length} heroes alive</li></ul>
     <div class="faces">${s.heroes.map(h => `<span class="${h.dead ? 'gone' : ''}">${face(h.id, 56)}${CLASSES[h.id].name}</span>`).join('')}</div>
     <p>${CLASSES[best.id].name} beat the most foes: ${best.kills}.${won && s.level !== 'hard' ? ' Ready for a harder road?' : ''}</p>
-    <nav>${button('New campaign', 'levels', { cls: 'main' })}${button('Title', 'title')}</nav></div>`
+    <nav><button type="button" data-replays>Review game</button>${button('New campaign', 'levels', { cls: 'main' })}${button('Title', 'title')}</nav></div>`
 }

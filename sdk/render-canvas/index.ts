@@ -2,16 +2,18 @@
 // frame boundary. A screen shows when a frame was late, never how much room was left, so nothing here climbs past the
 // budget to find out. If the lowest ratio is no faster, the screen itself is slow (30 Hz to save power, or 50 Hz). That
 // pace then counts as healthy and sharpness comes back. Anything well below that pace still lowers the ratio.
-export function resolutionController(maxDpr = 2, windowSize = 45, { least = 1, pixels = Infinity }: {
+export function resolutionController(maxDpr = 2, windowSize = 45, { least = 1, pixels = Infinity, slowFrames = 0 }: {
   /** The lowest ratio it may go to. Below 1 a picture is softer than the screen, which a drawn 3D scene can stand. */
   least?: number
   /** About how many pixels to draw at most, unless `least` needs more. Give `ratio` the size of the canvas too, and a large window gets a lower ratio. */
   pixels?: number
+  /** Optional shorter response to consecutive frames slower than 15 FPS. Zero uses only the normal window. */
+  slowFrames?: number
 } = {}) {
-  if (!Number.isFinite(maxDpr) || maxDpr < 1 || !Number.isSafeInteger(windowSize) || windowSize < 1 || !(least > 0 && least <= 1) || !(pixels > 0))
+  if (!Number.isFinite(maxDpr) || maxDpr < 1 || !Number.isSafeInteger(windowSize) || windowSize < 1 || !(least > 0 && least <= 1) || !(pixels > 0) || !Number.isSafeInteger(slowFrames) || slowFrames < 0)
     throw Error('Invalid resolution policy')
   const cap = Math.min(2,maxDpr)
-  let dpr = cap, top = cap, frames = 0, sum = 0, healthy = 0, late = 0, before = 0, pace = 0, wait = 3, climbed = false, lowered = false
+  let dpr = cap, top = cap, slow = 0, frames = 0, sum = 0, healthy = 0, late = 0, before = 0, pace = 0, wait = 3, climbed = false, lowered = false
   return {
     /** The ratio to use on a screen of this pixel ratio. `area` is the width times the height of the canvas in CSS pixels. */
     ratio(device: number, area?: number) {
@@ -27,8 +29,13 @@ export function resolutionController(maxDpr = 2, windowSize = 45, { least = 1, p
       if (!Number.isFinite(ms) || ms <= 0) return false
       // One long stall, such as coming back to the tab, is not a trend.
       sum += Math.min(ms,50)
-      if (++frames < windowSize) return false
-      const mean = sum / frames
+      frames++
+      slow = ms > 1000 / 15 ? slow + 1 : 0
+      // At five FPS a 45-frame window takes nine seconds. Count only consecutive stalls.
+      const urgent = slowFrames > 0 && slow >= slowFrames && dpr > least
+      if (frames < windowSize && !urgent) return false
+      const mean = urgent ? 50 : sum / frames
+      if (urgent) slow = 0
       const prev = dpr
       frames = sum = 0
       if (mean < 17.2) pace = 0
@@ -63,6 +70,22 @@ export function idlePolicy(idleFps = 0) {
     return true
   }
 }
+/** Limit animation behind a menu while input still runs every frame. In reduced motion
+ *  draw once. Call invalidate after a resize, a scene change or new art arriving. */
+export function menuAnimation(fps = 20) {
+  const due = idlePolicy(fps)
+  let dirty = true, wasStill = false
+  return {
+    invalidate() { dirty = true },
+    draw(now: number, still: boolean) {
+      const changed = dirty || still !== wasStill
+      dirty = false
+      wasStill = still
+      return still ? changed : due(now, false, changed)
+    },
+  }
+}
+
 /** Moves a centred label up until it covers none already in `taken`, adds it there and returns its y. Start with an
  *  empty `taken` for each frame or burst. */
 export function stackLabel(taken: { x: number; y: number; width: number }[], label: { x: number; y: number; width: number }, height: number) {

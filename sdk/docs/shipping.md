@@ -9,12 +9,20 @@ Games made with `xcartridge new` include `sw.js`. It caches the named files unde
 a key made from the game ID and a hash of the build. It never forces an update
 into a running session, and it only deletes caches with the same game prefix.
 
+The four 3D town starters install their code first. On the first visit the
+worker saves art when the scene requests it. A first visit to a new area,
+outfit or style can still require a connection. Settings offers a full download
+that fills in missing files, keeps completed files on interruption and checks
+the stored list before reporting success. A later update downloads the entire
+new build before it can replace a working one. Use `xcartridge stamp` to verify
+asset integrity, including files fetched during play.
+
 Many hosts redirect `/index.html` to `/` and `/terms.html` to `/terms`. Browsers
 refuse to open a saved redirect as a page, so `sw.js` stores plain copies. If you
 write your own worker, do the same or list `./` instead of `index.html`.
 
-On `localhost` and `127.0.0.1` it asks the server first, so your edits show up on
-reload. The cache is used there only when the server is gone.
+On `localhost` and `127.0.0.1` the worker asks the server first for everything.
+On a real host town art uses its saved copy first. Stamp a new build after art edits.
 
 Before every deploy, add any new file to the `files` list in `sw.js`. Then run this on
 the finished files, as the last step:

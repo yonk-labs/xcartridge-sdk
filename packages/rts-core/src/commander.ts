@@ -12,6 +12,7 @@ type Ask = Omit<Command, 'side'>
  *  time. `late`: seconds it waits with each new building. `match`: how much it answers what it has seen. `raids`, `pulls`: whether it hits gatherers, and
  *  leaves a lost fight. `guard`: army room it wants to have at home for each minute played, before it builds anything grand. */
 export type Mind = { every: number; crews: number; wave: number; more: number; late: number; match: number; raids: boolean; pulls: boolean; learns: boolean; guard: number }
+/** Decision intervals, army targets and tactics for each commander difficulty. */
 export const MINDS: Record<Level, Mind> = {
   easy: { every: 12, crews: 3, wave: 22, more: 4, late: 70, match: 0.2, raids: false, pulls: false, learns: false, guard: 1.5 },
   normal: { every: 6, crews: 4, wave: 32, more: 8, late: 42, match: 0.4, raids: false, pulls: true, learns: true, guard: 4 },
@@ -33,7 +34,7 @@ type Notes = Side['mind'] & { waves?: number; out?: boolean; since?: number; rai
 /** What the commander of a side wants now. Empty between two thoughts. */
 export function think(s: Battle, land: Land, side: number): Ask[] {
   const me = s.sides[side]!, note = me.mind as Notes, mind = { ...MINDS[note.level], ...(note.like as Partial<Mind> | undefined) }, hz = RULES.hz
-  const { plan, likes } = CHARACTERS[(Math.abs(s.seed) + side) % CHARACTERS.length]!
+  const { plan, likes } = CHARACTERS[note.style ?? (Math.abs(s.seed) + side) % CHARACTERS.length]!
   if ((s.tick + side * 9) % Math.round(mind.every * hz)) return []
   const v = seenBy(s, land, side), out: Ask[] = [], home = v.houses.find(b => b.kind === 'command'); if (!home) return []
   const W = land.width, hx = home.x + home.w / 2, hy = home.y + home.h / 2, [ex, ey] = land.starts[1 - side]!, count = (k: HouseKind) => v.houses.filter(b => b.kind === k).length
@@ -103,7 +104,7 @@ export function think(s: Battle, land: Land, side: number): Ask[] {
     const kind = wood + ore === 0 || wood / (wood + ore + 1e-9) < share ? 2 : 3
     for (const k of [kind, 5 - kind]) {
       let best = -1, least = Infinity
-      for (let i = 0; i < code.length; i++) if (code[i] === k && me.seen[i]) { const x = i % W, y = Math.floor(i / W), d = length(x - hx, y - hy) + length(x - q.x, y - q.y) * 0.3 + (v.known.some(b => away(b, x, y) < 9) ? 60 : 0); if (d < least && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => code[(y + b!) * W + x + a!] === 0)) { least = d; best = i } }
+      for (let i = 0; i < code.length; i++) if (code[i] === k && me.seen[i]) { const x = i % W, y = Math.floor(i / W), d = length(x - hx, y - hy) + length(x - q.x, y - q.y) * 0.3 + (v.known.some(b => away(b, x, y) < 9) ? 60 : 0); if (d < least && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const nx = x + a!, ny = y + b!; return nx >= 0 && ny >= 0 && nx < W && ny < land.height && code[ny * W + nx] === 0 })) { least = d; best = i } }
       if (best >= 0) { out.push({ type: 'gather', args: { ids: [q.id], at: best } }); if (k === 2) wood++; else ore++; return }
     }
   }

@@ -49,7 +49,7 @@ const garden = {
   },
 }
 
-let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false, game = null
+let slot = null, revision = 0, saved = null, damaged = false, blocked = false, game = null
 try {
   slot = await storage.openSlot(manifest.id)
   ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, garden, 1, old))) // An older copy only counts when these rules can open it.
@@ -68,25 +68,18 @@ game ??= runtime.createRuntime(manifest, garden, 1)
 const recorder = debug.createRecorder({ id: manifest.id, build: manifest.version })
 if (recorder) { recorder.attach(game); debug.recorderPanel(recorder) }
 
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        scene.pause()
-        $('save').textContent = 'Stale tab · reload'
-        return
-      }
-      revision++
-      label()
-    }
-  } catch (error) { dirty = true; recorder?.error(error); $('save').textContent = 'Could not save' }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; label() },
+  conflict() {
+    blocked = true
+    scene.pause()
+    $('save').textContent = 'Stale tab · reload'
+  },
+  error(error) { recorder?.error(error); $('save').textContent = 'Could not save' },
+})
+const save = saves.save
 
 let picked = null, hinted = [], cells = [], columns = 0, shown = [], scene
 
@@ -237,12 +230,12 @@ scene = ui.mountScene(game, { pause: $('pause'), overlay: $('paused'), resume: $
   renderFrame() {},
   release() { picked = null },
   suspend(paused) { for (const el of [$('board'), document.querySelector('nav'), $('map')]) el.inert = paused },
-  checkpoint: save,
-  dirty: () => dirty,
+  checkpoint: saves.flush,
+  dirty: () => saves.dirty,
 }, { autoResume: true })
 draw()
 addEventListener('gamepadconnected', draw)
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => true, save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => { $('save').textContent = 'Offline cache unavailable' })
+release.updateButton({ when: () => true, save: () => !slot || blocked || save() }).catch(() => { $('save').textContent = 'Offline cache unavailable' })
 // For the browser tests and the console.
 window.glassGarden = { view: () => game.view() }

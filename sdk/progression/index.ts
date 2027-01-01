@@ -14,7 +14,7 @@ export async function claim<T>(slot: Storage, source: Snapshot<T>, id:string, up
 
 export * from '../../packages/progression/src/index.js'
 import { takePerk, type PerkDef } from '../../packages/progression/src/index.js'
-export type Skill = PerkDef & { cost?:number; owner?:string; label?:string }
+export type Skill = PerkDef & { cost?:number; owner?:string; label?:string; /** Skill ids that cannot be learned alongside this one. */ excludes?:string[] }
 export type Tree = { owner:string; level:number; earned:number; taken:string[] }
 
 // Levels and spendable points can follow different curves. Previously learned
@@ -23,6 +23,7 @@ export function skillTree(defs:Skill[]) {
   const nodes=new Map(defs.map(d=>[d.id,structuredClone(d)]))
   if (nodes.size!==defs.length) throw Error('Duplicate skill')
   const visited=new Set<string>(), visiting=new Set<string>()
+  const conflicts=new Map<string,Set<string>>()
   function check(id:string) {
     if (visited.has(id)) return
     const node=nodes.get(id)
@@ -35,18 +36,33 @@ export function skillTree(defs:Skill[]) {
       const owner=nodes.get(parent)?.owner
       if (owner && owner!==node.owner) throw Error('Unreachable skill prerequisite')
     }
+    for (const other of node.excludes??[]) {
+      if (!other || other===id || !nodes.has(other)) throw Error('Invalid excluded skill')
+      ;(conflicts.get(id) ?? conflicts.set(id,new Set()).get(id)!).add(other)
+      ;(conflicts.get(other) ?? conflicts.set(other,new Set()).get(other)!).add(id)
+    }
     visiting.delete(id)
     visited.add(id)
   }
   for (const id of nodes.keys()) check(id)
+  const ancestors = (id: string, out = new Set<string>()): Set<string> => {
+    for (const parent of nodes.get(id)?.requires ?? []) if (!out.has(parent)) { out.add(parent); ancestors(parent, out) }
+    return out
+  }
+  for (const id of nodes.keys()) {
+    const blocked = conflicts.get(id)
+    if (blocked) for (const req of ancestors(id)) if (blocked.has(req)) throw Error('Skill excludes its own prerequisite')
+  }
   function points(s:Tree) {
     if (!Number.isSafeInteger(s.level) || s.level<0 || !Number.isSafeInteger(s.earned) || s.earned<0 ||
         new Set(s.taken).size!==s.taken.length) throw Error('Invalid skill state')
     let left=s.earned
     for (const id of s.taken) {
       const node=nodes.get(id)
+      const blocked=conflicts.get(id)
       if (!node || (node.owner && node.owner!==s.owner) ||
-          node.requires?.some(req=>!s.taken.includes(req))) throw Error('Invalid learned skill')
+          node.requires?.some(req=>!s.taken.includes(req)) ||
+          (blocked && s.taken.some(other=>blocked.has(other)))) throw Error('Invalid learned skill')
       left-=node.cost??1
     }
     if (left<0) throw Error('Overspent points')
@@ -54,7 +70,9 @@ export function skillTree(defs:Skill[]) {
   }
   function learn(s:Tree,id:string):Tree | null {
     const node=nodes.get(id)
-    if (!node || (node.owner && s.owner!==node.owner) || points(s)<(node.cost??1)) return null
+    const blocked=conflicts.get(id)
+    if (!node || (node.owner && s.owner!==node.owner) || points(s)<(node.cost??1) ||
+        (blocked && s.taken.some(other=>blocked.has(other)))) return null
     const taken=takePerk([node],s.taken,id,s.level)
     return taken ? {...s,taken} : null
   }
@@ -106,7 +124,7 @@ export function experiments(defs:Experiment[]){
      if(start===undefined||start>time||time-start>r.within||unlocked.includes(r.id))continue
      counts[r.id]=(counts[r.id]??0)+1
      if(counts[r.id]>=r.repeats)unlocked.push(r.id)
-     if(r.first!==event)delete recent[r.first]
+     delete recent[r.first]
     }
     return {recent,counts,unlocked}
   },

@@ -329,21 +329,30 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
     async prepare() {
       // The drawn looks draw into a picture of their own first, and what goes there is made ready in another way. On a street that is
       // everything. Indoors it is the room alone, and everybody in it is drawn straight onto the screen afterwards. Noir prints them all.
-      const all = scene.children, inside = !!map && !!(style.art ?? map.art), lights = (o: any) => o.isLight
-      const ready = (what: any[], off: boolean) => {
-        scene.children = what
+      const inside = !!map && !!(style.art ?? map.art), lights = (o: any) => o.isLight
+      // Three.js compiles synchronously at the start of compileAsync before awaiting shader link completion,
+      // so restore scene.children and the previous render target immediately instead of holding mutated state across await.
+      const ready = async (filter: ((o: any) => boolean) | null, off: boolean) => {
+        if (!world.group) return
+        const all = scene.children, prevTarget = renderer.getRenderTarget?.() ?? null
+        let pending: Promise<unknown>
+        if (filter) scene.children = all.filter(filter)
         if (off) renderer.setRenderTarget(stage ??= new THREE.WebGLRenderTarget(1, 1))
-        try { return renderer.compileAsync(scene, camera) } finally { scene.children = all; if (off) renderer.setRenderTarget(null) }
+        try { pending = renderer.compileAsync(scene, camera) } finally { scene.children = all; if (off) renderer.setRenderTarget(prevTarget) }
+        await pending
       }
-      if (style.noir) await ready(all, true)
-      else if (inside) await Promise.all([ready(all.filter((o: any) => o === world.group || lights(o)), true), ready(all.filter((o: any) => o !== world.group), false)])
-      else await ready(all, !map && world.comic)
+      if (style.noir) await ready(null, true)
+      else if (inside) {
+        await ready((o: any) => o === world.group || lights(o), true)
+        await ready((o: any) => o !== world.group, false)
+      } else await ready(null, !map && world.comic)
+      if (!world.group) return
       view.draw() // The passes have a few programs of their own, and pictures go to the chip when they are first drawn.
       // Touches made while the page was busy arrive all at once afterwards. They belong to what was there before, so they come in behind the curtain.
       await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     },
     draw() { renderer.info.autoReset = false; renderer.info.reset(); if (map) renderer.render(scene, camera); else world.paint() },
-    dispose() { flashes(false); drop(world.group); if (street) drop(street.group); stage?.dispose(); world.unwatch(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove() },
+    dispose() { flashes(false); drop(world.group); world.group = null; if (street) drop(street.group); stage?.dispose(); world.unwatch(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove() },
   }
   return view
 }

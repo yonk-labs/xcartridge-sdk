@@ -4,7 +4,7 @@
 import { rts } from './sdk.js'
 import { TEAMS, VEHICLES } from './data.js'
 import { keepIn, HIGH, LONG, clamp, drawBars, march, mix, picker, shotsOf, turnTo } from './field.js'
-import { GROUND, SQUARE, TILT } from './lands.js'
+import { GROUND, SQUARE, TILT, LANDS } from './lands.js'
 import { askOf } from './land.js'
 
 const { SQUADS, HOUSES } = rts, U = SQUARE / 2, SIN = Math.sin(TILT * Math.PI / 180), COS = Math.cos(TILT * Math.PI / 180), ROUND = Math.PI * 2, TERRAINS = ['desert', 'woodland', 'alien']
@@ -30,9 +30,30 @@ export async function createPicture(host, sight) {
   const ground = (x, y) => { x = clamp(x, 0, W - 0.001); y = clamp(y, 0, H - 0.001); const i = Math.floor(x), j = Math.floor(y), a = x - i, c = y - j, k = j * (W + 1) + i; return mix(mix(high[k], high[k + 1], a), mix(high[k + W + 1], high[k + W + 2], a), c) / 50 }
   /** From units to pixels of the photos: right, and down. */
   const px = x => x * U, py = (y, z) => y * U * SIN - z * U * COS
+  // Seeded 3D maps have no baked photograph. Project the same height grid once on load.
+  function landscape(terrain) {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')
+    canvas.width = W * GROUND; canvas.height = Math.ceil(H * GROUND * SIN) + 256
+    const base = { desert: '#c9ae78', woodland: '#7f9358', jungle: '#5f8f4e', alien: '#8a6fa8' }[terrain]
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const kind = land.ground[y * W + x]
+      ctx.beginPath()
+      for (const [i, j] of [[x,y],[x+1,y],[x+1,y+1],[x,y+1]]) ctx.lineTo(i * GROUND, 128 + (j * SIN - ground(i, j) / 2 * COS) * GROUND)
+      ctx.closePath()
+      ctx.fillStyle = ctx.strokeStyle = kind === rts.GROUND.wet ? '#4f86a3' : kind === rts.GROUND.shut ? '#655745' : base
+      ctx.stroke(); ctx.fill()
+      ctx.fillStyle = 'rgba(0,0,0,' + clamp(0.09 + (ground(x, y) - ground(x + 1, y + 1)) * 0.1, 0, 0.32) + ')'
+      ctx.fill()
+    }
+    return canvas
+  }
   async function open(next) {
-    clear(); world = next; land = next.land; W = land.width; H = land.height; high = Float32Array.from(land.heights); grounds[next.index] ??= await picture(`ground-${next.index}.webp`)
-    const { terrain } = askOf({ map: next.index }); plants = Array.from({ length: H }, () => [])
+    clear(); world = next; land = next.land; W = land.width; H = land.height; high = Float32Array.from(land.heights)
+    if (next.index === null) grounds[null] = landscape(next.terrain)
+    else grounds[next.index] ??= await picture(`ground-${next.index}.webp`)
+    const biome = next.terrain ?? askOf({ map: next.index }).terrain
+    const terrain = biome === 'jungle' ? 'woodland' : biome
+    plants = Array.from({ length: H }, () => [])
     for (let i = 0; i < W * H; i++) { const kind = land.ground[i] === rts.GROUND.tree ? 'tree' : land.ground[i] === rts.GROUND.rock ? 'rock' : ''; if (!kind) continue; const x = i % W, y = Math.floor(i / W), own = kinds[kind + terrain]; plants[y].push([i, x, spots[own[(x * 7 + y * 13 + x * y) % own.length]], kind === 'tree']) }
     const c = document.createElement('canvas'); c.width = W; c.height = H; const p = c.getContext('2d'); fog = { canvas: c, pen: p, data: p.createImageData(W, H), now: new Float32Array(W * H).fill(1) }
   }
@@ -69,7 +90,7 @@ export async function createPicture(host, sight) {
     const k = lens(), [cx, cy] = middle(); ink.setTransform(1, 0, 0, 1, 0, 0); ink.fillStyle = '#080c10'; ink.fillRect(0, 0, canvas.width, canvas.height)
     ink.setTransform(ratio * k, 0, 0, ratio * k, ratio * (wide / 2 - cx * k), ratio * (mid() - cy * k)); ink.imageSmoothingQuality = 'medium'
     const x0 = cx - wide / 2 / k, x1 = cx + wide / 2 / k, y0 = cy - mid() / k, y1 = cy + (tall - mid()) / k, big = SQUARE / GROUND, photo = grounds[world.index]
-    ink.drawImage(photo, 0, land.top * big, photo.width * big, photo.height * big)
+    ink.drawImage(photo, 0, (land.top ?? LANDS[world.index]?.top ?? -128) * big, photo.width * big, photo.height * big)
     const inView = (x, y, r) => { const X = px(x), Y = py(y, 0); return X > x0 - r && X < x1 + r && Y > y0 - r && Y < y1 + r * 1.4 }, oval = (x, y, z, r, colour, line = 0, squash = 1) => { ink.beginPath(); ink.ellipse(px(x), py(y, z), r * U, r * U * SIN * squash, 0, 0, ROUND); if (line) { ink.strokeStyle = colour; ink.lineWidth = line; ink.stroke() } else { ink.fillStyle = colour; ink.fill() } }
     const tile = (x, y, colour, inset = 0) => { ink.fillStyle = colour; ink.beginPath(); for (const [a, c] of [[inset, inset], [1 - inset, inset], [1 - inset, 1 - inset], [inset, 1 - inset]]) ink.lineTo(px((x + a) * 2), py((y + c) * 2, ground(x + a, y + c))); ink.fill() }
     // On the ground: oil.

@@ -31,7 +31,7 @@ await play({
   },
   draw(s){
     render('Treasury '+s.gold+'  ·  Alliances '+allies(s)+'/3',rivals.map((id,i)=>({
-      text:id+'   /   '+(status(s,id)==='nap'?'pact':status(s,id))+(s.map.cycle<2*i+2?'   /   Deadline '+(2*i+2):''),
+      text:id+'   /   '+(status(s,id)==='nap'?'pact':status(s,id))+(status(s,id)==='peace'&&s.map.cycle<2*i+2?'   /   Deadline '+(2*i+2):''),
       active:i===s.target,disabled:ended(s)
     })))
     $('#mission').disabled=ended(s)||s.gold<3||status(s,rivals[s.target])==='ally'

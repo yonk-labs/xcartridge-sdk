@@ -11,7 +11,7 @@ const manifest = await (await fetch('./game.manifest.json')).json()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 // ---- Saves ----
-let slot = null, revision = 0, saved = null, damaged = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, blocked = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 3, every: 12 })
   ;({ snapshot: saved, damaged } = await storage.loadOrRepair(slot, old => !!runtime.createRuntime(manifest, brawl, 1, old))) // An older copy only counts when these rules can open it.
@@ -20,25 +20,18 @@ try {
 const note = (text, bad = false) => { write($('save'), text); $('save').classList.toggle('bad', bad) }
 note(!slot ? 'This browser cannot save here' : damaged ? (saved ? 'Save was damaged · went back to an older one' : 'Save was damaged · started again') : '')
 
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        note('Open in another tab · reload to play here', true)
-        if (screen === 'play') pause()
-        return
-      }
-      revision++
-      if (!lost) note('Saved')
-    }
-  } catch (error) { dirty = true; recorder?.error(error); note('Could not save', true) }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; if (!lost) note('Saved') },
+  conflict() {
+    blocked = true
+    note('Open in another tab · reload to play here', true)
+    if (screen === 'play') pause()
+  },
+  error(error) { recorder?.error(error); note('Could not save', true) },
+})
+const save = saves.save
 
 const seed = () => Math.floor(Math.random() * 2 ** 31)
 let game
@@ -136,10 +129,12 @@ function command() {
 
 // ---- Screens. The game clock only runs on 'play'. ----
 let screen = 'title', lost = false, behind = 'title', state = game.view(), before = state, seenTick = game.tick, paint = null, moving = false, drawn = drawing(), kept = { ...chosen }
-const quality = rendercanvas.resolutionController(2, 45, { least: 0.75, pixels: 2.6e6 })
+const cover = rendercanvas.menuAnimation()
+const quality = rendercanvas.resolutionController(2, 45, { least: 0.75, pixels: 2.6e6, slowFrames: 10 })
 // High quality may draw twice the pixels.
-const fit = () => { paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight / (chosen.picture === 'high' ? 2 : 1))); still() }
+const fit = () => { cover.invalidate(); paint?.resize(quality.ratio(devicePixelRatio, innerWidth * innerHeight / (chosen.picture === 'high' ? 2 : 1))); still() }
 function show(next, focus) {
+  if (next === 'title') cover.invalidate()
   screen = document.body.dataset.screen = next
   recorder?.scene(next === 'play' ? alleyOf(state.run).name : next, next === 'play' ? { mode: state.run.mode, fight: state.run.stop + 1 } : undefined)
   if (next !== 'play') { letGo(); game.pause('scene') }
@@ -334,7 +329,7 @@ const keyLine = () => { $('keys').textContent = buttons.text('{up} {left} {down}
 keyLine(); buttons.onChange(() => { keyLine(); if (state.run) moves() })
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pause(); if (dirty) save() }
+  if (document.hidden) { pause(); if (saves.dirty) void saves.flush() }
   noise.quiet(document.hidden || screen === 'paused')
 })
 addEventListener('resize', fit)
@@ -437,7 +432,7 @@ function frame(now) {
   const from = input.connectedPad(), pad = gamepad.poll(from)
   if (pad.connected && (pad.pressed || pad.move.x || pad.move.y)) device = 'pad'
   const pausing = buttons.padOf('pause').some(b => pad.pressed & 1 << b)
-  if (screen !== 'play') { menus(pad); if (screen === 'diner') mirror?.draw(!!state.run.has.pan, calm.matches ? 0 : now); if (screen === 'title' && paint.ready(front)) paint.idle(front, calm.matches ? 0 : now); return }
+  if (screen !== 'play') { menus(pad); if (screen === 'diner') mirror?.draw(!!state.run.has.pan, calm.matches ? 0 : now); if (screen === 'title' && paint.ready(front) && cover.draw(now, calm.matches)) paint.idle(front, calm.matches ? 0 : now); return }
   if (pad.disconnected || pausing) return pause()
   keys.pollPad(from, buttons.pad)
   padMove = pad.move
@@ -462,6 +457,12 @@ function frame(now) {
 function menus(pad) {
   input.walkMenu(pad, { start: () => { if (screen === 'paused') resume() }, back: () => { if (screen === 'settings') $('settings-back').click(); else if (screen === 'setup') title() } })
 }
+
+// Let the first worker cache the opening scene as it loads.
+try {
+  await release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || save() })
+  await release.offlineButton($('offline'))
+} catch { $('offline').textContent = 'Offline storage unavailable' }
 
 try {
   try { paint = await painter($('view'), ...drawn) } catch (error) {
@@ -493,6 +494,3 @@ try {
     async still(run) { show('play'); game.pause('scene'); lesson = null; state = before = { ...state, run }; moving = true; await paint.show(run); fit(); const now = performance.now(); paint.react(run, now, true); hud(now); paint.draw(run, null, 1, now + 40, 0.03, true) } }
   requestAnimationFrame(frame)
 } catch (error) { recorder?.error(error); console.error(error); if (!$('play').textContent.startsWith('No')) $('play').textContent = 'The game did not load. Reload to try again.' }
-
-// A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !dirty || !slot || blocked } }).catch(() => note('Offline play is not available', true))

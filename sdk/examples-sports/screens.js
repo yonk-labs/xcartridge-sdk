@@ -2,14 +2,15 @@
 // and game.js runs it. Reasons on grey buttons come from why() in rules.js, so screen and rules agree.
 import * as R from './rules.js'
 import * as M from './match.js'
-import { sports } from './sdk.js'
+import { sports, ui } from './sdk.js'
 import { CLUBS, CLUB_IDS, POSITIONS, SKILLS, ATTACKS, DEFENSES, DRILLS, ROTATIONS, TRAINING, CAP, ROSTER, ROUNDS, DEADLINE } from './data.js'
 import { learns, words, pay } from './players.js'
 
 const { money, clubName, ordinal } = R
+const esc = ui.escapeHtml
 const list = (items, draw) => items.map(draw).join('')
 const pct = n => Math.round(n * 100) + '%'
-const last = name => name.split(' ').at(-1)
+const last = name => esc(String(name ?? '').split(' ').at(-1))
 const many = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 const each = (n, games) => games ? (n / games).toFixed(1) : '0'
 const attr = v => JSON.stringify(v ?? null).replaceAll('&', '&amp;').replaceAll("'", '&#39;')
@@ -17,7 +18,7 @@ const attr = v => JSON.stringify(v ?? null).replaceAll('&', '&amp;').replaceAll(
 export const crest = (club, size = 40) => `<img class="crest" src="./art/${club}.webp" alt="" style="height:${size}px;width:${size}px">`
 const face = (p, size = 44) => `<img class="face" src="./art/face${p.face}.webp" alt="" width="${size}" height="${size}">`
 const button = (act, arg, label, { cls = '', off = null, name = '', pressed } = {}) =>
-  `<button type="button" data-act="${act}" data-arg='${attr(arg)}' class="${cls}"${off ? ' disabled' : ''}${name ? ` aria-label="${name}"` : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button>`
+  `<button type="button" data-act="${esc(act)}" data-arg='${attr(arg)}' class="${esc(cls)}"${off ? ' disabled' : ''}${name ? ` aria-label="${esc(name)}"` : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button>`
 // A button for a rules command. Greyed with the reason when the rules refuse it.
 const order = (s, type, args, label, cls = '') => {
   const off = R.why(s, { type, args })
@@ -32,9 +33,9 @@ const deal = (s, club, p) => { const c = R.contract(s, club, p.id); return c ? m
 const record = r => r.wins + '-' + r.losses
 
 // ---- Title and club choice ----
-export function title(saved, confirm, sound) {
+export function title(saved, confirm, sound, history) {
   if (confirm) return `<p class="ask">A new career replaces the one you have.</p>${button('fresh', null, 'Replace it', { cls: 'go' })}${button('keep', null, 'Go back')}`
-  return (saved ? button('resume', null, `Continue<small>${saved}</small>`, { cls: 'go' }) : '') + button('new', null, 'New career', { cls: saved ? '' : 'go' }) + button('help', null, 'How to play') + button('sound', null, sound ? 'Sound: on' : 'Sound: off')
+  return (saved ? button('resume', null, `Continue<small>${saved}</small>`, { cls: 'go' }) : '') + button('new', null, 'New career', { cls: saved ? '' : 'go' }) + (saved && history ? button('checkpoints', null, 'Earlier saves') : '') + '<button type="button" data-replays>Replays</button>' + button('help', null, 'How to play') + button('sound', null, sound ? 'Sound: on' : 'Sound: off')
 }
 export const refused = earlier => (earlier ? button('earlier', null, 'Open an earlier save', { cls: 'go' }) : '') + button('startAgain', null, 'Start again', { cls: earlier ? '' : 'go' })
 export function chooseClub(s, v) {
@@ -77,7 +78,7 @@ function goal(s) {
   return `<section class="card owner"><h3>The owner wants: ${g.text}</h3><p>${g.kind === 'wins' ? `You have ${row.wins} of ${g.wins}.` : `The first four go to the playoffs.${row.played ? ` You are ${ordinal(R.place(s))}.` : ''}`}</p>
   <div class="trust"><span>Trust</span>${bar(s.trust, s.trust < 30 ? 'low' : '')}<b>${s.trust}</b></div><p class="dim">${s.trust < 30 ? 'One more bad season could cost you the job.' : 'At 0 you lose the job. Reach the goal to gain trust.'}</p></section>`
 }
-const newsList = (s, n) => s.news.length ? `<section class="card news"><h3>News</h3><ul>${list(s.news.slice(0, n), x => `<li class="${x.tone}">${x.text}</li>`)}</ul></section>` : ''
+const newsList = (s, n) => s.news.length ? `<section class="card news"><h3>News</h3><ul>${list(s.news.slice(0, n), x => `<li class="${esc(x.tone)}">${esc(x.text)}</li>`)}</ul></section>` : ''
 function seriesLine(x) {
   return `<div class="series">${crest(x.higherSeed, 34)}<b>${x.wins[x.higherSeed]}</b><span>${x.id === 'final' ? 'Final' : 'Semifinal'}<br><small>first to ${(x.bestOf + 1) / 2}</small></span><b>${x.wins[x.lowerSeed]}</b>${crest(x.lowerSeed, 34)}</div>`
 }
@@ -236,9 +237,9 @@ export function history(s) {
   return `<div class="cols"><div><section class="card"><h3>Your career</h3>${s.history.length ? `<p>${s.history.length} ${s.history.length === 1 ? 'season' : 'seasons'}, ${s.history.reduce((n, h) => n + h.wins, 0)} wins, ${mine} ${mine === 1 ? 'title' : 'titles'}.</p>
   <table><thead><tr><th>Year</th><th>W-L</th><th>Finish</th><th>Champion</th></tr></thead><tbody>${list([...s.history].reverse(), h => `<tr class="${h.stage === 'title' ? 'me' : ''}"><td>${h.year}</td><td>${h.wins}-${h.losses}</td><td>${STAGE[h.stage]}</td><td>${crest(h.champion, 22)}${clubName(h.champion)}</td></tr>`)}</tbody></table>`
     : '<p>Your first season is under way. Every season you finish is kept here, with its champion.</p>'}</section>
-  <section class="card"><h3>Records</h3><p>Most points in a game: ${points.value ? `<b>${points.value}</b>, ${points.name}, ${clubName(points.club)}, ${points.year}` : 'none yet'}.</p><p>Your best season: ${wins.value ? `<b>${wins.value} wins</b>, ${wins.year}` : 'none yet'}.</p></section></div>
+  <section class="card"><h3>Records</h3><p>Most points in a game: ${points.value ? `<b>${points.value}</b>, ${esc(points.name)}, ${clubName(points.club)}, ${points.year}` : 'none yet'}.</p><p>Your best season: ${wins.value ? `<b>${wins.value} wins</b>, ${wins.year}` : 'none yet'}.</p></section></div>
   <div><section class="card"><h3>Titles</h3><div class="titles">${list([...CLUB_IDS].sort((a, b) => s.titles[b] - s.titles[a]), c => `<span class="${c === s.club ? 'me' : ''}">${crest(c, 40)}<b>${s.titles[c]}</b></span>`)}</div></section>
-  <section class="card"><h3>Most career points</h3>${legends.length ? list(legends, x => `<p class="result">${x.club ? crest(x.club, 24) : ''}<span>${x.name}${x.done ? ' (retired)' : ''}</span><b>${x.pts}</b></p>`) : '<p>The list starts at 150 points.</p>'}</section></div></div>`
+  <section class="card"><h3>Most career points</h3>${legends.length ? list(legends, x => `<p class="result">${x.club ? crest(x.club, 24) : ''}<span>${esc(x.name)}${x.done ? ' (retired)' : ''}</span><b>${x.pts}</b></p>`) : '<p>The list starts at 150 points.</p>'}</section></div></div>`
 }
 
 // ---- The live game ----
@@ -295,7 +296,7 @@ export function report(s, v) {
   const reasons = M.explain(m, us), men = [...side.squad].filter(p => p.trips).sort((a, b) => b.trips - a.trips), star = [...me.squad].sort((a, b) => b.pts + b.reb + b.ast - a.pts - a.reb - a.ast)[0]
   return `<div class="cols report"><div><section class="card final ${won ? 'won' : ''}"><p class="kicker">${won ? 'You win' : 'You lose'}</p><div class="tie">${list(m.sides, x => `<div>${crest(x.club, 64)}<b class="score">${x.score}</b><small>${clubName(x.club)}</small></div>`)}</div>
   <table><thead><tr><th></th>${list(me.quarters, (_, i) => `<th>${i < 4 ? i + 1 : 'OT'}</th>`)}</tr></thead><tbody>${list(m.sides, x => `<tr class="${x.club === s.club ? 'me' : ''}"><td>${clubName(x.club)}</td>${list(x.quarters, q => `<td>${q}</td>`)}</tr>`)}</tbody></table></section>
-  <section class="card"><h3>Why you ${won ? 'won' : 'lost'}</h3><ul>${reasons.length ? list(reasons, t => `<li>${t}</li>`) : `<li>${won ? 'It could have gone either way. You made the last shots.' : 'It could have gone either way. They made the last shots.'}</li>`}</ul><p>Best man: ${star.name}, ${many(star.pts, 'point')}, ${many(star.reb, 'rebound')}, ${many(star.ast, 'assist')}.</p></section>${button('done', null, 'Continue', { cls: 'go wide' })}</div>
+  <section class="card"><button type="button" data-replays>Review game</button><h3>Why you ${won ? 'won' : 'lost'}</h3><ul>${reasons.length ? list(reasons, t => `<li>${t}</li>`) : `<li>${won ? 'It could have gone either way. You made the last shots.' : 'It could have gone either way. They made the last shots.'}</li>`}</ul><p>Best man: ${star.name}, ${many(star.pts, 'point')}, ${many(star.reb, 'rebound')}, ${many(star.ast, 'assist')}.</p></section>${button('done', null, 'Continue', { cls: 'go wide' })}</div>
   <div><section class="card"><div class="seg">${button('box', 'us', clubName(s.club), { pressed: v.box !== 'them' })}${button('box', 'them', clubName(them.club), { pressed: v.box === 'them' })}</div>
   <table class="box"><thead><tr><th>Player</th><th>Min</th><th>Pts</th><th>Reb</th><th>Ast</th><th>Shots</th></tr></thead><tbody>${list(men, p => `<tr><td>${last(p.name)}</td><td>${Math.round(p.trips * M.TRIP_MINUTES)}</td><td><b>${p.pts}</b></td><td>${p.reb}</td><td>${p.ast}</td><td>${p.made}/${p.shots}</td></tr>`)}</tbody></table></section></div></div>`
 }
@@ -307,7 +308,7 @@ export function review(s) {
   return `${steps(s, 'Review')}<div class="cols"><div><section class="card final ${r.stage === 'title' ? 'won' : ''}"><p class="kicker">${r.year} champions</p>${crest(r.champion, 110)}<h2>${CLUBS[r.champion].town} ${clubName(r.champion)}</h2><p>They beat the ${clubName(r.runnerUp)} in the final.</p></section>
   <section class="card"><div class="award">${`<img class="face" src="./art/face${r.mvp.face}.webp" alt="" width="56" height="56">`}<div><h3>Player of the year</h3><p>${r.mvp.name}, ${clubName(r.mvp.club)}</p><p class="dim">Top scorer: ${r.scorer.name}, ${each(r.scorer.pts, r.scorer.games)} a game</p></div></div></section></div>
   <div><section class="card owner"><h3>${VERDICT[r.verdict]}</h3><p>The owner asked: ${r.goal.toLowerCase()}. You won ${r.wins} of ${r.wins + r.losses} and finished ${ordinal(r.place)}. ${STAGE[r.stage]}.</p>
-  <div class="trust"><span>Trust</span>${bar(after, after < 30 ? 'low' : '')}<b>${after}</b></div><p class="${after < before ? 'warn' : 'dim'}">${after === before ? 'No change' : after > before ? 'Up from ' + before : 'Down from ' + before}. ${after <= 0 ? 'The owner has had enough.' : after < 30 ? 'Next season has to be better.' : ''}</p></section>
+  <button type="button" data-replays>Review game</button><div class="trust"><span>Trust</span>${bar(after, after < 30 ? 'low' : '')}<b>${after}</b></div><p class="${after < before ? 'warn' : 'dim'}">${after === before ? 'No change' : after > before ? 'Up from ' + before : 'Down from ' + before}. ${after <= 0 ? 'The owner has had enough.' : after < 30 ? 'Next season has to be better.' : ''}</p></section>
   ${order(s, 'next', null, after <= 0 ? 'Hear the owner out' : 'Go to contracts', 'go wide')}</div></div>`
 }
 export function contracts(s) {

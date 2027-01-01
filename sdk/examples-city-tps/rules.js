@@ -197,7 +197,8 @@ export function offer(run) {
   for (const t of thingsHere(run)) {
     if (t.kind === 'door' || t.kind === 'hatch') {
       const door = places.doorOf(region, t.id), shut = shutWhy(run, door, busy)
-      add({ kind: 'enter', id: t.id, x: t.x, y: t.y, text: shut || (t.id === job?.id ? 'Drive to: ' : t.kind === 'hatch' ? 'Climb down: ' : 'Enter: ') + (door.name === 'House' ? 'a home' : door.name), shut: !!shut }, 1.25)
+      const behind = t.id !== job?.id && places.doorBehind(door, p)
+      add({ kind: 'enter', id: t.id, x: t.x, y: t.y, text: shut || (t.id === job?.id ? 'Drive to: ' : t.kind === 'hatch' ? 'Climb down: ' : 'Enter: ') + (door.name === 'House' ? 'a home' : door.name) + (behind ? ' (behind you)' : ''), shut: !!shut }, 1.25)
     }
     if (t.kind === 'out') add({ kind: 'leave', id: t.id, to: 'out', x: t.x, y: t.y, text: run.at.door === job?.id ? done ? 'Drive home' : 'Drive home for now' : 'Go outside' }, 1.1)
     if (t.kind === 'stairs') add({ kind: 'leave', id: t.id, to: t.to, x: t.x, y: t.y, text: name === 'City Hall' || job?.sort === 'office' && onJob(run) ? t.to > run.at.level ? 'Go upstairs' : 'Go downstairs' : t.to > run.at.level ? 'Go deeper' : 'Go back up' }, 1.25)
@@ -352,14 +353,16 @@ export function advance(run, input) {
   if (input.heal) heal(run)
   const fighting = trouble(run)
   fps.step(world, s, input)
+  let died = false
   for (const e of [...s.events]) {
-    if (e.type === 'die') { run.falls++; run.wait = KNOCKED; return }
+    if (e.type === 'die') { died = true; continue }
     if (e.type === 'phase' && e.kind === 'subject') for (const kind of HELPERS) { const at = fps.hiddenSpot(world, s, 4, 12); if (at) fps.addFoe(world, s, kind, at.x, at.y, true) }
     if (e.type === 'break') fell(run, s.foes.find(f => f.id === e.foe))
   }
   // Those who fell stay until somebody has searched them, so a long fight does not fill the save.
   if (s.foes.length > 14) s.foes = s.foes.filter(f => f.mode !== 'broken' || run.bodies.some(b => b.id === f.id))
   if (fighting && !trouble(run)) clear(run)
+  if (died) { run.falls++; run.wait = KNOCKED; return }
   if (input.use) use(run)
 }
 /** What follows when a foe goes down. */

@@ -5,7 +5,7 @@
 //
 // The same calls give the same numbers in every browser: no clock, no Math.random, and no Math.sin, Math.hypot or Math.exp, because engines
 // round those differently.
-import { bearing, facing, turnTo } from '../../fps-core/src/fps.js'
+import { bearing, facing, turnTo } from '../../common/src/angles.js'
 import { clamp, ease, into, length, num, outOf } from './turn.js'
 
 const D = Math.PI / 180, FALL = 9.8, NEVER = 99

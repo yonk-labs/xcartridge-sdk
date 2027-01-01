@@ -82,7 +82,7 @@ export function port(s, { chosen }) {
     ${cardRow(o.cards, chosen, c => ({ tag: c.sold ? 'Sold' : c.price + ' coins', off: c.sold ? 'Sold.' : short(s, c.price) }))}
     <div class="grid two">${o.relics.map((r, i) => button(relicHtml(r.id, r.sold ? 'yours now' : [r.price + ' coins', short(s, r.price)].filter(Boolean).join('. ')), 'buy', { cls: 'relicpick' + (r.sold || short(s, r.price) ? ' off' : ''), data: { what: 'relics', i } })).join('')}</div>
     <div class="grid four">
-    ${button('Remove a card' + small(gone + ' coins'), 'pick', { data: { why: 'remove' }, off: o.removed ? 'Once per port' : short(s, gone) })}
+    ${button('Remove a card' + small(gone + ' coins'), 'pick', { data: { why: 'remove' }, off: o.removed ? 'Once per port' : s.deck.length <= 5 ? 'Minimum 5 cards' : short(s, gone) })}
     ${button(`Repair ${PRICES.repairHull} hull` + small(mend + ' coins'), 'mend', { off: s.hull === s.max ? 'Hull is whole' : short(s, mend) })}
     ${button(c && !c.sold ? 'Buy ' + cardName(c) + small(c.price + ' coins') : 'Buy a card', 'buy', { cls: c && !c.sold ? 'main' : '', data: { what: 'cards', i: chosen ?? -1 }, off: !c || c.sold ? 'Tap a card first' : short(s, c.price) })}
     ${button('Sail on', 'leave', { cls: c && !c.sold ? '' : 'main' })}</div></div>`

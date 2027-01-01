@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { GameModule, Manifest } from '../contracts/index.js'
-import { createRecorder, recorderPanel, recordMode, replayReport, setRecordMode } from '../debug/index.js'
+import { createRecorder, recorderPanel, recordMode, replayReport, reviewReport, setRecordMode } from '../debug/index.js'
 import { createRuntime } from '../runtime/index.js'
 
 type S = { x: number; log: string[] }
@@ -358,4 +358,33 @@ test('a button made of several parts keeps the spaces between them', () => {
   document.querySelector('button')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
   pass(1000)
   expect(log.text()).toContain('Bakery in a week: 125c ×1')
+})
+
+test('session review verifies the last tick, rejects other builds before decode and leaves storage alone', () => {
+  const log = createRecorder({ id: 'pond', build: 'spring', session: true })!
+  made.push(log)
+  const run = createRuntime(fixed, rules, 6)
+  log.attach(run)
+  for (let i = 1; i <= 201; i++) {
+    if (i > 20) run.enqueue({ tick: i, seq: 0, type: 'say', args: 1 })
+    run.step()
+  }
+  window.dispatchEvent(new Event('pagehide'))
+  expect(localStorage.length).toBe(0)
+  const saved = file(log.report())
+  const decode = vi.fn(rules.decode)
+  const check = () => reviewReport(fixed, { ...rules, decode }, saved, 'spring', s => s.x)
+  saved.recordings[0]!.build = 'summer'
+  expect(check).toThrow('different game build')
+  expect(decode).not.toHaveBeenCalled()
+  saved.recordings[0]!.build = 'spring'
+  const reviewed = check()
+  expect(reviewed.frames.at(-1)).toEqual({ tick: run.tick, state: run.view().x })
+  expect(reviewed.frames.length).toBeLessThanOrEqual(61)
+  expect(reviewed.orders).toBe(181)
+  saved.recordings[0]!.rows[0]![1] = Number.MAX_SAFE_INTEGER
+  expect(check).toThrow('Invalid replay sequence')
+  saved.recordings[0]!.rows[0]![1] = 181
+  saved.recordings[0]!.end = 'different'
+  expect(check).toThrow('did not reproduce')
 })

@@ -1,6 +1,8 @@
+import { enableReviews } from './reviews.js'
 // The shell: saves, input, sound and the live game's clock. Rules live in rules.js, screens in screens.js.
+import { checkpoints } from './checkpoints.js'
 import { debug, input, release, runtime, storage, ui } from './sdk.js'
-import { league, why, myGame, sweetener, clubOf, find, table, clubName } from './rules.js'
+import { league, why, myGame, sweetener, clubOf, find, table, clubName, tradeAssets } from './rules.js'
 import * as Screens from './screens.js'
 import { drawCourt, reveal } from './court.js'
 import { sounds } from './sound.js'
@@ -8,7 +10,7 @@ import { sounds } from './sound.js'
 const $ = id => document.getElementById(id)
 const manifest = await (await fetch('./game.manifest.json')).json()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
-const recorder = debug.createRecorder({ id: manifest.id, build: manifest.version }) // null unless opened with ?log or ?debug
+let recorder = debug.createRecorder({ id: manifest.id, build: manifest.version }) // null unless opened with ?log or ?debug
 
 // ---- Settings: small things that belong to the device, not to the career ----
 const settings = { sound: true, speed: 'Normal' }
@@ -24,7 +26,7 @@ document.addEventListener('keydown', () => sound.unlock(), true)
 // ---- Saves ----
 // Version 1 was a small demo with nothing to bring back.
 const readable = snapshot => { try { if (snapshot.saveVersion < 2) return false; runtime.createRuntime(manifest, league, 1, snapshot); return true } catch { return false } }
-let slot = null, saved = null, refused = null, revision = 0, note = '', blocked = false, writing = false, dirty = false
+let slot = null, saved = null, refused = null, revision = 0, note = '', blocked = false
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 4, every: 12 })
   const found = await storage.loadOrRepair(slot, readable)
@@ -51,27 +53,21 @@ async function replaceSave(snapshot) {
 
 let game = null, scene = null, s = null, unsaved = 0
 const status = text => { const el = $('save'); if (el) el.textContent = text; $('where').textContent = text }
-async function save() {
-  dirty = true
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => ({ ...(game ? game.snapshot(revision + 1) : saved), revision: revision + 1, savedAt: Date.now() }),
+  saved(snapshot) { revision = snapshot.revision; saved = snapshot; status('Saved') },
+  conflict() {
+    blocked = true
+    scene?.pause()
+    status('Another tab is playing this career. Reload to go on.')
+  },
+  error(error) { recorder?.error(error); status('Could not save') },
+})
+function save() {
+  if (!slot) status('Not saved')
   unsaved = 0
-  if (writing || !slot || blocked || !game) { if (!slot) status('Not saved'); return }
-  writing = true
-  try {
-    while (dirty && game) {
-      dirty = false
-      const snapshot = game.snapshot(revision + 1)
-      if (await slot.commit(snapshot, revision) !== 'ok') {
-        blocked = true
-        scene?.pause()
-        status('Another tab is playing this career. Reload to go on.')
-        return
-      }
-      revision++
-      saved = snapshot
-      status('Saved')
-    }
-  } catch (error) { dirty = true; recorder?.error(error); status('Could not save') }
-  finally { writing = false }
+  return saves.save()
 }
 
 // ---- What is on screen now. None of it is part of the career. ----
@@ -119,13 +115,18 @@ function draw() {
   $('title').hidden = !!game
   $('app').hidden = !game
   if (!game) {
-    ui.patch($('menu'), refused ? Screens.refused(!!refused.earlier) : Screens.title(saved && !confirming ? describe(saved.state) : '', confirming, settings.sound))
+    ui.patch($('menu'), refused ? Screens.refused(!!refused.earlier) : Screens.title(saved && !confirming ? describe(saved.state) : '', confirming, settings.sound, !!slot && !blocked))
     $('title').querySelector('p').textContent = note || 'Run a basketball club. Pick the five, call the plays, build a champion.'
   } else {
     const bare = s.phase === 'choose' || s.phase === 'over' || !!v.live || v.report
-    // Players who left the club cannot stay in a half made offer.
-    v.trade.give = v.trade.give.filter(k => k.startsWith('pick:') ? s.league.teams[s.club].picks.length : clubOf(s, k) === s.club)
-    v.trade.get = v.trade.get.filter(k => k.startsWith('pick:') || clubOf(s, k) === (v.trade.club ?? clubOf(s, k)))
+    // Players or picks that left the club cannot stay in a half made offer.
+    if (s.club) {
+      const activeRival = v.trade.club ?? Object.keys(s.league.teams).find(c => c !== s.club)
+      const ownAssets = new Set(tradeAssets(s, s.club))
+      const rivalAssets = new Set(activeRival ? tradeAssets(s, activeRival) : [])
+      v.trade.give = v.trade.give.filter(k => ownAssets.has(k))
+      v.trade.get = v.trade.get.filter(k => rivalAssets.has(k))
+    }
     if (v.start && !find(s, v.start)) v.start = null
     ui.patch($('top'), Screens.top(s))
     $('app').classList.toggle('bare', bare)
@@ -209,6 +210,9 @@ const actions = {
   keep() { confirming = false },
   startAgain() { replaceSave(runtime.createRuntime(manifest, league, crypto.getRandomValues(new Uint32Array(1))[0]).snapshot(1)) },
   earlier() { replaceSave(refused.earlier) },
+  checkpoints() {
+    void checkpoints({ slot, saves, revision, usable: readable, describe: state => 'Season ' + state.league.year + ' · ' + describe(state) })
+  },
   resume() { start(saved) },
   help() { v.sheet = 'help' },
   sound() { flipSound() },
@@ -223,9 +227,15 @@ const actions = {
   swap(pair) { if (act('swap', pair)) toast(find(s, pair[1]).name + ' starts.'); v.start = null },
   seg(id) { v.moves = id },
   rival(id) { v.trade = { club: id, give: v.trade.give, get: [] } },
-  toggle([side, key]) { v.trade.club ??= clubOf(s, key) === s.club ? null : clubOf(s, key); const list = v.trade[side]; v.trade[side] = list.includes(key) ? list.filter(k => k !== key) : [...list, key] },
+  toggle([side, key]) {
+    if (side === 'get') v.trade.club ??= (clubOf(s, key) && clubOf(s, key) !== s.club ? clubOf(s, key) : Object.keys(s.league.teams).find(c => c !== s.club))
+    const list = v.trade[side]
+    v.trade[side] = list.includes(key) ? list.filter(k => k !== key) : [...list, key]
+  },
   sweeten() {
-    const { get } = v.trade, better = sweetener(s, v.trade.club ?? clubOf(s, get[0]), get)
+    const { get } = v.trade
+    const rival = v.trade.club ?? (clubOf(s, get[0]) !== s.club ? clubOf(s, get[0]) : null) ?? Object.keys(s.league.teams).find(c => c !== s.club)
+    const better = rival ? sweetener(s, rival, get) : null
     if (better) { v.trade.give = better; toast('They would say yes to ' + better.map(k => k.startsWith('pick:') ? 'a pick' : find(s, k).name).join(' and ') + '.') } else toast('Nothing you have changes their mind. Ask for someone else.')
   },
   box(id) { v.box = id },
@@ -307,7 +317,10 @@ function onAction(name, event) {
 }
 input.listen(buttons, { go: onAction, menu: () => $('sheet').open ? $('sheet') : !$('paused').hidden ? $('paused') : game ? $('app') : $('title') })
 $('leave').onclick = async () => {
-  await save()
+  if (!game || $('leave').disabled) return
+  $('leave').disabled = true
+  try { await save() } finally { $('leave').disabled = false }
+  if (!game) return
   // A failed or blocked write must not cost the career while the page is open.
   if (!blocked) try { saved = game.snapshot(revision) } catch (error) { recorder?.error(error) }
   stop()
@@ -329,8 +342,8 @@ function start(snapshot) {
     renderFrame,
     release() {},
     suspend(paused) { $('app').inert = paused; sound.hush(paused); if (paused && v.live && unsaved) save() },
-    checkpoint: save,
-    dirty: () => dirty || unsaved > 0,
+    checkpoint: () => unsaved ? save() : saves.flush(),
+    dirty: () => saves.dirty || unsaved > 0,
   }, { autoResume: () => !v.live }) // the live game has a clock, so it waits for a tap
   if (!snapshot) save()
 }
@@ -346,6 +359,8 @@ function stop() {
 if (recorder) debug.recorderPanel(recorder)
 draw()
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => !game, save: async () => { await save(); return !!(!game || !dirty || !slot || blocked || refused) } }).catch(() => {})
+release.updateButton({ when: () => !game, save: () => !slot || blocked || !!refused || saves.flush() }).catch(() => {})
 // For the browser tests and the console.
-window.harborLeague = { view: () => s, screen: () => where, live: () => v.live, today: () => myGame(s), saved: () => !dirty && !writing && !unsaved }
+window.harborLeague = { view: () => s, screen: () => where, live: () => v.live, today: () => myGame(s), saved: () => !saves.dirty && !unsaved }
+
+enableReviews(manifest, () => game, () => recorder, next => { recorder = next })

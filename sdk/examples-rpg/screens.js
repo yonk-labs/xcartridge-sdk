@@ -17,13 +17,14 @@ const bar = (n, max, cls = '') => `<span class="bar ${cls}"><i style="width:${Ma
 export const awardName = id => AWARDS.find(a => a.id === id).name
 
 // ---- Before the game ----
-export const title = (s, { note, refused, sound }) => `<div class="cover">
+export const title = (s, { note, refused, sound, history }) => `<div class="cover">
   <h1>Ember Road</h1><p>The hearths under Emberford have gone out. Somebody has to walk down and light them again.</p>
   ${note ? `<p class="note">${note}</p>` : ''}
   ${refused ? '<p class="note">Your save cannot be opened by this version. It is kept, and nothing is saved until you start again.</p>' : ''}
   <nav>${refused ? button('Start again and keep the old save aside', 'renew', {}, { cls: 'main' })
     : s.phase === 'new' ? button('New game', 'classes', {}, { cls: 'main' })
     : button(`Continue<small>${CLASSES[s.cls].name}, level ${levelOf(s)}. ${goal(s)?.step.title ?? 'The road is quiet'}</small>`, 'continue', {}, { cls: 'main' }) + button('New game', 'classes')}
+  ${!refused && history ? button('Earlier saves', 'checkpoints') : ''}
   ${button('Sound: ' + (sound ? 'on' : 'off'), 'sound')}</nav></div>`
 
 export const classes = (playing, sure) => `<div class="sheet"><header><h2>Who walks the Road?</h2>${button('Back', 'title')}</header>
@@ -64,7 +65,8 @@ export function skillsScreen(s, { who }) {
   const { taken } = s.party.find(p => p.id === who), { stats, skills } = sheet(s, who), left = points(s, who), owner = classOf(s, who), level = levelOf(s)
   const node = n => {
     const has = taken.includes(n.id), can = canLearn(s, who, n.id)
-    const why = has ? 'Learned' : taken.includes(n.not) ? `You took ${name(nodeOf(n.not))} instead` : level < n.minLevel ? 'From level ' + n.minLevel : n.requires.some(r => !taken.includes(r)) ? 'After ' + name(nodeOf(n.requires[0])) : left < n.cost ? `Needs ${n.cost} point${n.cost > 1 ? 's' : ''}` : ''
+    const other = n.excludes?.find(id => taken.includes(id))
+    const why = has ? 'Learned' : other ? `You took ${name(nodeOf(other))} instead` : level < n.minLevel ? 'From level ' + n.minLevel : n.requires.some(r => !taken.includes(r)) ? 'After ' + name(nodeOf(n.requires[0])) : left < n.cost ? `Needs ${n.cost} point${n.cost > 1 ? 's' : ''}` : ''
     return `<li class="node ${has ? 'has' : can ? 'can' : ''}" data-key="${n.id}"><div><b>${name(n)}</b><small>${n.skill ? skillText(n.skill, stats) + ` ${costText(n.skill)}.` : cap(modsText(n.mods)) + ', always.'}</small></div>${can ? button(`Learn<small>${n.cost} point${n.cost > 1 ? 's' : ''}</small>`, 'learn', { who, node: n.id }, { cls: 'main' }) : `<span class="why">${why}</span>`}</li>`
   }
   const name = n => n.name ?? SKILLS[n.skill].name

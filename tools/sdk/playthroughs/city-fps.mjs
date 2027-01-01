@@ -190,8 +190,6 @@ const tools = p => {
 
 export default async ({ page, context, url, width, height, shot, layout, assert }) => {
   const code = `player: ${player}, keys: ${keys}`.replace('player: function player', 'player: function').replace('keys: function keys', 'keys: function')
-  // The desk plays at the same time as the phone.
-  const atDesk = width < height && desk({ context, url, code, assert })
   const { view, screen, ready, open, saved } = tools(page)
   page.setDefaultTimeout(15000)
   await page.addInitScript(teach, code)
@@ -395,7 +393,8 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   assert.equal((await view()).run, null)
 
   const report = { width, bought, falls: (await view()).run?.falls ?? 0, ...picture, frameMs: { median: Math.round(gaps[gaps.length >> 1]), p95: Math.round(gaps[Math.floor(gaps.length * 0.95)]) } }
-  if (atDesk) report.desk = await atDesk
+  // Finish touch play first so a page closing on failure cannot mask it with a desktop error.
+  if (width < height) report.desk = await desk({ context, url, code, assert })
   return report
 }
 

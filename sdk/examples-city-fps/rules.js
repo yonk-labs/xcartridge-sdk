@@ -189,7 +189,8 @@ export function offer(run) {
     if (t.kind === 'door' || t.kind === 'hatch') {
       const door = places.doorOf(region, t.id), heart = run.away && jobs.heart(job, region).door === t.id, busy = run.fps.foes.some(f => f.mode !== 'broken' && f.mode !== 'asleep')
       const shut = !door.place ? 'Locked' : run.away && t.kind === 'hatch' ? 'Not your business today' : door.name === 'Abandoned Mine' && run.step < 3 ? 'The mine gate is locked' : busy && !heart ? 'Not now. They are shooting at you' : ''
-      add({ kind: 'enter', id: t.id, x: t.x, y: t.y, text: shut || (t.id === job?.id ? 'Ride out: ' : t.kind === 'hatch' ? 'Go down: ' : 'Enter: ') + (door.name === 'House' ? 'a home' : door.name), shut: !!shut }, 1.25)
+      const behind = t.id !== job?.id && places.doorBehind(door, p)
+      add({ kind: 'enter', id: t.id, x: t.x, y: t.y, text: shut || (t.id === job?.id ? 'Ride out: ' : t.kind === 'hatch' ? 'Go down: ' : 'Enter: ') + (door.name === 'House' ? 'a home' : door.name) + (behind ? ' (behind you)' : ''), shut: !!shut }, 1.25)
     }
     if (t.kind === 'out') add({ kind: 'leave', id: t.id, to: 'out', x: t.x, y: t.y, text: run.at.door === job?.id ? done ? 'Ride home' : 'Ride home for now' : 'Go outside' }, 1.1)
     if (t.kind === 'stairs') add({ kind: 'leave', id: t.id, to: t.to, x: t.x, y: t.y, text: t.to > run.at.level ? 'Go deeper' : 'Go back up' }, 1.25)
@@ -335,8 +336,9 @@ export function advance(run, input) {
   if (input.drink) drink(run)
   const fighting = trouble(run)
   fps.step(world, s, input)
+  let died = false
   for (const e of [...s.events]) {
-    if (e.type === 'die') { run.falls++; run.wait = KNOCKED; return }
+    if (e.type === 'die') { died = true; continue }
     if (e.type === 'break') {
       const f = s.foes.find(f => f.id === e.foe)
       run.beaten.push(`${here(run)}/${f.id - 1}`)
@@ -350,6 +352,7 @@ export function advance(run, input) {
   // Those who fell stay until somebody has searched them, so a long fight does not fill the save.
   if (s.foes.length > 14) s.foes = s.foes.filter(f => f.mode !== 'broken' || run.bodies.some(b => b.id === f.id))
   if (fighting && !trouble(run)) clear(run)
+  if (died) { run.falls++; run.wait = KNOCKED; return }
   if (input.use) use(run)
 }
 function clear(run) {

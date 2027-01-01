@@ -8,11 +8,20 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { checkControlLayout } from '../../packages/ui-verify/control-layout.cjs'
 process.chdir(fileURLToPath(new URL('../../',import.meta.url)))
+const flag = process.argv[2]
+const reviewCheck = process.argv.includes('--review-check')
+if (reviewCheck && !['--sports-sim','--tactics','--rts','--rts-2d','--rpg'].includes(flag)) throw Error('Choose a starter with replays or checkpoints')
+const cityCheck = process.argv.includes('--city-check')
+if (cityCheck && !/^--city-(brawler|tactics|fps|tps)$/.test(flag)) throw Error('Use --city-check after --city-brawler, --city-tactics, --city-fps or --city-tps')
+const sizes = [[390,844],[844,390]].filter(([w])=>w===Number(process.env.SDK_WIDTH ?? w))
+if (!sizes.length) throw Error('SDK_WIDTH must be 390 or 844')
+// Use SDK_DPR=1 for a standard-density phone, particularly with software WebGL.
+const deviceScaleFactor = Number(process.env.SDK_DPR ?? 2)
+if (!(deviceScaleFactor > 0 && Number.isFinite(deviceScaleFactor))) throw Error('SDK_DPR must be positive')
 const work = mkdtempSync(join(tmpdir(),'sdk-test-'))
 const dir = join(work,'game')
 const output = resolve('dist/xcartridge-sdk/browser')
 mkdirSync(output,{recursive:true})
-const flag = process.argv[2]
 const metadata = JSON.parse(execFileSync(process.execPath,['sdk/cli/bin.mjs','new','tidepool-test',dir,...(flag?[flag]:[])]))
 const server = createServer((req,res) => {
   const file = req.url.split('?')[0].slice(1) || 'index.html'
@@ -33,9 +42,9 @@ try {
     // The samples in 3D need a real graphics chip. At 5 frames a second the scripted player loses.
     ...(/^--(city|fps|rts)/.test(flag)?['--enable-gpu','--use-angle=gl-egl','--ignore-gpu-blocklist']:[])]})
   // SDK_WIDTH=844 plays one size only.
-  for (const [width,height] of [[390,844],[844,390]].filter(([w])=>w===Number(process.env.SDK_WIDTH ?? w))) {
+  for (const [width,height] of sizes) {
     const context = await browser.newContext({viewport:{width,height},hasTouch:true, isMobile:true,
-      deviceScaleFactor:2,reducedMotion:width===390?'no-preference':'reduce'})
+      deviceScaleFactor,reducedMotion:width===390?'no-preference':'reduce'})
     context.on('page', p=>p.on('pageerror',err=>{ console.error(err.stack ?? err.message); errors.push(String(err)) }))
     // The last touches, printed when a playthrough fails: did the tap arrive, and what did it hit?
     await context.addInitScript(()=>{ window.lastTouches=[]; for(const type of ['pointerdown','pointerup','pointercancel','click','contextmenu','blur']) addEventListener(type,e=>{ window.lastTouches.push([type,Math.round(e.timeStamp),e.target?.id||e.target?.tagName||'']); if(window.lastTouches.length>24)window.lastTouches.shift() },true) })
@@ -72,6 +81,15 @@ try {
         }
         throw Error('Could not plant a save')
       })
+      if(flag==='--puzzle'){
+        // The runtime accepts this journal, but the first draw cannot open it.
+        page.once('dialog',d=>d.dismiss())
+        await page.reload()
+        await page.locator('#save:text-is("Session only")').waitFor()
+        await tap('#restart')
+        await page.waitForTimeout(200)
+        assert.equal(await inSlot(async slot=>(await slot.load()).state),null,'declining recovery preserves the old save')
+      }
       let asked = 0
       page.on('dialog',d=>{asked++;return d.accept()})
       await page.reload()
@@ -85,7 +103,8 @@ try {
     // Full games bring their own playthrough.
     const route = join('tools/sdk/playthroughs',flag?.slice(2)+'.mjs')
     if(flag && existsSync(route)){
-      const { default: play } = await import(new URL('./playthroughs/'+flag.slice(2)+'.mjs',import.meta.url))
+      const journey = reviewCheck ? 'review-check' : cityCheck ? 'city-check' : flag.slice(2)
+      const { default: play } = await import(new URL('./playthroughs/'+journey+'.mjs',import.meta.url))
       const shot = name=>page.screenshot({path:join(output,flag.slice(2)+'-'+name+'-'+width+'.png')})
       const layout = async ()=>assert.deepEqual(await page.evaluate(()=>{
         const seen = [...document.querySelectorAll('button,summary,select,a[href]')].filter(el=>el.offsetParent && getComputedStyle(el).visibility==='visible')
@@ -94,7 +113,7 @@ try {
           ...seen.filter(el=>el.offsetHeight<44 || el.offsetWidth<44).map(el=>'under 44px: '+name(el)),
           ...seen.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>'text cut off: '+name(el))]
       }),[])
-      reports.push({width,height,...await play({page,context,url,width,height,shot,layout,assert}).catch(async e=>{
+      reports.push({width,height,...await play({page,context,url,width,height,shot,layout,assert,name:flag.slice(2)}).catch(async e=>{
         console.error('Last touches at '+width+': '+await page.evaluate(()=>JSON.stringify({now:Math.round(performance.now()),focus:document.hasFocus(),touches:window.lastTouches})).catch(String))
         throw e
       })})
@@ -177,9 +196,23 @@ try {
       const before=await status()
       const row=i=>tap('[data-row="'+i+'"]')
       if(name==='fighter'){
-        await tap('#jab')
+        if(width===390)await tap('#jab')
+        else await page.keyboard.press(await page.evaluate(async()=> {
+          const {input}=await import('./sdk.js')
+          return input.STANDARD.punch.keys[0]
+        }))
         await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Rival 42'))
       }else if(name==='rts-survival'){
+        await tap('#guide')
+        assert.ok(await page.locator('#miner').isDisabled())
+        await tap('#guard')
+        assert.match(await page.locator('#advice').textContent(),/Send its guard north/)
+        await tap('#north')
+        await tap('#guide')
+        await page.waitForSelector('#guide:text-is("Continue to raid 2")', { timeout: 15000 })
+        assert.match(await status(),/Raid 2.*Hull 6/)
+        await tap('#guide')
+        await tap('#restart')
         await tap('#guard')
         await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Ore 7'))
         await tap('#south')
@@ -204,7 +237,12 @@ try {
       }else if(name==='routing-puzzle'){
         await cell(0);await tap('#undo')
         assert.equal(await status(),before)
-        for(const i of [0,1,5,6,6,6,10,10,10,11,11,15])await cell(i)
+        for(const i of [0,1,5,6,6,6,10,10,10,11,11,15]){
+          await tap('#hint')
+          assert.equal(await status(),'Rotate track '+(i+1)+' clockwise')
+          await cell(i)
+        }
+        assert.equal(await page.locator('#hint').isDisabled(),true)
         assert.equal(await status(),'Line connected!')
       }else if(name==='investigation'){
         await row(0);await row(1);await tap('#suspects');await row(1)
@@ -398,8 +436,9 @@ try {
     live.close()
   }
   assert.deepEqual(errors,[])
-  const report = {heard:[...new Set(heard)],build:metadata.build,physical:false,engine:browser.version(),playableBytes:metadata.playableBytes,reports,errors}
-  writeFileSync(join(output,['--management','--puzzle-levels'].includes(flag)?flag.slice(2)+'-smoke.json':'smoke.json'),JSON.stringify(report,null,2))
+  const report = {heard:[...new Set(heard)],build:metadata.build,physical:false,deviceScaleFactor,engine:browser.version(),playableBytes:metadata.playableBytes,reports,errors}
+  const filename = flag ? flag.slice(2) + (reviewCheck ? '-review' : cityCheck ? '-check' : '-smoke') + '.json' : 'smoke.json'
+  writeFileSync(join(output,filename),JSON.stringify(report,null,2))
   console.log(JSON.stringify(report))
 } finally {
   await browser?.close()

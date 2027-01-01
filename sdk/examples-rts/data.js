@@ -19,3 +19,9 @@ export const PEOPLE = { engineers: { ready: 'us-paratrooper', weapon: 'pump' }, 
 export const VEHICLES = [{ car: 'humvee', tank: 'bradley', heavy: 'm1a1', heli: 'apache', plane: 'a10' }, { car: 'jeep', tank: 'bmp2', heavy: 't72', heli: 'hind', plane: 'mig27' }]
 /** What a building of the rules is in the picture. The airfield is our own. */
 export const BUILT = { command: 'command', tent: 'tent', power: 'power', refinery: 'refinery', barracks: 'barracks', motorpool: 'motorpool', lab: 'lab', factory: 'factory', tower: 'tower', turret: 'turret', sandbags: 'sandbags', wall: 'wall', gate: 'gate' }
+
+export const STYLES = ['Balanced', 'Armour', 'Infantry']
+export const MISSIONS = [
+  { name: 'Lost patrol', map: 1, level: 'easy', seed: 5, about: 'Send rifles to the gold ring. Lead the stranded engineers back to your command post alive.' },
+  { name: 'Hold the oil', map: 2, level: 'normal', seed: 8, about: 'Build a refinery on oil. Keep it standing for three minutes through two raids.' },
+]

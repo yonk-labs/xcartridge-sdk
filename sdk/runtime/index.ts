@@ -25,6 +25,8 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
   let last: number | undefined
   let elapsed = 0
   let droppedMs = 0
+  let generation = 0
+  let cachedView: { generation: number; value: V } | undefined
   const live = () => ensure(!disposed, 'Runtime disposed')
   let watcher: ((tick: number, commands: readonly Command[]) => void) | undefined
   function enqueue(command: Command) {
@@ -37,9 +39,20 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
     batch.set(command.seq, structuredClone(command))
     pending.set(command.tick, batch)
   }
+  /** Queues a command using the next unused sequence number for `atTick` (defaults to `tick + 1`), safe even after restoring saved pending commands. */
+  function enqueueNext(type: string, args: unknown = null, atTick = tick + 1): Command {
+    live()
+    const batch = pending.get(atTick)
+    let seq = 0
+    if (batch) for (const key of batch.keys()) if (key >= seq) seq = key + 1
+    const command: Command = { tick: atTick, seq, type, args }
+    enqueue(command)
+    return command
+  }
   for (const command of saved?.pending ?? []) enqueue(command)
-  function batchAt(at: number, current: S) {
-    const batch = [...(pending.get(at)?.values() ?? [])].sort((a,b) => a.seq - b.seq)
+  function batchAt(at: number, current: S, clone = false) {
+    const raw = [...(pending.get(at)?.values() ?? [])].sort((a,b) => a.seq - b.seq)
+    const batch = clone ? structuredClone(raw) : raw
     return game.legal ? batch.filter(c => game.legal!(current, c)) : batch
   }
   function advance() {
@@ -48,6 +61,8 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
     try { commands = batchAt(tick + 1, state) } finally { pending.delete(tick + 1) }
     if ((mode === 'move' || mode === 'turn') && !commands.length) return false
     watcher?.(tick + 1, commands)
+    generation++
+    cachedView = undefined
     state = game.step(state, commands, stepMs / 1000)
     tick++
     return true
@@ -98,6 +113,8 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
     if (game.legal && !game.legal(state, command)) return false
     // Never queued, so rules that throw leave no command to fire on a later day.
     watcher?.(command.tick, [command])
+    generation++
+    cachedView = undefined
     state = game.step(state, [command], 0)
     tick++
     return true
@@ -117,11 +134,11 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
       draft = game.step(draft, [command], 0)
       at++
     }
-    for (let i = 0; i < periods; i++) draft = game.step(draft, batchAt(++at, draft), 0)
+    for (let i = 0; i < periods; i++) draft = game.step(draft, batchAt(++at, draft, true), 0)
     return structuredClone(game.project(draft))
   }
-  /** `speed` fast-forwards. A pause from beforeTick or a rule stops it between two ticks, so nothing runs past a report. */
-  function frame(nowMs: number, beforeTick?: (tick: number) => void, speed = 1) {
+  /** `speed` fast-forwards. A pause from beforeTick, afterTick or a rule stops it between two ticks, so nothing runs past a report. */
+  function frame(nowMs: number, beforeTick?: (tick: number) => void, speed = 1, afterTick?: (tick: number) => void) {
     live()
     ensure(speed > 0 && speed <= 16, 'Speed must be above 0 and at most 16')
     ensure(Number.isFinite(nowMs), 'Invalid timestamp')
@@ -137,7 +154,10 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
     const initialTick = tick
     droppedMs += (due - steps) * stepMs
     elapsed = Math.max(0, elapsed - due * stepMs)
-    for (let i = 0; i < steps && !paused; i++) { beforeTick?.(tick + 1); if (!paused) advance() }
+    for (let i = 0; i < steps && !paused; i++) {
+      beforeTick?.(tick + 1)
+      if (!paused && advance()) afterTick?.(tick)
+    }
     return tick - initialTick
   }
   function snapshot(revision: number): Snapshot {
@@ -150,14 +170,22 @@ export function createRuntime<S,V>(manifest: Manifest, game: GameModule<S,V>, se
     return saved
   }
   return {
-    enqueue, pause, resume, schedule, drain, decide, forecast, frame, snapshot,
+    enqueue, enqueueNext, pause, resume, schedule, drain, decide, forecast, frame, snapshot,
     /** Calls `listener` just before each tick runs, with the commands it applies. One listener at a time; null removes it. */
     watch(listener: ((tick: number, commands: readonly Command[]) => void) | null) { watcher = listener ?? undefined },
     step() { live(); ensure(mode !== 'calendar','Use schedule and drain'); return !paused && advance() },
     get tick() { return tick }, get paused() { return paused }, get backlog() { return backlog },
     get droppedMs() { return droppedMs }, get alpha() { return stepMs ? elapsed / stepMs : 0 },
     view() { live(); return structuredClone(game.project(state)) },
-    dispose() { disposed = true; pending.clear(); paused = 'scene' },
+    /** Returns a detached projection cached until the next state change. Callers must treat the returned value (including nested arrays/buffers) as read-only. */
+    sharedView(): Readonly<V> {
+      live()
+      if (!cachedView || cachedView.generation !== generation) {
+        cachedView = { generation, value: structuredClone(game.project(state)) }
+      }
+      return cachedView.value
+    },
+    dispose() { disposed = true; pending.clear(); cachedView = undefined; paused = 'scene' },
   }
 }
 
@@ -174,6 +202,7 @@ export function replaceableWorker<T,U>(spawn: () => Worker, receive: (data: U) =
         const current = worker = spawn()
         current.onmessage = e => { if (worker === current) { cancel(); receive(e.data) } }
         current.onerror = e => { if (worker === current) { cancel(); failed(e) } }
+        current.onmessageerror = e => { if (worker === current) { cancel(); failed(e) } }
         current.postMessage(data)
       } catch (error) { cancel(); failed(error) }
     },

@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.36 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.38 by `node tools/sdk/api-docs.mjs`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
 [contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [rts](#rts) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
@@ -70,7 +70,7 @@ Types: `Fields`, `PulseRow`, `Sample`
 
 | Export | What it does |
 | --- | --- |
-| `achievements<>(defs)` | Only the caller settles rewards. |
+| `achievements<T>(defs)` | Only the caller settles rewards. |
 
 Types: `Award`
 
@@ -81,8 +81,8 @@ Types: `Award`
 | Export | What it does |
 | --- | --- |
 | `dayMs` | Milliseconds in one day. |
-| `rotation<>(pool, now, period?, epoch?)` | Monday 00:00 UTC. |
-| `standings<>(rows, limit?, friends?)` | Returns the leaderboard of each player's best score, highest first, optionally limited to friends. |
+| `rotation<T>(pool, now, period?, epoch?)` | Monday 00:00 UTC. |
+| `standings<T>(rows, limit?, friends?)` | Returns the leaderboard of each player's best score, highest first, optionally limited to friends. |
 
 ## release
 
@@ -92,8 +92,9 @@ Types: `Award`
 | --- | --- |
 | `betaStatus(build, e, limit?)` | Total build size is reported, never judged. |
 | `buildLabel(name, version, channel)` | Returns the build name, version and channel joined for display, or throws if one is blank. |
+| `offlineButton(button)` | After registering a staged worker, wait briefly for first control and let the player download all remaining art. |
 | `readinessChecks` | Names of the checks a release must pass. |
-| `updateButton(__0)` | A button for the title screen that appears when a newer version is waiting. |
+| `updateButton(options)` | A button for the title screen that appears when a newer version is waiting. |
 | `watchUpdates(ready, path?)` | Registers `sw.js` and calls `ready(apply)` when a newer build is waiting, also one left waiting by the last visit. |
 
 Types: `Evidence`
@@ -104,11 +105,11 @@ Types: `Evidence`
 
 | Export | What it does |
 | --- | --- |
-| `createRuntime<, >(manifest, game, seed, saved?)` | Creates a runtime for a game, new or restored from a snapshot, that queues commands, advances time, pauses and takes snapshots. |
+| `createRuntime<S, V>(manifest, game, seed, saved?)` | Creates a runtime for a game, new or restored from a snapshot, that queues commands, advances time, pauses and takes snapshots. |
 | `latestJob()` | One gate per independent stream of replaceable requests. |
 | `makeRng(seed)` | Snapshot state can be passed back as the seed to resume the next draw. |
-| `replaceableWorker<, >(spawn, receive, failed)` | Expensive work is replaceable. |
-| `shuffle<>(rng, arr)` | A shuffled COPY (Fisher–Yates). |
+| `replaceableWorker<T, U>(spawn, receive, failed)` | Expensive work is replaceable. |
+| `shuffle<T>(rng, arr)` | A shuffled COPY (Fisher–Yates). |
 | `streamRng(seed, labels)` | A separate stream for each purpose, such as `streamRng(seed, 'loot', day)`. |
 
 Types: `PauseReason`
@@ -119,14 +120,17 @@ Types: `PauseReason`
 
 | Export | What it does |
 | --- | --- |
+| `createSaveQueue(options)` | Serialize autosaves and combine requests made during a commit into one fresh snapshot. |
+| `createSaveSession(options)` | Headless save lifecycle controller owning slot open/close, revision tracking, serialized writes, safe recovery states and checkpoint restoration, while leaving all UI and confirmation policy to the game. |
 | `exportSave(slot)` | The save as text, for a file the player keeps. |
 | `importSave(slot, text, read)` | Puts an exported save into the slot and returns it. |
 | `loadOrRepair(slot, usable?)` | Loads a save. |
 | `migrate(source, version, steps, validate)` | Run each version step on a detached copy. |
 | `openSlot(gameId, slot?, factory?, options?)` | Opens one save slot in IndexedDB, with backup and optional checkpoints, and resolves to its load and save operations. |
+| `restoreCheckpoint(slot, snapshot, revision, upgrade?)` | Restore a validated checkpoint only if the revision shown to the player is still current. |
 | `startOver(slot, fresh, loaded)` | Puts a fresh game over a save your rules refuse, and returns its revision. |
 
-Types: `SaveSlot`
+Types: `SaveSessionOptions`, `SaveSessionStatus`, `SaveSlot`
 
 ## input
 
@@ -140,21 +144,21 @@ Types: `SaveSlot`
 | `class TapLatch` | Latches taps and held directions between fixed ticks and resolves them into one action per tick. |
 | `connectedPad()` | The first gamepad in use, or null. |
 | `controlsScreen(host, controls, has?)` | The screen where a player changes keys, mouse and pad buttons, and how looking around and touch feel. |
-| `createBindings(__0)` | Which action each key, mouse button and pad button is. |
+| `createBindings(options)` | Which action each key, mouse button and pad button is. |
 | `decodeTape(text, maxTicks)` | Decodes a string from encodeTape back into per-tick input values, throwing on bad or overlong text. |
 | `encodeTape(frames, maxTicks)` | Run-length encodes per-tick input values into a URL-safe string. |
-| `listen(controls, __1)` | Everything a menu, card or map game needs: `go` hears an action for each key, mouse button, wheel turn and pad button, and returns false when it did nothing with it. |
+| `listen(controls, options)` | Everything a menu, card or map game needs: `go` hears an action for each key, mouse button, wheel turn and pad button, and returns false when it did nothing with it. |
 | `mapPointer(target, on, slop?)` | Tap, drag, pinch and wheel on a map or board, for mouse, touch and pen. |
 | `moveFocus(x, y, root?)` | Moves the focus to the nearest button in a direction, for a pad or arrow keys. |
 | `noFling(target)` | Put it on anything a finger drags across: a look area, a stick, a map. |
 | `onPress(button, go)` | Runs `go` when a button is pressed, also while another finger holds a stick. |
 | `openControls(controls, has?, title?)` | Opens the controls screen in a window over the game, with its own Done button. |
 | `padNames(id?)` | The words on the buttons of a pad, which differ by maker. |
-| `shooterControls(__0)` | Mouse, keys, touch and gamepad for a first or third-person game, as one answer per tick. |
+| `shooterControls(options)` | Mouse, keys, touch and gamepad for a first or third-person game, as one answer per tick. |
 | `standardPad(deadZone?)` | Poll once per display frame. |
 | `stick(dx, dy, radius, deadZone?)` | Converts a drag offset into an x and y direction of length 0 to 1, with a dead zone. |
 | `touchStyle(controls, root?)` | Puts the player's choices for touch on the page: the class `lefty`, and `--touch` for the size of buttons. |
-| `walkMenu(from, __1?)` | Walks through the buttons of an open menu with a pad. |
+| `walkMenu(from, options?)` | Walks through the buttons of an open menu with a pad. |
 
 Types: `Action`, `BindingsOptions`, `Bindings`, `ControlOptions`, `Point`, `ShooterControlsOptions`, `ShooterDevice`, `StandardAction`, `TickInput`
 
@@ -168,9 +172,10 @@ Types: `Action`, `BindingsOptions`, `Bindings`, `ControlOptions`, `Point`, `Shoo
 | `frameObjective(player, target, min, max, targetInset?)` | Frame one screen axis in CSS pixels. |
 | `idlePolicy(idleFps?)` | Skip identical frames. |
 | `interpolate(a, b, alpha)` | Returns the value between `a` and `b` at `alpha`, clamped to 0..1. |
-| `resolutionController(maxDpr?, windowSize?, __2?)` | Change pixel cost only after a sustained trend, and rarely: a new size stops the game for a moment. |
+| `menuAnimation(fps?)` | Limit animation behind a menu while input still runs every frame. |
+| `resolutionController(maxDpr?, windowSize?, options?)` | Change pixel cost only after a sustained trend, and rarely: a new size stops the game for a moment. |
 | `stackLabel(taken, label, height)` | Moves a centred label up until it covers none already in `taken`, adds it there and returns its y. |
-| `warmup<>(items, prepare, signal, budgetMs?)` | Runs `prepare` on every item, yielding to the event loop whenever the time budget is used, until done or aborted. |
+| `warmup<T>(items, prepare, signal, budgetMs?)` | Runs `prepare` on every item, yielding to the event loop whenever the time budget is used, until done or aborted. |
 
 Types: `Variant`
 
@@ -191,10 +196,11 @@ Types: `Metric`
 
 | Export | What it does |
 | --- | --- |
-| `createRecorder(__0)` | Returns null unless recording is on. |
+| `createRecorder(options)` | Returns null unless recording is on. |
 | `recordMode(id)` | Reads `?log`, `?debug`, `?log=off` or `?debug=off` from the address, remembers it, and returns the mode or null. |
 | `recorderPanel(recorder, host?)` | Adds a small panel with Copy, Export and Clear. |
-| `replayReport<, >(manifest, game, report, __3?)` | Plays a debug report again with your rules and returns the runtime at the end, or at `until`. |
+| `replayReport<S, V>(manifest, game, report, options?)` | Plays a debug report again with your rules and returns the runtime at the end, or at `until`. |
+| `reviewReport<S, V, T>(manifest, game, report, build, describe)` | Replay a player export in isolation. |
 | `setRecordMode(id, mode)` | Turns recording on or off for this browser. |
 
 Types: `RecordMode`, `Recorder`, `Recording`, `Report`
@@ -207,6 +213,7 @@ Types: `RecordMode`, `Recorder`, `Recording`, `Report`
 | --- | --- |
 | `askFirst(wait?)` | For a button that asks before it acts. |
 | `choiceList(root, count, onSelect)` | Caller owns styling. |
+| `escapeHtml(value)` | Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) so state or player text can be placed safely inside text nodes or quoted attributes passed to `patch()`. |
 | `meter(node, interval?)` | Returns a function that writes text to a node at most once per interval and only when it changes. |
 | `mountScene(runtime, controls, hooks, options?)` | Drives a runtime's render loop, pause overlay and visibility handling, and returns pause, resume and dispose. |
 | `patch(root, html)` | Updates a panel to match `html` and keeps the elements already on screen, so a tap, focus, scroll or typed text survives a refresh. |
@@ -245,7 +252,7 @@ Types: `AdaptiveLayer`, `AudioMixConfig`, `AudioMixIntent`, `AudioMixRng`, `Audi
 | --- | --- |
 | `accrue(total, periods, index)` | One period's share of a longer amount, such as day 3 of a weekly rent. |
 | `amount(value)` | Returns the value if it is a safe integer, else throws. |
-| `commitQuote<>(source, quote, price, apply)` | Re-price at acceptance on a private draft. |
+| `commitQuote<T>(source, quote, price, apply)` | Re-price at acceptance on a private draft. |
 | `settlePeriod(cash, capacity, demand, price, expenses)` | Returns units sold, revenue, unmet demand, idle capacity and new cash for one trading period. |
 
 Types: `Account`, `Quote`
@@ -256,12 +263,12 @@ Types: `Account`, `Quote`
 
 | Export | What it does |
 | --- | --- |
-| `editBoard<>(source, expected, change, limit?)` | Applies a change to a copy of the board and returns the new journal, or null when the revision is stale or the change is refused. |
-| `findRoute<, >(start, options)` | Beam search for boards too large for `nextHint`. |
-| `nextHint<, >(start, options)` | Breadth-first search with a hard expansion budget, intended for a replaceable worker. |
-| `routeWins<, >(start, path, rules)` | Replay stored routes in the test suite. |
+| `editBoard<B>(source, expected, change, limit?)` | Applies a change to a copy of the board and returns the new journal, or null when the revision is stale or the change is refused. |
+| `findRoute<B, A>(start, options)` | Beam search for boards too large for `nextHint`. |
+| `nextHint<B, A>(start, options)` | Breadth-first search with a hard expansion budget, intended for a replaceable worker. |
+| `routeWins<B, A>(start, path, rules)` | Replay stored routes in the test suite. |
 | `traceRoute(tiles, width, ports, start, exit)` | Trace reciprocal links through two-port tiles. |
-| `undoBoard<>(source)` | Returns the journal with the previous board restored, or null when there is no history. |
+| `undoBoard<B>(source)` | Returns the journal with the previous board restored, or null when there is no history. |
 
 Types: `Journal`
 
@@ -272,11 +279,11 @@ Types: `Journal`
 | Export | What it does |
 | --- | --- |
 | `PACING` | Starting points. |
-| `auditCampaign(__0)` | Checks sampled campaign snapshots for early level cap, cash build-up and builds that stop changing, and returns the issues found. |
+| `auditCampaign(options)` | Checks sampled campaign snapshots for early level cap, cash build-up and builds that stop changing, and returns the issues found. |
 | `auditPacing(moments, limits?)` | Names the stretches of a playthrough that drag, crowd or lose the player. |
 | `availablePerks(defs, taken, level)` | Perks takeable right now (not taken, level + prereqs met), in defs order. |
 | `choice(id, offers, rerolls)` | Creates an open choice from distinct offers with a number of rerolls. |
-| `claim<>(slot, source, id, update)` | Settlement only becomes visible on a successful commit. |
+| `claim<T>(slot, source, id, update)` | Settlement only becomes visible on a successful commit. |
 | `develop(attrs, potential, age, cfg, rng?)` | One development step (a season, a year): attributes grow toward potential before peakAge, decline at/after it. |
 | `discoveryBook()` | Returns an empty record of discoveries. |
 | `experiments(defs)` | Validates two-event discovery rules and returns functions that record events and reset the recent ones between encounters. |
@@ -289,7 +296,7 @@ Types: `Journal`
 | `reroll(s, offers)` | Returns the choice with new offers and one reroll fewer, or null when already selected or out of rerolls. |
 | `riskLadder(prizes)` | Creates a cash-out or continue ladder over the prizes and returns its start, check and step functions. |
 | `select(s, id, shown?)` | Returns the choice with the offer selected, or null when already selected or not on offer. |
-| `settleCounters<>(previous, current)` | Calculate the unbanked increments within ONE continuing run. |
+| `settleCounters<K>(previous, current)` | Calculate the unbanked increments within ONE continuing run. |
 | `skillTree(defs)` | Levels and spendable points can follow different curves. |
 | `takePerk(defs, taken, id, level)` | New taken list, or null when the perk isn't available (normal play). |
 
@@ -301,12 +308,12 @@ Types: `Arsenal`, `CampaignTrace`, `Choice`, `DevelopConfig`, `Discoveries`, `Ex
 
 | Export | What it does |
 | --- | --- |
-| `comparePilots<>(seeds, strategies, run)` | Measure identical seeds with one caller-supplied strategy change at a time. |
+| `comparePilots<T>(seeds, strategies, run)` | Measure identical seeds with one caller-supplied strategy change at a time. |
 | `deviceMatrix(records, gameId, buildHash)` | Returns the problems in a set of device test records, including any required device and browser with no valid run. |
 | `evidenceIssues(raw, gameId, buildHash)` | Validate the measured subset of the kit. |
-| `replay<, >(m, game, seed, commands, ticks)` | Runs a game from a seed through the given commands and ticks and returns the final snapshot. |
+| `replay<S, V>(m, game, seed, commands, ticks)` | Runs a game from a seed through the given commands and ticks and returns the final snapshot. |
 | `targetObstructions(target, viewport, panels)` | Pass projected bounds and actual HUD rectangles in the same CSS coordinate system. |
-| `tuneDifficulty<>(settings, target, trials, play)` | Pick the setting whose win rate lands closest to the target. |
+| `tuneDifficulty<T>(settings, target, trials, play)` | Pick the setting whose win rate lands closest to the target. |
 
 ## inventory
 
@@ -315,13 +322,14 @@ Types: `Arsenal`, `CampaignTrace`, `Choice`, `DevelopConfig`, `Discoveries`, `Ex
 | Export | What it does |
 | --- | --- |
 | `contents(s, place?)` | Returns the loose items in the bag or vault, leaving out equipped and attached ones. |
+| `countOf(s, key, place?)` | Returns the total count of loose items with `key` in the bag, vault, or both (when `place` is omitted). |
 | `emptyInventory(cash?, stock?)` | Returns a new inventory with the given cash and stock and no items. |
 | `fitLoadout(rules, source, design, expected?)` | Resolve a design against today's owned items. |
 | `packGrid(items, columns, saved?)` | Invalid and conflicting saved anchors fall back to first fit. |
 | `sortedContents(rules, s, place?, by?)` | Reorder a view without changing ownership, serials or the save revision. |
 | `transact(rules, source, action, expected?)` | Preview and commit share a detached transaction. |
 | `transactBatch(rules, source, steps, expected?)` | Stage dismantling, crafting and equipment changes together. |
-| `validateInventory(rules, s)` | Throws unless the inventory's ids, stacks, slots, attachments and capacity all obey the rules. |
+| `validateInventory(rules, s, checkCapacity?)` | Throws unless the inventory's ids, stacks, slots, attachments and capacity all obey the rules. |
 
 Types: `Action`, `Bundle`, `Definition`, `Footprint`, `Inventory`, `Place`, `Rules`, `Stack`
 
@@ -351,11 +359,11 @@ Types: `Catalog`, `ComponentInstance`, `ComponentStat`, `Component`, `CraftResul
 | --- | --- |
 | `acquire(state, id, defs)` | Add one source. |
 | `activeBonuses(defs, state, bonuses)` | Bonuses whose tag threshold is met, in declaration order. |
-| `applyMods<>(base, mods, ctx?)` | Returns a copy of the stats with the active modifiers applied in the order set, add, mul, max. |
+| `applyMods<S>(base, mods, ctx?)` | Returns a copy of the stats with the active modifiers applied in the order set, add, mul, max. |
 | `bonusModifiers(defs, state, bonuses)` | Active bonuses as modifier sources. |
 | `buildModifiers(defs, state)` | Acquired sources as named modifier bundles, in acquisition order. |
 | `canAcquire(state, id, defs)` | False once a source is at its maxStacks. |
-| `composeEffects<>(base, sources, opts?)` | Fold modifier sources onto `base` IN ORDER (each source sees the running result of the previous — so source order matters: a ×2 source then a +5 source gives (base×2)+5). |
+| `composeEffects<S>(base, sources, opts?)` | Fold modifier sources onto `base` IN ORDER (each source sees the running result of the previous — so source order matters: a ×2 source then a +5 source gives (base×2)+5). |
 | `derive(base, sources, caps?, prior?)` | Apply class, skill, equipment and temporary sources in caller order. |
 | `emptyBuild()` | Returns a build with nothing acquired. |
 | `offerChoices(pool, state, count, rng, opts?)` | Weighted sample WITHOUT replacement from `pool`, skipping anything already at its maxStacks. |
@@ -374,7 +382,7 @@ Types: `BuildSource`, `BuildState`, `ComposeResult`, `ModifierSource`, `Modifier
 | `makeLootRoller(config, source)` | Construct a loot roller with its own RNG stream. |
 | `orderRarities(rarities)` | Order rarity tiers most-common-first (by `order`, then id for stability). |
 | `parseLootConfig(input)` | Parse JSON into a LootConfig. |
-| `recover<>(s, pool, interval, draw)` | Draws one item with a rare-item pity counter and returns it with the new history, or null when the pool is exhausted. |
+| `recover<T>(s, pool, interval, draw)` | Draws one item with a rare-item pity counter and returns it with the new history, or null when the pool is exhausted. |
 
 Types: `Affix`, `DropEntry`, `DropResult`, `DropTable`, `History`, `ItemBase`, `LootConfig`, `LootRollerSource`, `LootRoller`, `RarityTier`, `RolledAffix`, `RolledItem`
 
@@ -422,28 +430,28 @@ Types: `AbilityDef`, `AbilityEvent`, `AbilityModSource`, `AbilityModifier`, `Act
 
 | Export | What it does |
 | --- | --- |
-| `advanceQuests<>(quests, log, game?)` | Starts `auto` quests and finishes every step or choice whose `when` is true, until nothing more changes. |
-| `availableQuests<>(quests, log, game?)` | Quests the player may start now. |
+| `advanceQuests<R>(quests, log, game?)` | Starts `auto` quests and finishes every step or choice whose `when` is true, until nothing more changes. |
+| `availableQuests<R>(quests, log, game?)` | Quests the player may start now. |
 | `bothTake(step, choice?)` | What a step and one of its choices use up together. |
-| `chain<>(steps)` | Joins steps in the order written. |
+| `chain<R>(steps)` | Joins steps in the order written. |
 | `checkQuests(quests, options?)` | Checks a list of quests: links, names, and that no route through any of them gets stuck. |
 | `claim(missions, ctx, state, missionId)` | Claims a completed mission and returns its reward and new state, or a refusal reason. |
 | `claimAll(missions, ctx, state)` | Claim every currently-claimable mission at once (the "claim all" button). |
 | `claim_` | Claiming completed missions and collecting their rewards. |
 | `config` | The mission list format and its validator. |
-| `doneSteps<>(quest, log)` | The steps of a quest the player has done, in order, with the answer given. |
+| `doneSteps<R>(quest, log)` | The steps of a quest the player has done, in order, with the answer given. |
 | `emptyMissionsState()` | Returns mission state with nothing claimed. |
 | `emptyQuestLog()` | Returns a log with no quest started. |
 | `finish(quests, ctx, state, id)` | Claims an open quest and returns the new state and reward, or null when it cannot be claimed. |
-| `finishStep<>(quests, log, questId, stepId, choiceId?, game?)` | Finishes an open step, with the choice taken if it has choices. |
+| `finishStep<R>(quests, log, questId, stepId, choiceId?, game?)` | Finishes an open step, with the choice taken if it has choices. |
 | `journal(quests, ctx, state)` | Returns the quests currently open to the player and which one is pinned. |
 | `listMissions(missions, ctx, state)` | The list a /missions screen renders: every currently-offered mission + its live progress. |
 | `meetsRequirement(req, ctx)` | Returns true when the current metrics and flags satisfy the requirement. |
 | `missionProgress(mission, ctx, state)` | Returns a mission's current value, target, fraction and status. |
 | `objectives` | Scenario objectives with deadlines and a single winner arbiter. |
-| `openAfter<>(quest, path)` | The steps of one quest that are open after a path. |
-| `openSteps<>(quests, log, game?)` | Every open step of every running quest, with what it still needs. |
-| `outcome<>(step, choice?)` | Where a finished step leads. |
+| `openAfter<R>(quest, path)` | The steps of one quest that are open after a path. |
+| `openSteps<R>(quests, log, game?)` | Every open step of every running quest, with what it still needs. |
+| `outcome<R>(step, choice?)` | Where a finished step leads. |
 | `progress` | Live progress and status for missions. |
 | `questChart(quest)` | Draws a quest as a Mermaid flowchart, for your notes. |
 | `questFacts(quests, log, game?)` | Everything a rule can ask about: your own flags and metrics, the flags quests have set, `item:<id>` counts, `started:<quest>`, `quest:<quest>` once it ended, and `quest:<quest>:<end>`. |
@@ -467,7 +475,7 @@ Types: `Bag`, `CheckOptions`, `ClaimResult`, `FinishResult`, `GateContext`, `Ite
 | `cannotFor(rules, state, wish)` | `cannot` for a game that keeps its goods in an `inventory`: it tries the wish on a copy. |
 | `compareStats(before, after)` | Returns the stats that differ between two stat sets, with each change and a label. |
 | `iconAt(folder)` | Backgrounds for icons that are files in one folder. |
-| `itemScreen(host, __1)` | Fills `host` with item screens. |
+| `itemScreen(host, options)` | Fills `host` with item screens. |
 | `panel(root)` | Returns a render function that draws rows with action buttons under `root`, reusing nodes by row id. |
 | `stepsFor(state, wish)` | What a wish means for an `inventory`: the steps for `transactBatch`. |
 | `thingsIn(rules, state, place, look)` | The loose things of the pack or the storage, for a grid. |
@@ -480,11 +488,11 @@ Types: `Button`, `ItemScreenOptions`, `ItemView`, `Pane`, `Place`, `Recipe`, `Ro
 
 | Export | What it does |
 | --- | --- |
-| `blockOccupied<>(occupied, keyOf, cost)` | Occupancy: wrap a moveCost so occupied cells cannot be entered at all. |
+| `blockOccupied<C>(occupied, keyOf, cost)` | Occupancy: wrap a moveCost so occupied cells cannot be entered at all. |
 | `chebyshev(a, b)` | Steps under 8-way movement (a diagonal costs the same as an orthogonal). |
 | `disc(center, radius, metric?)` | All cells within `radius` (filled), center first, then outward by ring. |
 | `distAt(field, key)` | Read a distance field with this: a miss returns `Infinity`, never `undefined`. |
-| `distanceField<>(sources, neighbors, keyOf, opts?)` | Multi-source uniform-cost BFS distance field: key → hops to the NEAREST source. |
+| `distanceField<C>(sources, neighbors, keyOf, opts?)` | Multi-source uniform-cost BFS distance field: key → hops to the NEAREST source. |
 | `equals(a, b)` | Returns true when two cells have the same coordinates. |
 | `euclidean(a, b)` | True straight-line distance. |
 | `fromKey(k)` | Parse a key back to a cell. |
@@ -494,12 +502,12 @@ Types: `Button`, `ItemScreenOptions`, `ItemView`, `Pane`, `Place`, `Recipe`, `Ro
 | `manhattan(a, b)` | Steps under 4-way movement. |
 | `neighbors4(c)` | Returns the four orthogonal neighbors of a cell. |
 | `neighbors8(c)` | Returns the eight neighbors of a cell, orthogonal ones first. |
-| `pathTo<>(reach, destKey)` | Reconstruct the key-path from start to dest, or [] if unreachable. |
-| `reachable<>(start, budget, neighbors, moveCost, keyOf, opts?)` | Returns every cell reachable within the movement budget, with its cost and previous step. |
+| `pathTo<C>(reach, destKey)` | Reconstruct the key-path from start to dest, or [] if unreachable. |
+| `reachable<C>(start, budget, neighbors, moveCost, keyOf, opts?)` | Returns every cell reachable within the movement budget, with its cost and previous step. |
 | `ring(center, radius, metric?)` | Cells exactly `radius` away under the given metric. |
 | `sightClear(from, to, blocks)` | True when nothing blocks the straight line between two cells, for sight and shots. |
 | `spendMoves(moves, cost, eps?)` | Spend `cost` from a `moves` budget, clamping float dust to exactly 0. |
-| `zocStops<>(zone, keyOf)` | ZoC stops-predicate from a key set (typically every hex adjacent to an enemy). |
+| `zocStops<C>(zone, keyOf)` | ZoC stops-predicate from a key set (typically every hex adjacent to an enemy). |
 
 Types: `Cell`, `ReachOpts`, `Reach`
 
@@ -536,7 +544,7 @@ Types: `Body`, `PlatformerConfig`, `PlatformerState`, `PlatformerWorld`, `Status
 | `clearLine(world, s, from, to)` | True when nothing solid is between two points. |
 | `coverFrom(world, s, from)` | Is the player covered from this foe, or from any point? |
 | `coverNow(world, s)` | The worst answer of all who are awake and shoot, for the screen: `open` as soon as one of them has a clear line. |
-| `coverSpot(world, s, at, from, __4)` | The nearest good place to hide from `from`: something low stands between, so that the height `down` is hidden there and the height `up` is not. |
+| `coverSpot(world, s, at, from, options)` | The nearest good place to hide from `from`: something low stands between, so that the height `down` is hidden there and the height `up` is not. |
 | `createState(world, seed, carry?)` | A new game on a map. |
 | `explore(world)` | Walks a whole map the way a player can: through open floor, up steps, and through locked doors once their key is reached. |
 | `eyes(world, p)` | Where the player's eyes are. |
@@ -570,7 +578,7 @@ Types: `FloorMark`, `FoeKind`, `FoeMode`, `Foe`, `FpsEvent`, `FpsInput`, `FpsMap
 | Export | What it does |
 | --- | --- |
 | `makeLane(points)` | Compile once per polyline. |
-| `selectTarget<>(tower, enemies, policy, eligible?)` | First = least distance remaining, including across unequal-length lanes. |
+| `selectTarget<T>(tower, enemies, policy, eligible?)` | First = least distance remaining, including across unequal-length lanes. |
 
 Types: `LaneEnemy`, `LanePosition`, `Point`, `TargetPolicy`
 
@@ -718,7 +726,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `TOWN_SHAPES` | Every choice of the town options, for a menu or a test that tries them all. |
 | `TURN_YAW` | A turn as an angle for the shooter and the 3D view: `yaw: TURN_YAW[spot.turn]`. |
 | `beltOf(region)` | The way through a street or an alley: for every column of the map the first row of the way and the first row past it. |
-| `buildAt(region, x, y, kind, __4?)` | Puts one building on the street or on open land, with its top left corner at x, y, and changes the region to match: walking, sight and what fits beside it. |
+| `buildAt(region, x, y, kind, options?)` | Puts one building on the street or on open land, with its top left corner at x, y, and changes the region to match: walking, sight and what fits beside it. |
 | `buildSize(kind, facing?)` | How many squares a kind of building takes, across and down. |
 | `builtAt(region, x, y)` | The building that `buildAt` put on a square, or its wreck, in the squares of `region.map`. |
 | `canBuildAt(region, x, y, w?, h?)` | True when a building of w by h squares can stand with its corner at x, y: on grass, nearly level, and not on a door or a way down. |
@@ -727,6 +735,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `checkRegion(region)` | Looks for anything wrong: a door nobody can stand at, a floor with no way on, a thing out of reach. |
 | `destroyAt(region, x, y, how?)` | Destroys what stands on a square of the street, and changes the region to match: its map, its doors and its vehicles. |
 | `dice(seed)` | The same numbers in the same order for the same seed: `next()` is from 0 to 1, `pick(list)` takes one of a list. |
+| `doorBehind(door, player)` | Is the entrance behind the player? |
 | `doorOf(region, id)` | The door with this id. |
 | `enterPlace(region, doorId)` | Where you stand after going in through a door, or null when it is locked. |
 | `entryOf(region, door, level?)` | The way in to a floor: the door for the first one, the stairs for the others. |
@@ -736,11 +745,11 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `groundAt(map, x, y)` | How high the ground is at a point, in squares. |
 | `interact(map, at, search?)` | Takes the key or springs the trap on the square where somebody has stepped. |
 | `journey(region, from, to, blocked?)` | The shortest way between two squares behind one door, also up to a catwalk and across floors by the stairs. |
-| `makeJobs<>(__0)` | A board of contracts, quests or calls. |
+| `makeJobs<T>(options)` | A board of contracts, quests or calls. |
 | `makeRegion(options?)` | Builds a town, the doors in it, and the ways underground. |
 | `makeRound(map, stops, speed?)` | Plans a round for a shopper, a guard or a walker. |
 | `mapAt(region, spot)` | The map someone at `spot` is walking on. |
-| `nearestTo<>(list, to)` | The one that is nearest to a point. |
+| `nearestTo<T>(list, to)` | The one that is nearest to a point. |
 | `nextStep(region, at, to)` | Where to go next on this map to get to `to`: its door, the way out, the stairs, or the goal itself. |
 | `openSquares(map, from)` | Every square someone can walk to, as the middles of the squares, the shortest walk first. |
 | `placeAt(region, doorId, level?)` | One floor of the place behind a door. |
@@ -773,7 +782,7 @@ Types: `BuildHow`, `Buildable`, `Building`, `Built`, `Dice`, `Door`, `Era`, `Hea
 
 ## places-view
 
-`import { … } from '@xcartridge/places-view'`
+`import { … } from '@xcartridge/places-view'` · needs `places`
 
 | Export | What it does |
 | --- | --- |
@@ -782,10 +791,10 @@ Types: `BuildHow`, `Buildable`, `Building`, `Built`, `Dice`, `Door`, `Era`, `Hea
 | `STYLES` | Styles to start from. |
 | `TOWN_SURFACES` | Surfaces of the street, by the name of their folder in the art. |
 | `artOf(style)` | Which looks and surfaces a style needs from the art, on top of what its era has. |
-| `checkStyle(style, __1?)` | Throws when something in a style has no meaning, and says where. |
-| `createEffects(__0)` | Shots, sparks, smoke, dust and blood in one draw call, from pictures it paints itself. |
-| `createPlaceView(host, __1)` | Makes the view inside `host`, an element with a size. |
-| `noirParts(__0)` | The noir of a style in the words of the drawing code. |
+| `checkStyle(style, options?)` | Throws when something in a style has no meaning, and says where. |
+| `createEffects(options)` | Shots, sparks, smoke, dust and blood in one draw call, from pictures it paints itself. |
+| `createPlaceView(host, options)` | Makes the view inside `host`, an element with a size. |
+| `noirParts(options)` | The noir of a style in the words of the drawing code. |
 | `roomParts(room, base)` | The same in the words of the drawing code. |
 | `roomStyle(style, place)` | What a style says about one place: `all`, then its kind, then the name on its door. |
 
@@ -798,12 +807,12 @@ Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `NoirInk`, `Paint`, `
 | Export | What it does |
 | --- | --- |
 | `AIMS` | The move whose first moment is a gun held on its mark. |
-| `armyPoses(__0)` | The poses every army has. |
+| `armyPoses(options)` | The poses every army has. |
 | `eraOf(era)` | The library's era for an era of `places`. |
-| `loadPeople(__0)` | Loads the people of one art folder. |
+| `loadPeople(options)` | Loads the people of one art folder. |
 | `mixOf(m, stride, long?)` | Which moves make up one moment, how much of each, and how far through it is. |
 | `movesFor(kind?)` | Which moves a person of this kind needs. |
-| `portrait(__0)` | Draws somebody on a canvas of your own, for a pack or a shop screen, with the renderer the game has already. |
+| `portrait(options)` | Draws somebody on a canvas of your own, for a pack or a shop screen, with the renderer the game has already. |
 | `styleOf(era, art?)` | How people are drawn in a place of this era, with this `art` in its style. |
 
 Types: `ArmyOptions`, `Army`, `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleMix`, `PeopleNoir`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
@@ -832,41 +841,44 @@ Types: `FireLook`, `Fire`
 
 | Export | What it does |
 | --- | --- |
-| `GROUND` |  |
-| `HOUSES` |  |
-| `MINDS` |  |
-| `RULES` |  |
-| `SQUADS` |  |
+| `GROUND` | Terrain codes used in the map grid. |
+| `HOUSES` | Building footprints, construction costs and capabilities by building kind. |
+| `MINDS` | Decision intervals, army targets and tactics for each commander difficulty. |
+| `RULES` | Shared battle settings including tick rate, starting forces, resource yields and army limits. |
+| `SQUADS` | Training costs, combat stats and movement settings by squad kind. |
 | `TECHS` | Four lines of three steps. |
-| `away(r, x, y)` |  |
+| `away(r, x, y)` | Distance from a point to a rectangle, zero inside or on its edge. |
 | `before(id)` | The step that has to come first, if any. |
 | `decode(value, land)` | A battle from a save. |
-| `encode(s)` | A battle as plain data for a save. |
+| `encode(s)` | A detached snapshot of a battle, safe to retain as the simulation continues. |
+| `finishBattle(s, winner)` | End a scenario once, emitting the same result as a fallen command post. |
 | `freeNear(s, land, side, x, y, taken?, wide?)` | The nearest free square to a point, in rings around it. |
 | `gridOf(s, land)` | What stands on each square now. |
 | `groundwork(s, land, kind, x, y)` | What the ground here asks for first: seconds of work for one squad of engineers, and ore. |
-| `gunOf(s, t)` |  |
-| `has(s, side, tech)` |  |
-| `inSight(s, land, side, t)` |  |
+| `gunOf(s, t)` | Weapon with range upgrades applied, or undefined for an unarmed unit or building. |
+| `has(s, side, tech)` | Has the side finished researching this technology? |
+| `inSight(s, land, side, t)` | Can this side currently see the squad or any cell of the building? |
 | `landOf(region, starts, TILE)` | Makes the grid of a battle from `makeRegion({ setting: 'openland', bases: 'large' })`, its first two `playerStarts` and `TILE`. |
 | `lineOf(x, y, to)` | The squares of a line from one square to another, along its longer side first. |
 | `locked(s, side, kind)` | Why a building cannot be started at all yet, or null. |
-| `makeBattle(land, __1?)` | A new battle. |
+| `makeBattle(land, options?)` | A new battle. |
 | `menOf(q)` | How many people of a squad still stand. |
-| `most(t)` |  |
-| `obey(s, land, __2)` | Does what somebody asked, or says why not. |
+| `most(t)` | Maximum hit points for this squad or building. |
+| `obey(s, land, options)` | Does what somebody asked, or says why not. |
 | `powerOf(s, side)` | ---- What a side has ---- |
-| `roomOf(s, side)` |  |
+| `quoteBuild(s, land, side, kind, x, y, to?)` | Price a building or a line in placement order, skipping blocked or unaffordable sections. |
+| `reinforce(s, land, side, kind, x, y)` | Bring a friendly squad onto open ground for a scenario, without counting it as trained. |
+| `roomOf(s, side)` | Army capacity and usage, including squads that have started training. |
 | `seenBy(s, land, side)` | What one side knows: its own, whoever of the other side is in sight, and the buildings it has seen. |
-| `sightOf(s, t)` |  |
-| `squareOf(land, x, y)` |  |
+| `sightOf(s, t)` | Sight radius including optics upgrades and construction progress. |
+| `squareOf(land, x, y)` | Return the flat cell index for a map point, clamping points outside the map to the nearest edge. |
 | `step(s, land, commands?)` | Moves the battle on by one step of 1 / RULES.hz seconds, after doing what was asked. |
-| `thing(s, id)` |  |
+| `thing(s, id)` | Look up a squad or building by ID, returning undefined for zero or a missing ID. |
 | `think(s, land, side)` | What the commander of a side wants now. |
 | `unfit(s, land, side, kind, x, y)` | Why this building cannot stand with its top left corner here, or null when it can. |
 | `unready(s, side, id)` | Why this cannot be looked into now, or null. |
 | `untrained(s, side, house, kind)` | Why this cannot be trained there, or null. |
-| `wayTo(s, land, side, x, y, to, __6?)` | The way for one squad: the squares where it turns, last one at the end. |
+| `wayTo(s, land, side, x, y, to, options?)` | The way for one squad: the squares where it turns, last one at the end. |
 
 Types: `Battle`, `Command`, `Goods`, `Gun`, `Happening`, `HouseKind`, `HouseSpec`, `House`, `Known`, `Land`, `Level`, `Mind`, `Order`, `Rect`, `Side`, `Skin`, `SquadKind`, `SquadSpec`, `Squad`, `TechId`, `TechSpec`
 
@@ -886,8 +898,8 @@ Types: `Battle`, `Command`, `Goods`, `Gun`, `Happening`, `HouseKind`, `HouseSpec
 | `fireMissile(v)` | Sends a guided missile from a vehicle that has them: Bradley, BMP-2 and Avenger. |
 | `homeShot(s, target, dt, unit?)` | One step of a missile, before you move it: it speeds up and turns after its target, as fast as it can. |
 | `loaded(v)` | 0 just after a shot, 1 when the next one is in. |
-| `makeAircraft(name, __1, field?)` | A new aircraft. |
-| `makeVehicle(name, __1, field?)` | A new vehicle. |
+| `makeAircraft(name, options, field?)` | A new aircraft. |
+| `makeVehicle(name, options, field?)` | A new vehicle. |
 | `onTarget(v, target)` | True when the gun points at it, and can reach it. |
 | `release(a, what)` | Lets one rocket or bomb go. |
 | `repair(v)` | Whole again, and loaded. |
@@ -899,11 +911,11 @@ Types: `AircraftField`, `AircraftKind`, `AircraftName`, `AircraftOrders`, `Aircr
 
 ## vehicles-view
 
-`import { … } from '@xcartridge/vehicles-view'`
+`import { … } from '@xcartridge/vehicles-view'` · needs `vehicles`
 
 | Export | What it does |
 | --- | --- |
-| `loadVehicles(__0)` | Loads the list of one art folder. |
+| `loadVehicles(options)` | Loads the list of one art folder. |
 
 Types: `AircraftPose`, `Blasts`, `LiveVehicle`, `VehicleNoir`, `VehicleOptions`, `VehicleQuality`, `VehicleStyle`, `Vehicles`
 
@@ -921,13 +933,13 @@ Types: `BillboardCrowd`, `Billboard`, `SpriteActor`, `SpriteData`, `SpriteEvent`
 
 ## sprite-maker
 
-`import { … } from '@xcartridge/sprite-maker'`
+`import { … } from '@xcartridge/sprite-maker'` · needs `people`, `sprites`
 
 | Export | What it does |
 | --- | --- |
-| `makeSheets(people, want, __2?)` | Draws somebody from every side. |
+| `makeSheets(people, want, options?)` | Draws somebody from every side. |
 | `packPictures(pictures, wide?)` | Puts pictures on one image, each without its empty edges. |
-| `photoBooth(__0)` |  |
+| `photoBooth(options)` | Capture sprites from a three.js scene at a fixed angle for use in a 2D game. |
 | `zipSheets(people, sheets, more?)` | One zip: the images, `sprites.json`, lists for Phaser and PixiJS, and how to use them. |
 
 Types: `Area`, `Packed`, `Picture`, `SheetOptions`, `Sheets`

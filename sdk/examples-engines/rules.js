@@ -71,11 +71,11 @@ const whole = (n, max) => Number.isInteger(n) && n >= 0 && n <= max
 const inside = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H
 const check = (ok, what) => { if (!ok) throw Error('Broken save: ' + what) }
 export const garden = {
-  init: (_, seed = 7) => ({ ...start({ seed, told: 0, best: 0, rounds: 0 }), on: false }),
+  init: (a, b) => ({ ...start({ seed: Number.isInteger(a) ? a : Number.isInteger(b) ? b : 7, told: 0, best: 0, rounds: 0 }), on: false }),
   step(s, commands) {
     for (const { type, args } of commands) {
       if (type === 'start') s = start(s)
-      if (type === 'fly' && s.on && Array.isArray(args) && args.every(n => whole(n + 8, 16))) tick(s, args)
+      if (type === 'fly' && s.on && Array.isArray(args) && args.length === 2 && args.every(n => whole(n + 8, 16))) tick(s, args)
     }
     return s
   },

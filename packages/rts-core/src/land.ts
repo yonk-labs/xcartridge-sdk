@@ -2,6 +2,7 @@
 import { HOUSES } from './data.js'
 import type { Battle, House } from './battle.js'
 
+/** Terrain codes used in the map grid. */
 export const GROUND = { shut: 0, open: 1, tree: 2, rock: 3, wet: 4 } as const
 /** The map of a battle. It never changes: what is cut down or built is in the battle itself. One square is 2.4 metres. */
 export type Land = {
@@ -34,10 +35,12 @@ export function gridOf(s: Battle, land: Land): Grid {
   return grid
 }
 export const open = (code: number, side: number) => code === 0 || code === 6 + side
+/** Return the flat cell index for a map point, clamping points outside the map to the nearest edge. */
 export const squareOf = (land: Land, x: number, y: number) => Math.max(0, Math.min(land.height - 1, Math.floor(y))) * land.width + Math.max(0, Math.min(land.width - 1, Math.floor(x)))
 /** How far a point is from a building. 0 when it is inside. */
 /** Math.hypot rounds differently from browser to browser. This does not. */
 export const length = (x: number, y: number) => Math.sqrt(x * x + y * y)
+/** Distance from a point to a rectangle, zero inside or on its edge. */
 export const away = (r: Rect, x: number, y: number) => length(Math.max(r.x - x, 0, x - r.x - r.w), Math.max(r.y - y, 0, y - r.y - r.h))
 
 const NEXT = [[1, 0, 10], [0, 1, 10], [-1, 0, 10], [0, -1, 10], [1, 1, 14], [-1, 1, 14], [-1, -1, 14], [1, -1, 14]] as const
@@ -95,6 +98,7 @@ export function wayTo(s: Battle, land: Land, side: number, x: number, y: number,
 const sideOf = (s: Battle, id: number) => s.houses.find((b: House) => b.id === id)?.side
 /** Whether a squad can go straight from one square to another. */
 export function clear(land: Land, code: Uint8Array, side: number, a: number, b: number, wide: boolean) {
+  if (a === b) return true
   const W = land.width, ax = a % W + 0.5, ay = Math.floor(a / W) + 0.5, bx = b % W + 0.5, by = Math.floor(b / W) + 0.5, far = length(bx - ax, by - ay), steps = Math.ceil(far * 2), r = wide ? 0.95 : 0.45, ux = (by - ay) / far * r, uy = (ax - bx) / far * r
   for (let k = 0; k <= steps; k++) { const x = ax + (bx - ax) * k / steps, y = ay + (by - ay) * k / steps; for (const m of [0, 1, -1]) if (!open(code[squareOf(land, x + ux * m, y + uy * m)]!, side)) return false }
   return true

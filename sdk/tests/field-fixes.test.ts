@@ -351,3 +351,32 @@ test('fast-forward runs the same ticks sooner and stops at a pause',()=>{
   expect(() => fast.frame(200,undefined,0)).toThrow(/Speed/)
   expect(() => fast.frame(200,undefined,NaN)).toThrow(/Speed/)
 })
+
+test('after a pause, a held stick must return to neutral before it can walk again', () => {
+  const w = page('<main></main>')
+  const input = bindInput(w.document.body,{ priority: [], opposites: [['left','right']] },{ KeyD:'right' },()=>true)
+  const poll = (x: number) => {
+    input.pollPad({ axes: [x,0], buttons: [] } as unknown as Gamepad, {})
+    return input.flush().move
+  }
+  expect(poll(1)).toEqual(['right'])
+  input.clear()
+  expect(poll(1)).toEqual([])
+  expect(poll(0.1)).toEqual([])
+  expect(poll(1)).toEqual(['right'])
+  input.dispose()
+})
+
+test('sustained very slow rendering can step down early without reacting to one stall', () => {
+  const q = resolutionController(2, 45, { slowFrames: 10, least: 0.75, pixels: 2.6e6 })
+  expect(q.ratio(1, 1300 * 871)).toBe(1)
+  expect(q.ratio(2, 390 * 844)).toBe(2)
+  for (const ms of [5000,16, ...Array(9).fill(100)]) expect(q.sample(ms)).toBe(false)
+  expect(q.sample(100)).toBe(true)
+  expect(q.ratio(2)).toBe(1.75)
+  for (let i = 0; i < 80; i++) q.sample(180)
+  expect(q.ratio(2)).toBe(0.75)
+  for (let i = 0; i < 200; i++) q.sample(16)
+  expect(q.ratio(2)).toBeGreaterThan(0.75)
+  expect(() => resolutionController(2, 45, { slowFrames: -1 })).toThrow('Invalid')
+})

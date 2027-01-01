@@ -27,12 +27,12 @@ await play({
   bindings:input.createBindings({id:manifest.id,actions:['punch','kick','pause'],
     more:{guard:{label:'Guard',keys:['KeyG'],pad:[1]}},labels:{punch:'Jab',kick:'Cross'}}),
   title:'Brass Ring',genre:'Fighter  /  Training bout',
-  goal:'You are teal. Jab to start. Chain a cross after contact or hold guard against the amber windup.',
+  goal:'You are teal. Jab or cross to start. Chain a cross after contact or hold guard against the amber windup.',
   tip:'Keys: {punch} jabs, {kick} crosses, {guard} guards.',
   buttons:{jab:'Jab',cross:'Cross',guard:'Guard'},hold:['guard'],controls:{priority:['guard','punch','kick']},commands:{punch:'jab',kick:'cross'},
   init:()=>({blue:combos.createFighter({id:'blue',team:'a',x:151,hp:48}),
     red:combos.createFighter({id:'red',team:'b',x:209,facing:-1,hp:48}),guard:false,t:0,keys:[],started:false}),
-  finished:done,
+  finished:done,waiting:s=>!s.started,startWith:['punch','kick'],
   update(s,cmd){
     if(done(s))return s
     const frame=cmd.type==='frame'

@@ -28,7 +28,7 @@ function walk(root: string, dir = ''): string[] {
   })
 }
 const lineOf = (code: string, index: number) => code.slice(0, index).split('\n').length
-const escape = (s: string) => s.replace(/\$/g, '\\$')
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Finds `${...}` inside plain quotes, including quotes nested in a template, which a regex cannot. */
 export function templateLeaks(code: string) {

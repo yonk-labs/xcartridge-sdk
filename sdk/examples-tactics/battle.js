@@ -217,8 +217,12 @@ export function attack(s, u, t, skill, from = u.cell, bonus = 0) {
   return hit
 }
 function push(s, u, t, count) {
-  const { b } = s, dir = t.cell - u.cell
-  if (isThing(t) || !near(b, u.cell).includes(t.cell)) return
+  const { b } = s
+  if (isThing(t)) return
+  const dx = t.cell % b.w - u.cell % b.w, dy = Math.floor(t.cell / b.w) - Math.floor(u.cell / b.w)
+  if (!dx && !dy) return
+  const stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0, stepY = stepX ? 0 : Math.sign(dy)
+  const dir = stepY * b.w + stepX
   for (let i = 0; i < count && t.hp > 0; i++) {
     const to = t.cell + dir, open = near(b, t.cell).includes(to), other = open && unitAt(b, to)
     if (!open || b.props[to] || other) {

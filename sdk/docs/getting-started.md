@@ -63,7 +63,7 @@ drawing.
 
 ```js
 import { createRuntime } from '@xcartridge/runtime'
-import { loadOrRepair, openSlot } from '@xcartridge/storage'
+import { createSaveQueue, loadOrRepair, openSlot } from '@xcartridge/storage'
 import { tileButtons } from '@xcartridge/ui'
 
 // 1. The manifest. "move" means time passes only when the player acts.
@@ -96,31 +96,28 @@ try {
   slot = await openSlot(manifest.id)
   saved = (await loadOrRepair(slot)).snapshot
 } catch (error) {
+  slot = null
   console.warn('Playing without a save', error) // private mode can block storage
 }
 let revision = saved?.revision ?? 0
 const game = createRuntime(manifest, rules, 1, saved ?? undefined)
 game.resume() // a restored game starts paused
 
-let writing = Promise.resolve()
-function save() {
-  let snapshot, refused
-  try { snapshot = game.snapshot(0) } catch (error) { refused = error }
-  writing = writing.then(async () => {
-    if (refused) throw refused
-    snapshot.revision = revision + 1
-    const result = await slot.commit(snapshot, revision)
-    if (result === 'ok') revision++
-    else document.querySelector('#status').textContent = 'Saved in another tab. Reload.'
-  }).catch(() => { document.querySelector('#status').textContent = 'Could not save' })
-}
+const saves = createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(next) { revision = next.revision },
+  conflict() { document.querySelector('#status').textContent = 'Saved in another tab. Reload.' },
+  error() { document.querySelector('#status').textContent = 'Could not save' },
+})
 
 // 4. Draw, and turn taps into commands.
 const board = tileButtons(document.querySelector('#board'), 3, 3, cell => {
+  if (saves.blocked) return
   game.enqueue({ tick: game.tick + 1, seq: 0, type: 'tap', args: cell })
   if (game.step()) {
     draw()
-    save()
+    void saves.save()
   }
 })
 function draw() {

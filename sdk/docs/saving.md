@@ -51,10 +51,19 @@ ready.
 
 ## When to save
 
-Save after a finished action, not in the middle of one. Write one at a time:
-keep the revision you last committed and chain the promises, as in
-[Getting started](getting-started.md). On `'conflict'`, stop saving and ask the
-player to reload. Another tab has newer progress.
+Call `createSaveQueue` once per open game and slot. [Getting started](getting-started.md)
+shows a working example. Each completed action calls `saves.save()`. If the
+previous write is still running, the queue takes one fresh snapshot after it
+finishes. Advance your revision in `saved(next)`. Keep the runtime available
+until the queue finishes, since it reads the latest state when a write begins.
+
+Before closing a scene, await `saves.flush()`. It waits for a pending write,
+retries a failed one and leaves an idle slot alone. A false result means the
+write failed or another tab owns the newer revision. Show a retry action for
+an error. When `saves.blocked` is true, invite the player to reload. If storage
+is unavailable, tell the player that progress will last only for this visit.
+For purchases with individual claim IDs use `slot.commit` directly. The queue
+combines requests, so it suits snapshots where the latest state is sufficient.
 
 A long real-time fight is not one action. Save when it starts, at each objective
 and every few seconds, or a reload throws the whole fight away. A second choice on
@@ -246,6 +255,20 @@ slot.close()
 Ask the player before you do this, and tell them how far back they go. Claims
 recorded after the checkpoint stay used, so a paid reward is not paid again. If
 the damaged record has no numeric revision, use revision 1.
+
+### Let a player choose an earlier save
+
+The Harbor League and Ember Road samples share `checkpoints.js`. They add
+`savedAt: Date.now()` to each saved snapshot outside the simulation. Existing
+saves without that field show their revision and an unavailable date. The time
+is a label. Only the revision decides whether a write may proceed.
+
+Validate entries from `slot.checkpoints()` and `slot.archived()` with your
+rules. Show the player the date and progress before asking for confirmation.
+Keep the revision from when the picker opened. Finish outstanding saves first.
+On confirmation call `restoreCheckpoint(slot, selected, revision)`. If it returns
+`'conflict'`, ask the player to reload. On `'ok'`, reload the restored game.
+The single archive now holds the displaced run. Restoring again replaces it.
 
 ## Several slots
 

@@ -10,7 +10,8 @@ export function mountScene(runtime: {
   resume(): void
   dispose(): void
 }, controls: { pause: HTMLButtonElement; overlay: HTMLElement; resume: HTMLButtonElement }, hooks: {
-  renderFrame(time: number): void
+  /** Called each animation frame while running. Omit for pure DOM turn/move games to avoid idle 60Hz RAF wakeups. */
+  renderFrame?(time: number): void
   release(): void
   suspend?(paused: boolean): void
   checkpoint?(): void
@@ -23,6 +24,8 @@ export function mountScene(runtime: {
    * player chose still waits for them. Leave off for anything timed, or pass a
    * function when only some screens are, such as `() => screen !== 'battle'`. */
   autoResume?: boolean | (() => boolean)
+  /** When false, Escape, blur and gamepad Start will not open or toggle the pause overlay (e.g. while on Title or Game Over). */
+  active?: () => boolean
 } = {}) {
   if (hosts.has(runtime)) throw Error('Scene already mounted')
   hosts.add(runtime)
@@ -31,14 +34,18 @@ export function mountScene(runtime: {
   let raf: number | undefined
   let disposed = false
   let chosen = false
+  const isActive = () => options.active ? options.active() : true
+  const externalModalOpen = () =>
+    [...document.querySelectorAll('dialog[open]')].some(d => !d.contains(controls.overlay))
+    || !!document.querySelector('.controls[data-pad]')
   function draw(now: number) {
     raf = undefined
-    if (disposed || runtime.paused || document.hidden) return
+    if (disposed || runtime.paused || document.hidden || !hooks.renderFrame) return
     // One bad frame is reported as an error. It must not stop the game.
     try { hooks.renderFrame(now) } finally { start() }
   }
   function start() {
-    if (!disposed && raf === undefined && !runtime.paused && !document.hidden) raf = requestAnimationFrame(draw)
+    if (!disposed && hooks.renderFrame && raf === undefined && !runtime.paused && !document.hidden) raf = requestAnimationFrame(draw)
   }
   function stop() {
     if (raf !== undefined) cancelAnimationFrame(raf)
@@ -57,7 +64,7 @@ export function mountScene(runtime: {
     if (!document.hidden) controls.resume.focus({ preventScroll: true })
   }
   function resume() {
-    if (document.hidden || disposed || !runtime.paused) return
+    if (document.hidden || disposed || !runtime.paused || controls.resume.disabled) return
     hooks.release()
     runtime.resume()
     controls.overlay.hidden = true
@@ -70,7 +77,7 @@ export function mountScene(runtime: {
   const padTimer = setInterval(() => {
     // A test may tear its page down without dispose().
     if (typeof document === 'undefined') return clearInterval(padTimer)
-    if (!runtime.paused || document.hidden) { startHeld = true; return }
+    if (!runtime.paused || document.hidden || !isActive() || externalModalOpen()) { startHeld = true; return }
     let held = false
     try { held = !!navigator.getGamepads?.().some(pad => pad?.connected && pad.buttons[9]?.pressed) } catch { /* refused */ }
     if (held && !startHeld && !controls.resume.disabled) resume()
@@ -78,22 +85,26 @@ export function mountScene(runtime: {
   }, 50)
   function back() {
     const auto = options.autoResume
-    if (!chosen && (typeof auto === 'function' ? auto() : auto)) resume()
+    if (!chosen && isActive() && (typeof auto === 'function' ? auto() : auto)) resume()
   }
   controls.pause.addEventListener('click', () => pause(), opts)
   controls.resume.addEventListener('click', resume, opts)
   window.addEventListener('keydown', e => {
     // Escape closes an open dialog first. It must not also pause the game behind it.
-    const dialog = [...document.querySelectorAll('dialog[open]')].some(d => !d.contains(controls.overlay))
-    if (!e.repeat && e.code === 'Escape' && !dialog) runtime.paused ? resume() : pause()
+    if (!e.repeat && e.code === 'Escape' && isActive() && !externalModalOpen()) runtime.paused ? resume() : pause()
   }, opts)
-  window.addEventListener('blur', () => pause('blur'), opts)
+  window.addEventListener('blur', () => { if (isActive()) pause('blur') }, opts)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { pause('hidden'); if (hooks.dirty?.() ?? true) hooks.checkpoint?.() }
-    else back()
+    if (document.hidden) {
+      if (isActive()) pause('hidden')
+      if (hooks.dirty?.() ?? true) hooks.checkpoint?.()
+    } else {
+      if (runtime.paused) back()
+      else start()
+    }
   }, opts)
   window.addEventListener('focus', back, opts)
-  if (document.hidden || runtime.paused) pause(runtime.paused ?? 'hidden')
+  if (runtime.paused || (document.hidden && isActive())) pause(runtime.paused ?? 'hidden')
   else { controls.overlay.hidden = true; controls.pause.disabled = false; start() }
   return { pause, resume, dispose() {
     if (disposed) return
@@ -135,6 +146,12 @@ export function meter(node: HTMLElement, interval = 150) {
   }
 }
 
+/** Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) so state or player text can be placed safely inside text nodes or quoted attributes passed to `patch()`. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, ch =>
+    ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;')
+}
+
 const patched = new WeakMap<Element, string>()
 /** Updates a panel to match `html` and keeps the elements already on screen, so a
  * tap, focus, scroll or typed text survives a refresh. A tap held on a row while
@@ -155,12 +172,18 @@ const keyOf = (node: Node) => (node as HTMLElement).dataset?.key
 function morph(from: Node, to: Node) {
   const wanted = [...to.childNodes]
   const keys = new Set(wanted.map(keyOf))
+  const keyed = new Map<string, Node>()
   // Rows that left go first, so their neighbours keep their own elements.
-  for (const node of [...from.childNodes]) if (keyOf(node) !== undefined && !keys.has(keyOf(node))) from.removeChild(node)
+  for (const node of [...from.childNodes]) {
+    const k = keyOf(node)
+    if (k === undefined) continue
+    if (!keys.has(k)) from.removeChild(node)
+    else if (!keyed.has(k)) keyed.set(k, node)
+  }
   let at = from.firstChild
   for (const want of wanted) {
     const key = keyOf(want)
-    const have = key === undefined ? at : [...from.childNodes].find(node => keyOf(node) === key) ?? null
+    const have = key === undefined ? at : keyed.get(key) ?? null
     if (!have || have.nodeName !== want.nodeName || keyOf(have) !== key) { from.insertBefore(want, at); continue }
     if (have === at) at = at.nextSibling
     else from.insertBefore(have, at)

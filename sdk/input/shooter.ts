@@ -115,7 +115,7 @@ export function shooterControls({ field, knob, fire, active, bindings, settings 
   document.addEventListener('pointerlockerror', refuse, opts)
   document.addEventListener('pointerlockchange', () => {
     const now = document.pointerLockElement === field
-    if (now) { refused = asked = second = false; clearTimeout(silence || undefined); use('mouse'); on.device?.('mouse') }
+    if (now) { const wasRefused = refused; refused = asked = second = false; clearTimeout(silence || undefined); const changed = device !== 'mouse'; use('mouse'); if (wasRefused && !changed) on.device?.('mouse') }
     const lost = locked && !now
     locked = now
     if (lost && !leaving) lostAt = performance.now()
@@ -126,7 +126,8 @@ export function shooterControls({ field, knob, fire, active, bindings, settings 
   }, opts)
   function release() { if (locked) { leaving = true; document.exitPointerLock() } }
   function back(go: () => void, e?: Event) {
-    const click = (e as PointerEvent | undefined)?.pointerType === 'mouse' && (e as PointerEvent).detail > 0
+    const pe = e as Partial<PointerEvent> | undefined
+    const click = (pe?.pointerType === undefined ? e instanceof MouseEvent && device !== 'touch' : pe.pointerType === 'mouse') && (pe?.detail ?? 0) > 0
     if (locked || !click && (device !== 'mouse' || refused)) return go()
     if (refused) { go(); return grab() }
     going = { go, click }

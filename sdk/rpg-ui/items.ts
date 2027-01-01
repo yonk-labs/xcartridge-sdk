@@ -236,17 +236,28 @@ export function itemScreen(host: HTMLElement, { cannot, ask, label, look, tab: t
         return one
       })))
     } else if (p.type === 'catalog' || p.type === 'recipes') {
-      const all: Thing[] = p.type === 'catalog' ? p.things : [...p.recipes].sort((a, b) => Number(short(a)) - Number(short(b))), kinds = [...new Set(all.map(t => t.kind).filter((k): k is string => !!k))], now = kinds.includes(tab[p.id]) ? tab[p.id] : p.type === 'catalog' ? kinds[0] : undefined
-      if (kinds.length > 1) box.append(make('div', 'it-tabs', ...(p.type === 'recipes' ? ['All', ...kinds] : kinds).map(k => { const b = button(k, () => { tab[p.id] = k; draw(view); root.querySelector<HTMLElement>(`[data-tab="${k}"]`)?.focus() }); b.dataset.tab = k; b.setAttribute('aria-pressed', String(k === (now ?? 'All'))); return b })))
+      const blocked = (t: Thing) => short(t) || !!t.why
+      const all: Thing[] = p.type === 'catalog' ? p.things : [...p.recipes].sort((a, b) => Number(blocked(a)) - Number(blocked(b))), kinds = [...new Set(all.map(t => t.kind).filter((k): k is string => !!k))], now = kinds.includes(tab[p.id]) ? tab[p.id] : p.type === 'catalog' ? kinds[0] : undefined
+      if (kinds.length > 1) box.append(make('div', 'it-tabs', ...(p.type === 'recipes' ? ['All', ...kinds] : kinds).map(k => { const b = button(k, () => { tab[p.id] = k; draw(view); [...root.querySelectorAll<HTMLElement>('[data-tab]')].find(el => el.dataset.tab === k)?.focus() }); b.dataset.tab = k; b.setAttribute('aria-pressed', String(k === (now ?? 'All'))); return b })))
       box.append(make('div', 'it-rows', ...all.filter(t => !now || t.kind === now).map(t => {
         at.set(keyOf(p.id, t.id), { thing: t, pane: p })
-        const no = p.type === 'recipes' ? short(t as Recipe) : !!t.why, b = make('button', no ? 'it-row it-no' : 'it-row', icon(t), make('span', '', t.name, make('small', '', p.type === 'recipes' ? short(t as Recipe) ? (t as Recipe).needs.filter(n => n.have < n.need).map(n => `${n.need - n.have} more ${n.name.toLowerCase()}`).join(', ') : 'Ready to make' : t.text ?? '')), t.price !== undefined ? make('b', '', String(t.price)) : undefined)
+        const no = p.type === 'recipes' ? blocked(t) : !!t.why
+        const sub = p.type === 'recipes'
+          ? (short(t as Recipe) ? (t as Recipe).needs.filter(n => n.have < n.need).map(n => `${n.need - n.have} more ${n.name.toLowerCase()}`).join(', ') : t.why ?? 'Ready to make')
+          : t.text ?? ''
+        const b = make('button', no ? 'it-row it-no' : 'it-row', icon(t), make('span', '', t.name, make('small', '', sub)), t.price !== undefined ? make('b', '', String(t.price)) : undefined)
         b.type = 'button'; b.dataset.key = keyOf(p.id, t.id); b.setAttribute('aria-pressed', String(chosen?.pane === p.id && chosen.id === String(t.id)))
         return b
       })))
     } else {
-      const from = view.panes.find(q => q.id === p.from), held = bench.map(id => from?.type === 'grid' ? from.things.find(t => t.id === id) : undefined)
-      bench = bench.filter((_, i) => held[i])
+      const from = view.panes.find(q => q.id === p.from), seen = new Map<string | number, number>(), held: (Thing | undefined)[] = []
+      const kept: (string | number)[] = []
+      for (const id of bench) {
+        const found = from?.type === 'grid' ? from.things.find(t => t.id === id) : undefined
+        const used = seen.get(id) ?? 0
+        if (found && used < (found.count ?? 1)) { seen.set(id, used + 1); kept.push(id); held.push(found) }
+      }
+      bench = kept
       const things = held.filter((t): t is Thing => !!t), makes = things.length ? p.mix(things) : null, go = button(p.verb ?? 'Mix', () => { const parts = [...bench]; bench = []; ask({ thing: makes?.id ?? '', from: p.id, do: 'mix', parts }) }, true)
       go.disabled = things.length < 2
       const put = Array.from({ length: p.places }, (_, i) => { const t = things[i], c = cell(t && { ...t, count: 1, id: 'part' + i, locked: false }, p, String(i), `Part ${i + 1}`); if (t) { at.delete(keyOf(p.id, 'part' + i)); delete c.dataset.key; c.onclick = () => { bench.splice(i, 1); draw(view) } } return c })
@@ -266,7 +277,7 @@ export function itemScreen(host: HTMLElement, { cannot, ask, label, look, tab: t
     const head = make('header', '', make('h2', '', view.title), view.money !== undefined && make('span', 'it-money', view.money))
     if (close) { const b = button('Close', close); b.classList.add('it-close'); head.append(b) }
     const panes = make('div', 'it-panes', ...view.panes.map(paint))
-    const people = view.tabs && make('nav', 'it-tabs', ...view.tabs.map(t => { const b = button(t.name, () => { chosen = null; turn?.(t.id); root.querySelector<HTMLElement>(`[data-who="${t.id}"]`)?.focus() }); b.dataset.who = t.id; b.setAttribute('aria-pressed', String(!!t.on)); return b }))
+    const people = view.tabs && make('nav', 'it-tabs', ...view.tabs.map(t => { const b = button(t.name, () => { chosen = null; turn?.(t.id); [...root.querySelectorAll<HTMLElement>('[data-who]')].find(el => el.dataset.who === t.id)?.focus() }); b.dataset.who = t.id; b.setAttribute('aria-pressed', String(!!t.on)); return b }))
     if (people) head.append(people)
     for (const [name, text] of [['it-says', view.says], ['it-says it-wrong', view.wrong]]) if (text) { const line = make('p', name, text); line.setAttribute('role', 'status'); head.append(line) }
     root.replaceChildren(head, panes); card()

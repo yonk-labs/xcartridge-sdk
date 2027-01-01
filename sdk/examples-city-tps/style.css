@@ -146,8 +146,11 @@ h2 { font: italic 900 1.75rem/1.08 Impact, "Arial Black", "Archivo Black", sans-
   #boss { top: calc(max(10px, env(safe-area-inset-top)) + 158px); width: 78vw }
   /* The guns go up the side, so they do not cover Ray. */
   #tools { flex-direction: column-reverse }
-  /* Above both thumbs. Where a thumb comes to rest, it would press the button and not walk. */
-  #offer { bottom: 34%; max-width: 74vw }
+}
+@media (max-width: 700px) and (orientation: portrait) and (min-height: 481px) {
+  /* Leave room beside the prompt for first aid and weapons on either hand. */
+  #offer { bottom: 34%; left: calc(50% - 32px); max-width: calc(100vw - 180px); overflow-wrap: anywhere }
+  .lefty #offer { left: calc(50% + 32px) }
 }
 /* A phone on its side: less height, so smaller gaps and more columns. */
 @media (max-height: 480px) {

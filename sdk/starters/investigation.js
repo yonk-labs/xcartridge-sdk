@@ -10,6 +10,11 @@ await play({
   goal:'A relay went missing. Check two independent records, compare the staff profiles, then name the thief. Each record reveals one attribute.',
   buttons:{logs:'Check records',suspects:'Staff profiles'},setup(act){render=list(4,act)},
   init:seed=>({culprit:Math.floor(runtime.makeRng(seed??103)()*staff.length),caseFile:{board:[],revision:0,history:[]},view:'logs',accused:null}),
+  restart(s){
+    const next=this.init(103)
+    next.culprit=(s.culprit+1)%staff.length
+    return next
+  },
   update(s,{type,args}){
     if(s.accused!==null)return s
     if(type!=='row')s.view=type

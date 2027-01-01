@@ -2,6 +2,38 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.38
+
+Added:
+
+- **`createSaveQueue`** writes saves one after the other, and **`createSaveSession`** looks after a whole slot: older versions, damaged saves, checkpoints and a second tab.
+- **`restoreCheckpoint`** puts an earlier save back. Harbor League and Ember Road offer it as "Earlier saves".
+- **Replays** in Harbor League, Stone Pass and both Supply Lines: record a session, then look at it on a timeline. `reviewReport` does the work.
+- **Two missions in Supply Line,** orders to follow another squad, and a 2D picture for computers without WebGL 2.
+- **The four town games start sooner.** They load art when you get there, and Settings downloads the rest for offline play.
+- `sharedView` and `enqueueNext` in `runtime`, `menuAnimation` in `render-canvas`, `quoteBuild`, `reinforce` and `finishBattle` in `rts`, `countOf` and using up items by name in `inventory`, either-or skills in `skillTree`.
+- `xcartridge new --rts --with-baker` adds the tools that turn 3D models into sprites.
+
+Changed:
+
+- `places-view`, `vehicles-view` and `sprite-maker` now need `places`, `vehicles`, and `people` with `sprites` beside them, and are smaller for it. Install those too.
+- `transactBatch` adds one revision for a batch, and not one for each step.
+
+Fixed:
+
+- With a gamepad, a stick held through a pause no longer walks the player on the first frame after it.
+- A key that a player changed in an older version can no longer stop a game from starting when a new action is added.
+- Ember Road: a stone in a weapon can be swapped with a full bag.
+- Stone Pass: "Drive Back" also pushes a foe that is two tiles away, as its text says.
+- Reed Watch: a pest can no longer appear past the end of its path.
+- Supply Line: a building needs living engineers, and a command post aims from its middle.
+
+## 2.0.0-alpha.37
+
+Fixed:
+
+- In Supply Line, more than 999 of anything cut off the Pause button on a small phone. Large numbers are now short: 1.2k, 12k.
+
 ## 2.0.0-alpha.36
 
 Added:

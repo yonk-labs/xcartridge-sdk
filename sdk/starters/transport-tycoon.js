@@ -38,6 +38,6 @@ await play({
       done?[]:quotes.map(q=>({text:fleet[q.model].name+' → '+routes[q.line].name+' · '+q.cycle+'h round trip · '+q.sold+' sold · Net '+q.profit})))
     $('#buy').disabled=done||a.cash<24||a.assets.length===4
     $('#ship').disabled=done
-    return 'Cash '+a.cash+' · '+(done?(a.cash>=222?'Contract won':'Target missed'):'Month '+(s.month+1)+' · Forecast '+profit)
+    return 'Cash '+a.cash+' · '+(done?(a.cash>=222?'Contract won':'Target missed'):'Month '+(s.month+1)+' · Forecast '+profit+' · After '+(a.cash+profit))
   }
 })

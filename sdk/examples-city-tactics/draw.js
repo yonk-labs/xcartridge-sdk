@@ -184,7 +184,7 @@ export async function painter(host, sight, look, quality, on) {
   const lookOf = u => LOOKS[u.kind]
   function clear() {
     for (const c of crew.values()) drop(c)
-    crew = new Map(); floats = []; queue.length = shots.length = soon.length = 0; waiting.clear(); ping = null; seenAt = -1; rest = 0; skilled = null; fx.clear()
+    crew = new Map(); shown = ''; floats = []; queue.length = shots.length = soon.length = 0; waiting.clear(); ping = null; seenAt = -1; rest = 0; skilled = null; fx.clear()
   }
   function drop(c) { c.person.dispose(); for (const m of c.kit) m.material.dispose() }
   /** Somebody with their hood and shield on. */
@@ -700,6 +700,7 @@ export async function painter(host, sight, look, quality, on) {
     async show(run) {
       const key = keyOf(run)
       busy = key
+      clear()
       try { await Promise.all([view.show(run ? regionOf(run) : home, run?.at ?? home.start), everybody]); if (run) await gather(run); mood(run); await view.prepare(); shown = key; const street = !run || run.at.door === null; cam.pitch = street ? -0.86 : -0.98; cam.wide = street ? 1.3 : 1 } finally { busy = null }
     },
     /** How many squares fit across and up the screen for each step the camera is away. */

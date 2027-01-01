@@ -30,6 +30,7 @@ export type SquadSpec = {
   from: HouseKind; needs?: TechId; flies?: true
   says: string
 }
+/** Training costs, combat stats and movement settings by squad kind. */
 export const SQUADS: Record<SquadKind, SquadSpec> = {
   engineers: { name: 'Engineers', cost: { wood: 50 }, time: 9, men: 2, hp: 60, skin: 'soft', speed: 1.35, sight: 7, room: 2, size: 0.45, from: 'command', says: 'Gather, build and repair',
     gun: { damage: 5, reload: 1.2, range: 4, against: { soft: 1, light: 0.2, house: 0.1 }, look: 'bullets' } },
@@ -62,6 +63,7 @@ export type HouseSpec = {
   group: 'base' | 'army' | 'defence'
   says: string
 }
+/** Building footprints, construction costs and capabilities by building kind. */
 export const HOUSES: Record<HouseKind, HouseSpec> = {
   command: { name: 'Command post', cost: {}, time: 1, w: 6, h: 5, hp: 4200, sight: 11, room: 40, group: 'base', says: 'Trains engineers and defends itself. Lose it and you lose the battle',
     gun: { damage: 26, reload: 1.1, range: 9, against: { soft: 1, light: 0.8, armour: 0.35, air: 0.6 }, look: 'bullets' } },
@@ -100,6 +102,7 @@ export const TECHS: Record<TechId, TechSpec> = {
 /** The step that has to come first, if any. */
 export const before = (id: TechId): TechId | null => (Object.keys(TECHS) as TechId[]).find(t => TECHS[t].line === TECHS[id].line && TECHS[t].step === TECHS[id].step - 1) ?? null
 
+/** Shared battle settings including tick rate, starting forces, resource yields and army limits. */
 export const RULES = {
   /** Steps of the rules in a second. */
   hz: 20,

@@ -596,9 +596,27 @@ export function canBuildAt(region: Region, x: number, y: number, w = 1, h = 1): 
 /** The door with this id. */
 export const doorOf = (region: Region, id: string | null): Door | undefined => region.doors.find(d => d.id === id)
 
-// Built when first asked for, and kept with the door, so what a player has unlocked stays so in every region that has this door.
-const built = new WeakMap<Door, Map<number, PlaceMap>>()
-const fromFile = new WeakSet<Door>() // nothing is generated for these
+// Built when first asked for, and kept as non-enumerable symbols on the door so what a player has unlocked
+// stays consistent even across separately bundled copies of @xcartridge/places and @xcartridge/places-view.
+const BUILT_KEY = Symbol.for('xcartridge.places.built')
+const FROM_FILE_KEY = Symbol.for('xcartridge.places.fromFile')
+type DoorMeta = Door & { [BUILT_KEY]?: Map<number, PlaceMap>; [FROM_FILE_KEY]?: true }
+// A game may freeze its data. Then the notes about a door are kept beside it.
+const beside = new WeakMap<Door, DoorMeta>()
+const notes = (door: DoorMeta): DoorMeta => {
+  if (Object.isExtensible(door)) return door
+  if (!beside.has(door)) beside.set(door, { [BUILT_KEY]: door[BUILT_KEY], [FROM_FILE_KEY]: door[FROM_FILE_KEY] } as DoorMeta)
+  return beside.get(door)!
+}
+const built = {
+  get: (door: Door) => notes(door)[BUILT_KEY],
+  set: (door: Door, map: Map<number, PlaceMap>) => { Object.defineProperty(notes(door), BUILT_KEY, { value: map, writable: true, configurable: true }) },
+}
+const fromFile = {
+  has: (door: Door) => !!notes(door)[FROM_FILE_KEY],
+  add: (door: Door) => { Object.defineProperty(notes(door), FROM_FILE_KEY, { value: true, writable: true, configurable: true }) },
+}
+const cachedThings = new WeakMap<PlaceMap, Map<string, PlaceThing[]>>()
 const AUTHORED = ['entrance', 'floors', 'rooms', 'locks', 'secret', 'traps', 'enemies'] as const
 const authored = (ask: PlaceAsk) => AUTHORED.some(k => ask[k] !== undefined)
 function checkAsk(ask: PlaceAsk): void {
@@ -772,19 +790,28 @@ const RING = [-2, -1, 0, 1, 2].flatMap(a => [-2, -1, 0, 1, 2].map(b => [a, b])).
  *  the way out. Kinds inside: keeper, customer, worker, guard, prisoner, patient (in a hospital bed), bed, shooter, enemy, boss, loot, chest, stairs, out. */
 export function thingsIn(region: Region, spot: Pick<Spot, 'door' | 'level'>): PlaceThing[] {
   if (spot.door === null) return region.doors.map(d => ({ id: d.id, kind: d.hatch ? 'hatch' : 'door', x: d.spot.x, y: d.spot.y }))
-  const map = opened(placeAt(region, spot.door, spot.level)), at = `${spot.door}/${spot.level}/`, seen = reachable(map, map.start.x, map.start.y)
-  const all: PlaceThing[] = [
-    ...map.spots.map(s => {
-      const here = { x: s.x + 0.5, y: s.y + 0.5 }, seat = map.props.find(p => Object.hasOwn(SEATS, p.piece) && s.x >= p.x && s.y >= p.y && s.x < p.x + p.w && s.y < p.y + p.h)
-      // The generator puts furniture on some of the places it keeps for people. They stand on the nearest free square then.
-      const free = !seat && FOLK.has(s.type) && !walkable(map, here.x, here.y) ? RING.map(([a, b]) => ({ x: here.x + a, y: here.y + b })).find(c => walkable(map, c.x, c.y) && !map.exits.some(e => Math.floor(c.x) === e.stand.x && Math.floor(c.y) === e.stand.y)) : null
-      return { id: `${at}${s.type}-${s.x}-${s.y}`, kind: s.type, ...free ?? here, ...seat && { seat: { turn: seat.turn as Turn, high: SEATS[seat.piece] } } }
-    }),
-    ...map.props.filter(p => p.piece === 'chest').map(p => ({ id: `${at}chest-${p.x}-${p.y}`, kind: 'chest', x: p.x + 0.5, y: p.y + 0.5 })),
-    ...map.exits.map(e => ({ id: `${at}to-${e.to}`, kind: e.to === 'out' ? 'out' : 'stairs', x: e.stand.x + 0.5, y: e.stand.y + 0.5, to: e.to })),
-  ]
-  // The generator may name a spot twice, or put one where nobody can get to it.
-  return all.filter((t, i) => all.findIndex(o => o.id === t.id) === i && nearby(map, seen, t))
+  const raw = placeAt(region, spot.door, spot.level), at = `${spot.door}/${spot.level}/`
+  let byKey = cachedThings.get(raw)
+  let list = byKey?.get(at)
+  if (!list) {
+    const map = opened(raw), seen = reachable(map, map.start.x, map.start.y)
+    const all: PlaceThing[] = [
+      ...map.spots.map(s => {
+        const here = { x: s.x + 0.5, y: s.y + 0.5 }, seat = map.props.find(p => Object.hasOwn(SEATS, p.piece) && s.x >= p.x && s.y >= p.y && s.x < p.x + p.w && s.y < p.y + p.h)
+        // The generator puts furniture on some of the places it keeps for people. They stand on the nearest free square then.
+        const free = !seat && FOLK.has(s.type) && !walkable(map, here.x, here.y) ? RING.map(([a, b]) => ({ x: here.x + a, y: here.y + b })).find(c => walkable(map, c.x, c.y) && !map.exits.some(e => Math.floor(c.x) === e.stand.x && Math.floor(c.y) === e.stand.y)) : null
+        return { id: `${at}${s.type}-${s.x}-${s.y}`, kind: s.type, ...free ?? here, ...seat && { seat: { turn: seat.turn as Turn, high: SEATS[seat.piece] } } }
+      }),
+      ...map.props.filter(p => p.piece === 'chest').map(p => ({ id: `${at}chest-${p.x}-${p.y}`, kind: 'chest', x: p.x + 0.5, y: p.y + 0.5 })),
+      ...map.exits.map(e => ({ id: `${at}to-${e.to}`, kind: e.to === 'out' ? 'out' : 'stairs', x: e.stand.x + 0.5, y: e.stand.y + 0.5, to: e.to })),
+    ]
+    // The generator may name a spot twice, or put one where nobody can get to it.
+    const seenIds = new Set<string>()
+    list = all.filter(t => { if (seenIds.has(t.id)) return false; seenIds.add(t.id); return nearby(map, seen, t) })
+    if (!byKey) cachedThings.set(raw, byKey = new Map())
+    byKey.set(at, list)
+  }
+  return list.map(t => t.seat ? { ...t, seat: { ...t.seat } } : { ...t })
 }
 
 /** Looks for anything wrong: a door nobody can stand at, a floor with no way on, a thing out of reach. Empty means none.

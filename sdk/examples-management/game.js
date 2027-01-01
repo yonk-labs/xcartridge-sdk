@@ -30,7 +30,7 @@ const keyLine = () => input.connectedPad()
 for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.unlock(), { capture: true })
 
 // ---- Saves. keep and every turn on storage checkpoints: an older copy about once a week of play. ----
-let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false, writing = false, dirty = false
+let slot = null, revision = 0, saved = null, damaged = false, refused = false, blocked = false, restoring = false
 const usable = snapshot => snapshot.saveVersion <= manifest.saveVersion && !!market.decode(snapshot.state, snapshot.saveVersion)
 try {
   slot = await storage.openSlot(manifest.id, 'main', indexedDB, { keep: 6, every: 8 })
@@ -49,24 +49,17 @@ const label = text => {
 label()
 
 let game, scene, s
-async function save() {
-  dirty = true
-  if (writing || !slot || blocked || refused) return
-  writing = true
-  try {
-    while (dirty) {
-      dirty = false
-      if (await slot.commit(game.snapshot(revision + 1), revision) !== 'ok') {
-        blocked = true
-        label('Another tab is running this market. Reload to go on here.')
-        return
-      }
-      revision++
-      label()
-    }
-  } catch (error) { dirty = true; recorder?.error(error); label('Could not save') }
-  finally { writing = false }
-}
+const saves = storage.createSaveQueue({
+  slot,
+  snapshot: () => game.snapshot(revision + 1),
+  saved(snapshot) { revision = snapshot.revision; label() },
+  conflict() {
+    blocked = true
+    label('Another tab is running this market. Reload to go on here.')
+  },
+  error(error) { recorder?.error(error); label('Could not save') },
+})
+const save = () => !restoring && !refused && saves.save()
 
 // One button per older save that these rules can still read.
 async function listWeeks() {
@@ -83,18 +76,20 @@ async function listWeeks() {
   if (!good.length) box.textContent = 'Nothing yet. Run a week or two.'
 }
 async function restore(snapshot) {
-  if (writing || blocked) return
-  writing = true
+  if (restoring || saves.writing || blocked) return
+  restoring = true
   try {
     // recover replaces the current save atomically and archives what it replaced.
-    const observed = await slot.exportRaw(), next = { ...snapshot, revision: observed.revision + 1, backlog: 0 }
+    const observed = await slot.exportRaw()
+    if (observed?.revision !== revision) return label('Another tab changed this save. Reload and try again.')
+    const next = { ...snapshot, revision: revision + 1, backlog: 0 }
     if (await slot.recover(observed, next) !== 'ok') return label('Could not go back. Reload and try again.')
     revision = next.revision
     mount(runtime.createRuntime(manifest, market, next.seed, next))
     $('pick').close()
     show('market')
     say('You are back in week ' + (weekOf(s) + 1) + '.')
-  } finally { writing = false }
+  } finally { restoring = false }
 }
 
 // ---- Screens ----
@@ -391,8 +386,8 @@ function mount(next) {
     renderFrame,
     release() {},
     suspend(paused) { sound.suspend(paused); if (paused) menu(); else since = performance.now() },
-    checkpoint: save,
-    dirty: () => dirty,
+    checkpoint: saves.flush,
+    dirty: () => saves.dirty,
   }, { autoResume: true })
 }
 mount(runtime.createRuntime(manifest, market, saved?.seed ?? 1, saved ?? undefined))
@@ -401,6 +396,6 @@ if (recorder) { const host = document.createElement('div'); $('menu').after(host
 artReady.then(() => render())
 buttons.onChange(menu)
 // A newer version waits until every tab is closed, unless the player takes it here.
-release.updateButton({ when: () => screen === 'title', save: async () => { await save(); return !!(!dirty || !slot || blocked || refused) } }).catch(() => label('No offline copy in this browser'))
+release.updateButton({ when: () => screen === 'title', save: () => !slot || blocked || refused || save() }).catch(() => label('No offline copy in this browser'))
 // For the browser tests and the console.
 window.cobbleRow = { view: () => game.view(), backlog: () => game.backlog, screen: () => screen, running: () => !!running, folk: () => street.folk }

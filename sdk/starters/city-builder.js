@@ -31,8 +31,15 @@ await play({
     return Object.assign(s,result.state)
   },
   draw(s){
-    for(const id of ['road','home','mill'])$('#'+id).classList.toggle('active',id===s.mode)
+    $('#undo').disabled=!s.history.length
+    for(const id of ['road','home','mill']){
+      const button=$('#'+id)
+      button.classList.toggle('active',id===s.mode)
+      button.setAttribute('aria-pressed',String(id===s.mode))
+      button.disabled=won(s)||s.cash<(defs[id]?.cost??1)
+    }
     cells.forEach((el,i)=>{
+      el.disabled=won(s)
       const kind=city.buildingAt(s.grid,at(i))?.kind
       const name=kind??(s.grid.roads[i]?'road':s.grid.terrain[i]?'water':'land')
       el.textContent=({water:'≈',road:'╬',home:'⌂',mill:'M',land:'·'})[name]

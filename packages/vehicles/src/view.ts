@@ -82,7 +82,7 @@ export async function loadVehicles({ THREE, GLTFLoader, renderer, art = './art/v
     for (const [url, file] of [...engine.files]) {
       if (keep.some(q => url.endsWith(`.${q}.glb`))) continue
       engine.files.delete(url)
-      file.then(({ scene, gear }: any) => { const free = (g: any, m: any) => { g.dispose(); for (const p of Object.values<any>(m)) if (p?.isTexture) p.dispose(); m.dispose() }; scene.traverse((o: any) => { if (o.isMesh) free(o.geometry, o.material) }); if (gear) free(gear.geometry, gear.material) }, () => {})
+      file.then(({ scene, gear }: any) => { const free = (g: any, m: any) => { g.dispose(); for (const mat of [m].flat()) if (mat) { for (const p of Object.values<any>(mat)) if (p?.isTexture) p.dispose(); mat.dispose() } }; scene.traverse((o: any) => { if (o.isMesh) free(o.geometry, o.material) }); if (gear) free(gear.geometry, gear.material) }, () => {})
     }
   }
 

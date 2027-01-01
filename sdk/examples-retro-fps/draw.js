@@ -114,8 +114,8 @@ export function painter(view, front, art) {
     for (let col = 0; col < W; col++) {
       const cx = (col + 0.5 - W / 2) / F, dx = fx - fy * cx, dy = fy + fx * cx, stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1
       let mx = Math.floor(ex), my = Math.floor(ey), at = 0, side = 0, tex = null, u = 0
-      const jumpX = Math.abs(1 / dx), jumpY = Math.abs(1 / dy)
-      let nextX = (dx > 0 ? mx + 1 - ex : ex - mx) * jumpX, nextY = (dy > 0 ? my + 1 - ey : ey - my) * jumpY
+      const jumpX = dx ? Math.abs(1 / dx) : 1e30, jumpY = dy ? Math.abs(1 / dy) : 1e30
+      let nextX = dx ? (dx > 0 ? mx + 1 - ex : ex - mx) * jumpX : 1e30, nextY = dy ? (dy > 0 ? my + 1 - ey : ey - my) * jumpY : 1e30
       for (let i = 0; i < 64; i++) {
         if (nextX < nextY) { at = nextX; nextX += jumpX; mx += stepX; side = 0 } else { at = nextY; nextY += jumpY; my += stepY; side = 1 }
         const cell = my * map.width + mx, wall = map.walls[cell]

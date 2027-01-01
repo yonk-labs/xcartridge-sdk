@@ -87,6 +87,7 @@ describe('combat/4X: common mission patterns (explore/expand/exploit/exterminate
 
   it('expand: 3-colony milestone tracks a real progress bar (1/3, 2/3, 3/3)', () => {
     const state = emptyMissionsState()
+    expect(missionProgress(firstThreeColonies, {}, state), 'nothing counted yet').toMatchObject({ current: 0, target: 3, status: 'in_progress' })
     expect(missionProgress(firstThreeColonies, { metrics: { planetsOwned: 1 } }, state).fraction).toBeCloseTo(1 / 3)
     expect(missionProgress(firstThreeColonies, { metrics: { planetsOwned: 2 } }, state).fraction).toBeCloseTo(2 / 3)
     expect(missionProgress(firstThreeColonies, { metrics: { planetsOwned: 3 } }, state).status).toBe('claimable')
