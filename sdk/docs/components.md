@@ -41,6 +41,7 @@ These are the rules of play, ready to use. You bring the numbers, the art and th
 | Platformer | Running and jumping in fixed steps, with the small mercies that make a jump feel fair: a moment after the edge, and a press that came early | `platformer` | Sky Post |
 | Shooter, first or third person | Walls, sight, doors, guns, dodge, duck, kick, and foes that find you, warn you and take turns | `fps` | Clockwork Cellar, Signal Station, Dry Creek, Sublevel |
 | Tower defense and waves | Lanes, leaks, targets a tower can really hit, and waves that react to your defense and announce what is new | `tower-defense`, `waves` | Reed Watch, Star Drift |
+| Real-time strategy | Gathering, building, power, training, research, fog, aircraft, squads that find their way, and an enemy commander with three levels who plays by your rules | `rts` | Supply Line, Supply Line 2D |
 | Tactics on a grid | Reach, paths, lines of sight, circles and rings, and zones a foe controls | `tactics` | Stone Pass, Lantern Company |
 | Fights of any kind | Damage, armor, cover, flanking, abilities with cooldowns, poison and stun, combos, and battles of whole armies | `combat` | Alley Kings, Ember Road, Brass Ring |
 | RPG | A pack with weight and shapes, gear with parts, crafting, loot tables, classes, skills, levels and perks | `inventory`, `equipment`, `loot`, `characters`, `progression` | Ember Road |
@@ -64,7 +65,7 @@ You can have a town to walk in before you have drawn anything.
 | To see it in 3D | Draws those places with three.js, in low, medium and high quality, natural, drawn like a comic, or in black, white and red | `places-view` | [Cities and interiors](places.md) |
 | People in it | Townspeople, gangs, police, zombies and skeletons that suit the era. They walk, talk, sit, fight and fall | `people`, `people-mainstreet` | [People](people.md) |
 | A dog, a cat or a dragon | They walk, run, bite and fall by the same numbers as people, and the dragon flies and breathes fire | `people`, `people-fire` | [Animals](people.md#animals) |
-| Tanks and armed cars | A Sherman, a Panther, a T-72, an Abrams, a Bradley, a BMP-2 and a Humvee: they drive, aim, fire and burn out by plain numbers | `vehicles`, `vehicles-view` | [Tanks and armed cars](vehicles.md) |
+| Tanks and armed cars | Tanks, armed cars, 21 guns with crews and 19 aircraft: they drive, fly, aim, fire and burn out by plain numbers | `vehicles`, `vehicles-view` | [Tanks and armed cars](vehicles.md) |
 | Characters for a 2D game | Turns any of them into sprite sheets, and shows sprites in a 3D world | `sprite-maker`, `sprites` | [Sprite sheets](people.md#sprite-sheets-for-2d-games) |
 
 ## Ways to find out if it is good

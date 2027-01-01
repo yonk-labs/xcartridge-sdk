@@ -156,7 +156,7 @@ describe('the controls screen', () => {
 
 // The owner found E on a door in one game and Enter in the next. A sample may name no letter key outside its list of actions.
 describe('the samples', () => {
-  const folders = readdirSync('sdk').filter(d => /^examples-|^starters$/.test(d))
+  const folders = readdirSync('sdk').filter(d => /^examples-|^starters$/.test(d) && d !== 'examples-rts-2d') // that one has the buttons of examples-rts
   it.each(folders)('%s takes its keys from the shared controls', folder => {
     const files = readdirSync('sdk/' + folder).filter(f => /\.(js|html)$/.test(f) && !['three.js', 'sdk.js', 'sw.js'].includes(f)), all = files.map(f => [f, readFileSync(`sdk/${folder}/${f}`, 'utf8')] as const)
     expect(all.some(([, text]) => text.includes('createBindings(')), 'has a list of actions').toBe(true)

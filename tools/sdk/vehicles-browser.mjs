@@ -1,5 +1,5 @@
 // Tries the vehicles in a real browser: does the picture stand where the rules say, do the tracks roll without sliding, the styles, fire and
-// smoke, the wreck, and what is left when they go. It also makes three pictures to look at.
+// smoke, the wreck, and what is left when they go. It also makes pictures to look at, of the aircraft as well.
 //   node tools/sdk/vehicles-browser.mjs
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -9,10 +9,10 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
 const work = mkdtempSync(join(tmpdir(), 'vehicles-')), shots = 'dist/xcartridge-sdk/browser'; mkdirSync(shots, { recursive: true })
-await build({ stdin: { contents: "export * as rules from './sdk/vehicles/index.ts'; export * as view from './sdk/vehicles-view/index.ts'; export * as THREE from './sdk/examples-city-fps/three.js'; export { GLTFLoader } from './sdk/examples-city-fps/three.js'", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: join(work, 'page.js'), logLevel: 'error' })
+await build({ stdin: { contents: "export * as rules from './sdk/vehicles/index.ts'; export * as view from './sdk/vehicles-view/index.ts'; export * as folk from './sdk/people/index.ts'; export * as THREE from './sdk/examples-city-fps/three.js'; export { GLTFLoader } from './sdk/examples-city-fps/three.js'", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: join(work, 'page.js'), logLevel: 'error' })
 const type = { '.js': 'text/javascript', '.json': 'application/json' }
 const server = createServer((req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = path === '/page.js' ? join(work, path) : join('packages/vehicles/art', path.replace(/^\/broken/, ''))
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = path === '/page.js' ? join(work, path) : path.startsWith('/people/') ? join('packages/people/art', path.slice(8)) : join('packages/vehicles/art', path.replace(/^\/broken/, ''))
   if (path === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end('<link rel="icon" href="data:,"><body style="margin:0"><script type="module">import * as all from "./page.js"; window.all = all</script>')
   if (path.startsWith('/broken') && path.endsWith('.glb') || !existsSync(file)) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': type[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
@@ -44,6 +44,7 @@ async function part(run, arg) {
   try { return await page.evaluate(run, arg) } finally { await page.close() }
 }
 const kinds = ['sherman', 'panther', 't72', 'm1a1', 'bradley', 'bmp2', 'humvee'], draws = {}
+const planes = ['hind', 'apache', 'spitfire', 'bf109', 'zero', 'b17', 'a10', 'f35', 'mig27', 'p51', 'p38', 'fw190', 'f14', 'f16', 'f18', 'su27', 'su35', 'mig31', 'j20'], others = ['avenger', 'tow', 'jeep', 'halftrack', 'hovertank', 'skimmer']
 try {
   await Promise.all([
     ...[kinds.slice(0, 4), kinds.slice(4)].map(some => part(async some => {
@@ -113,11 +114,13 @@ try {
     // What stays behind: nothing, whatever the styles and levels in between.
     part(async () => {
       const { rules, renderer } = t, count = () => { const { geometries, textures } = renderer.info.memory; return `${geometries}/${textures}` }, out = { counts: [] }
+      // Two equal vehicles that load at the same moment can each fetch a picture, so their number may differ by one for each of the six. More is a leak.
+      const grew = (a, b) => { const [[g, t], [h, u]] = [a, b].map(n => n.split('/').map(Number)); return g !== h || Math.abs(t - u) > 6 }
       t.scene.add(new t.THREE.Mesh(new t.THREE.PlaneGeometry(1, 1), new t.THREE.MeshStandardMaterial())); t.seen(); out.counts.push(count())
       for (let round = 0; round < 3; round++) {
-        const lib = await t.load({ style: round ? 'comic' : 'regular' }), all = ['sherman', 'sherman', 'humvee'].map(k => lib.make(k)), states = ['sherman', 'sherman', 'humvee'].map((k, i) => rules.makeVehicle(k, { x: i * 4 - 4, y: 0 })), show = dt => { all.forEach((v, i) => v.move(states[i], dt)); return t.seen() }
+        const lib = await t.load({ style: round ? 'comic' : 'regular' }), names = ['sherman', 'sherman', 'humvee', 'f35', 'apache', 'hovertank'], all = names.map(k => lib.make(k)), states = names.map((k, i) => rules.VEHICLES[k] ? rules.makeVehicle(k, { x: i * 4 - 4, y: 0 }) : rules.makeAircraft(k, { x: i * 4 - 12, y: 0, z: 5 })), show = dt => { all.forEach((v, i) => v.move(states[i], dt)); return t.seen() }, settle = async () => { for (let same = 0, last = '', i = 0; same < 6 && i < 60; i++) { await new Promise(r => setTimeout(r, 60)); show(0); same = count() === last ? same + 1 : 0; last = count() } } /* pictures arrive when they like */
         const b = lib.blasts(); t.scene.add(...all.map(v => v.root), b.root); await Promise.all(all.map(v => v.ready)); show(0); if (!round) out.low = count()
-        rules.fire(states[0]); rules.destroy(states[1]); b.boom({ x: 0, y: 0, z: 0 }); b.update(0.02); show(0.02); lib.restyle('toon', 'steel'); show(0.02); await lib.setQuality('high'); show(0.02); if (!round) out.mid = count(); await lib.setQuality('low'); show(0.02); if (!round) out.again = count(); await lib.setQuality('high'); show(0.02); if (count() !== out.mid && !round) out.mid += ' then ' + count(); await lib.setQuality('low'); show(0.02); if (count() !== out.again && !round) out.again += ' then ' + count()
+        rules.fire(states[0]); rules.destroy(states[1]); b.boom({ x: 0, y: 0, z: 0 }); b.update(0.02); show(0.02); lib.restyle('toon', 'steel'); show(0.02); await lib.setQuality('high'); await settle(); show(0.02); if (!round) out.mid = count(); await lib.setQuality('low'); await settle(); show(0.02); if (!round) out.again = count(); await lib.setQuality('high'); await settle(); show(0.02); if (!round && grew(out.mid, count())) out.mid += ' then ' + count(); await lib.setQuality('low'); await settle(); show(0.02); if (!round && grew(out.again, count())) out.again += ' then ' + count()
         const early = lib.make('t72'); early.dispose(); b.dispose(); lib.dispose(); await early.ready; lib.dispose(); await new Promise(r => setTimeout(r, 50)); t.seen(); out.counts.push(count())
       }
       return out
@@ -130,6 +133,107 @@ try {
       const h = lib.make('humvee'); t.scene.add(h.root); await h.ready; const g = t.rules.makeVehicle('humvee', { x: 2, y: 1, yaw: 0.5 }), box = new t.THREE.Object3D(); h.seat.add(box); g.turret = 0; h.move(g); const a = box.getWorldPosition(new t.THREE.Vector3()), size = box.getWorldScale(new t.THREE.Vector3()).x; g.turret = 1.5; h.move(g); const b = box.getWorldPosition(new t.THREE.Vector3())
       return { out, files: seen(), left: t.seen().n, seat: [a.distanceTo(b) * 1.2, size, v.seat] }
     }).then(({ out, files, left, seat }) => { check('mistakes are told in words', /Missing file: .*vehicles\.json/.test(out[0]) && /no tiger in the art folder. It has sherman/.test(out[1]) && /Missing file: .*t72/.test(out[2]) && /style is one of/.test(out[3]) && [4, 5, 6].every(i => /quality is one of low/.test(out[i])), out.join(' | ').slice(0, 400)); check('without the wreck there is one download, and it stays', files.length === 1 && left > 2000, files.join()); check('the seat turns with the gun, and who sits in it keeps their size', seat[0] > 0.3 && Math.abs(seat[1] - 1) < 1e-6 && seat[2] === null, seat.join()) }),
+    // The aircraft: each one in regular and in comic style, in the air and as a wreck. And a picture of each for people to look at.
+    part(async planes => {
+      const { THREE, rules, renderer, scene, UNIT } = t, lib = await t.load({ quality: 'medium' }), cam = new THREE.PerspectiveCamera(30, 4 / 3, 0.5, 600), sun = new THREE.DirectionalLight('#fff4e0', 3), out = { kinds: {}, shots: {} }
+      renderer.setSize(400, 300); sun.position.set(-12, 22, 14); scene.add(sun); scene.background.set('#808080')
+      const sheets = {}, sheet = name => sheets[name] ??= Object.assign(document.createElement('canvas'), { width: 1600, height: 1500 }).getContext('2d')
+      for (const [n, kind] of planes.entries()) {
+        const k = rules.AIRCRAFT[kind], v = lib.make(kind), s = rules.makeAircraft(kind, { x: 0, y: 0, z: 20 }), r = out.kinds[kind] = {}; scene.add(v.root); v.move(s); await v.ready
+        // From a quarter ahead and above, as far off as it is big.
+        const far = kind === 'b17' ? 68 : k.air === 'rotor' ? 42 : 34
+        const look = high => { cam.position.set(far * 0.72, high + far * 0.34, far * 0.6); cam.lookAt(0, high + 1.5, 0) }
+        const take = (name, high) => { look(high); const seen = t.seen(cam); sheet(name).drawImage(renderer.domElement, (n % 4) * 400, Math.floor(n / 4) * 300); sheet(name).fillStyle = '#000'; sheet(name).font = '20px sans-serif'; sheet(name).fillText(kind, (n % 4) * 400 + 8, Math.floor(n / 4) * 300 + 24); return seen.n }
+        for (let i = 0; i < 20; i++) { rules.stepAircraft(s, { height: 20 / UNIT * UNIT }, 1 / 60); v.move(s, 1 / 60) }
+        s.x = 0; s.y = 0; v.move(s, 0)
+        const y = s.z
+        r.flies = take('flying', y)
+        const part = name => t.part(v, name), turned = () => ['rotor-000', 'prop-000'].map(part).filter(Boolean).map(o => o.rotation.toArray().join()).join()
+        const was = turned(); v.move(s, 0.013); r.spins = !k.stall || was ? was !== turned() || !was : true
+        lib.restyle('comic'); r.comic = take('comic', y); lib.restyle('regular')
+        // Parked, on its wheels.
+        const parked = rules.makeAircraft(kind, { x: 0, y: 0 }); v.move(parked); v.root.updateMatrixWorld(true); look(0); r.parked = take('parked', 0); r.low = new THREE.Box3().setFromObject(part('hull')).min.y * UNIT; r.low = t.seen().low
+        rules.downed(s); v.move(s, 0); for (let i = 0; i < 20; i++) { rules.stepAircraft(s, {}, 1 / 60); v.move(s, 1 / 60) }
+        look(s.z); r.falls = !!s.falling
+        for (let i = 0; i < 900 && s.wreck === null; i++) { rules.stepAircraft(s, {}, 1 / 60); v.move(s, 1 / 60) }
+        for (let i = 0; i < 90; i++) { rules.stepAircraft(s, {}, 1 / 60); v.move(s, 1 / 60) }
+        s.x = 0; s.y = 0; v.move({ ...s, wreck: 60 }, 0); for (let i = 0; i < 400; i++) v.move({ ...s, wreck: 60 }, 1 / 60)
+        r.wreck = take('wrecks', 0); lib.restyle('comic'); r.comicWreck = take('comic-wrecks', 0); lib.restyle('regular')
+        // Numbers alone, for a game that moves them by its own rules, and back from a wreck.
+        v.move({ x: 0, y: 0, z: 20, yaw: 1, pitch: 0.2, bank: 0.4, rev: 1, wreck: null }, 1 / 60); look(20); r.pose = t.seen(cam).n
+        v.dispose()
+      }
+      for (const [name, c] of Object.entries(sheets)) out.shots[name] = c.canvas.toDataURL('image/jpeg', 0.9)
+      lib.dispose(); return out
+    }, planes).then(out => {
+      for (const [name, url] of Object.entries(out.shots)) writeFileSync(`${shots}/aircraft-${name}.jpg`, Buffer.from(url.split(',')[1], 'base64'))
+      for (const [kind, r] of Object.entries(out.kinds)) check(`${kind}: drawn flying, parked and as a wreck, regular and comic, and from plain numbers`, [r.flies, r.comic, r.parked, r.wreck, r.comicWreck, r.pose].every(n => n > 500) && r.spins && r.falls, JSON.stringify(r))
+    }),
+    // One in the air from close by, with its blades turning, its wheels in and its flames lit.
+    part(async () => {
+      const { THREE, rules, renderer, scene } = t, lib = await t.load({ quality: 'medium' }), cam = new THREE.PerspectiveCamera(30, 1.5, 0.5, 600), sun = new THREE.DirectionalLight('#fff4e0', 3), out = {}
+      renderer.setSize(1200, 800); sun.position.set(-12, 22, 14); scene.add(sun); scene.background.set('#8fa6bc')
+      for (const kind of ['apache', 'spitfire', 'f16', 'b17', 'mig27', 'hind']) {
+        const v = lib.make(kind), s = rules.makeAircraft(kind, { x: 0, y: 0, z: 40, yaw: 1.2 }); scene.add(v.root); v.move(s); await v.ready
+        for (let i = 0; i < 90; i++) { rules.stepAircraft(s, { drive: 1, turn: 0.5 }, 1 / 60); if (kind === 'b17') rules.release(s, 'bombs'); v.move(s, 1 / 60) }
+        rules.fireAircraft(s); v.move(s, 0)
+        const far = kind === 'b17' ? 55 : 30; cam.position.set(s.x + far * 0.7, s.z + far * 0.2, s.y + far * 0.7); cam.lookAt(s.x, s.z + 2, s.y); renderer.render(scene, cam); out[kind] = renderer.domElement.toDataURL('image/jpeg', 0.9); v.dispose()
+      }
+      return out
+    }).then(out => { for (const [name, url] of Object.entries(out)) writeFileSync(`${shots}/aircraft-near-${name}.jpg`, Buffer.from(url.split(',')[1], 'base64')) }),
+    // The newer ground vehicles, some of them with no wheels at all.
+    part(async others => {
+      const { rules, renderer, scene } = t, lib = await t.load({ quality: 'medium' }), out = {}
+      for (const kind of others) {
+        const v = lib.make(kind), s = rules.makeVehicle(kind, { x: 0, y: 0 }), r = out[kind] = {}; scene.add(v.root); v.move(s); await v.ready; r.whole = t.seen().n
+        for (let i = 0; i < 90; i++) { rules.stepVehicle(s, { drive: 1, turn: 0.3 }, 1 / 60); rules.fire(s); v.move(s, 1 / 60) } lib.restyle('comic'); s.x = s.y = 0; v.move(s); r.comic = t.seen().n; lib.restyle('regular')
+        rules.destroy(s); for (let i = 0; i < 90; i++) { rules.stepVehicle(s, {}, 1 / 60); v.move(s, 1 / 60) } r.wreck = t.seen().n; v.dispose()
+      }
+      lib.dispose(); return out
+    }, others).then(out => { for (const [kind, r] of Object.entries(out)) check(`${kind}: drawn whole, comic, driven, fired and as a wreck`, r.whole > 400 && r.comic > 400 && r.wreck > 500, JSON.stringify(r)) }),
+    // The guns: all of them drawn, fired where the rules say and knocked out, with a sheet to look at.
+    part(async () => {
+      const { THREE, rules, renderer, scene, UNIT } = t, lib = await t.load({ quality: 'medium' }), cam = new THREE.PerspectiveCamera(30, 4 / 3, 0.5, 300), sun = new THREE.DirectionalLight('#fff4e0', 3), out = { kinds: {} }
+      const all = Object.keys(rules.VEHICLES), guns = all.slice(all.indexOf('bombard')), sheet = Object.assign(document.createElement('canvas'), { width: 2000, height: 1500 }).getContext('2d')
+      renderer.setSize(400, 300); sun.position.set(-12, 22, 14); scene.add(sun)
+      for (const [n, kind] of guns.entries()) {
+        const v = lib.make(kind), s = rules.makeVehicle(kind, { x: 0, y: 0 }), r = out.kinds[kind] = {}, k = rules.VEHICLES[kind]; scene.add(v.root); v.move(s); await v.ready
+        for (let i = 0; i < 900; i++) rules.stepVehicle(s, { aim: { x: 60, y: 0, z: 1 } }, 1 / 60)
+        v.move(s); const m = v.muzzle(), shot = rules.fire({ ...s, since: 99 }); r.off = Math.hypot(m.x - shot.x, m.y - shot.z, m.z - shot.y) * UNIT
+        const far = Math.max(12, (k.size.front + k.size.back + k.gun.long) * 1.5); cam.position.set(far * 0.45, far * 0.35, far * 0.75); cam.lookAt(0, 1, 0)
+        const before = t.hash(cam); rules.fire(s); for (let i = 0; i < 8; i++) { rules.stepVehicle(s, {}, 1 / 60); v.move(s, 1 / 60) }; r.shoots = t.hash(cam) !== before
+        for (let i = 0; i < 1800; i++) { rules.stepVehicle(s, {}, 1 / 60); v.move(s, 1 / 60) }
+        r.seen = t.seen(cam).n; sheet.drawImage(renderer.domElement, (n % 5) * 400, Math.floor(n / 5) * 300); sheet.fillStyle = '#000'; sheet.font = '20px sans-serif'; sheet.fillText(kind, (n % 5) * 400 + 8, Math.floor(n / 5) * 300 + 24)
+        rules.destroy(s); for (let i = 0; i < 90; i++) { rules.stepVehicle(s, {}, 1 / 60); v.move(s, 1 / 60) } r.wreck = t.seen(cam).n
+        v.dispose()
+      }
+      out.sheet = sheet.canvas.toDataURL('image/jpeg', 0.9); lib.dispose(); return out
+    }).then(out => {
+      writeFileSync(`${shots}/guns.jpg`, Buffer.from(out.sheet.split(',')[1], 'base64'))
+      for (const [kind, r] of Object.entries(out.kinds)) check(`${kind}: drawn, fires from its muzzle, and is a wreck`, r.off < 0.3 && r.shoots && r.seen > 500 && r.wreck > 500, JSON.stringify({ ...r, off: +r.off.toFixed(3) }))
+    }),
+    // Crews: people of the library round a gun, through a whole load and after it blew up.
+    part(async () => {
+      const { THREE, rules, renderer, scene } = t, { folk, GLTFLoader } = window.all, lib = await t.load({ quality: 'medium' }), people = await folk.loadPeople({ THREE, GLTFLoader, renderer, art: './people/', quality: 'low' }), cam = new THREE.PerspectiveCamera(30, 1.5, 0.3, 200), sun = new THREE.DirectionalLight('#fff4e0', 3), out = { pictures: {}, crews: {} }
+      renderer.setSize(900, 600); sun.position.set(-12, 22, 14); scene.add(sun)
+      for (const kind of ['m2a1', 'napoleon', 'flak88', 'priest', 'tow']) {
+        const v = lib.make(kind), s = rules.makeVehicle(kind, { x: 0, y: 0 }), r = out.crews[kind] = {}; scene.add(v.root); v.move(s); await v.ready
+        cam.position.set(6, 4.5, 6); cam.lookAt(0, 1, 0); const bare = t.seen(cam).n
+        await v.crew(people); v.move(s, 1 / 60); r.more = t.seen(cam).n - bare
+        // A move starts a moment after it is asked for, so each frame lets the page breathe.
+        const step = async (seconds, fire) => { for (let i = 0; i < seconds * 30; i++) { rules.stepVehicle(s, { aim: { x: 60, y: 6, z: 1 } }, 1 / 30); if (fire) rules.fire(s); v.move(s, 1 / 30); await 0; await 0 } }
+        const snap = name => { renderer.render(scene, cam); out.pictures[`${kind}-${name}`] = renderer.domElement.toDataURL('image/jpeg', 0.9) }
+        await step(12); snap('ready'); await step(1 / 30, true); await step(rules.VEHICLES[kind].reload * 0.45); snap('loading')
+        const heads = () => { const h = []; v.root.updateMatrixWorld(true); v.root.traverse(o => { if (o.isBone && o.name === 'head') h.push(+o.getWorldPosition(new THREE.Vector3()).y.toFixed(2)) }); return h }
+        r.up = heads(); rules.destroy(s); await step(1.5); snap('down'); r.down = heads(); await v.crew(null); v.move(s, 1 / 60)
+        v.dispose()
+      }
+      const no = lib.make('sherman'); try { await no.crew(people) } catch (e) { out.no = e.message } no.dispose()
+      people.dispose(); lib.dispose(); return out
+    }).then(out => {
+      for (const [name, url] of Object.entries(out.pictures)) writeFileSync(`${shots}/crew-${name}.jpg`, Buffer.from(url.split(',')[1], 'base64'))
+      check('a gun gets its crew, and a tank says it has no posts', Object.values(out.crews).every(r => r.more > 500) && /Nobody stands at the Sherman/.test(out.no), JSON.stringify(out.crews))
+    }),
     // Pictures for people.
     part(async kinds => {
       const { THREE, rules, renderer, scene } = t, lib = await t.load({ quality: 'medium' }), cam = new THREE.PerspectiveCamera(30, 1.5, 0.1, 200), sun = new THREE.DirectionalLight('#fff4e0', 3), ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#8f8a78', roughness: 1 })), out = {}

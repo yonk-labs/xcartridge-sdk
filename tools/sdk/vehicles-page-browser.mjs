@@ -1,4 +1,4 @@
-// Opens the vehicles page in a browser at desktop and phone size: drive, aim, shoot, get shot at, repair, every vehicle, the styles and the code.
+// Opens the vehicles page in a browser at desktop and phone size: drive, aim, shoot, get shot at, repair, every vehicle, the styles and the code, and fly.
 //   node tools/sdk/vehicles-page-browser.mjs
 // It draws in 3D, so it needs a graphics chip.
 import assert from 'node:assert/strict'
@@ -47,6 +47,23 @@ async function visit(name, options) {
   await tools(true); await press('#blow'); await page.waitForTimeout(600); assert.ok((await state(0)).wreck > 0); await press('#repair'); await page.waitForTimeout(100); assert.equal((await state(0)).wreck, null); await shot('panel')
   await pick('kind', 't72'); await pick('style', 'comic'); await page.waitForTimeout(200); await shot('comic'); await pick('noir', 'classic'); await page.waitForTimeout(200); await shot('noir'); assert.match(await page.evaluate(() => document.getElementById('code').textContent), /style: 'comic', noir: 'classic'/); await pick('quality', 'ultra'); assert.match(await page.evaluate(() => document.getElementById('code').textContent), /vehicle-art [^\n]*,ultra\n[^]*quality: 'ultra'/)
   await tools(true); await press('#copy'); await page.waitForTimeout(100); assert.match(await page.locator('#said').textContent(), /Copied|by hand/)
+  // What flies: a helicopter starts from the ground and climbs, a plane is in the air already. It fires, and it can be shot down and put back.
+  await pick('style', 'regular'); await pick('noir', ''); await pick('quality', 'medium')
+  const finger = phone && await context.newCDPSession(page)
+  const hold = async (key, id, seconds) => {
+    if (!phone) await page.keyboard.down(key)
+    else { const b = await page.locator(id).boundingBox(); assert.ok(b && b.height >= 44 && b.y > 0, `${id} is there for a finger`); await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }) }
+    await page.waitForTimeout(seconds * 1000)
+    if (phone) await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.keyboard.up(key)
+  }
+  await pick('kind', 'apache'); assert.equal((await state(0)).above, 0); assert.match(await code(), /makeAircraft\('apache'/); assert.ok(await page.locator('#up').isVisible(), 'there is a button to climb')
+  await hold('r', '#up', 7); const high = await state(0); assert.ok(high.above > 3 && high.rev === 1, `it climbs: ${high.above}`); await shot('apache')
+  if (!phone) { const x = high.x, y = high.y; await page.keyboard.down('w'); await page.waitForTimeout(2000); await page.keyboard.up('w'); const on = await state(0); assert.ok(Math.hypot(on.x - x, on.y - y) > 3, 'it flies') }
+  await press('#use'); await page.waitForTimeout(150); assert.ok((await state(0)).shots > 0, 'it fires')
+  await tools(true); await press('#blow'); await page.waitForTimeout(700); if (phone) await tools(false); await shot('falling'); await page.waitForFunction(() => window.vehiclesPage.both()[0].state.wreck !== null); await page.waitForTimeout(1200); await shot('crashed'); await press('#use'); await page.waitForTimeout(150); assert.equal((await state(0)).wreck, null, 'the same button puts it back')
+  for (const kind of ['a10', 'f16', 'b17']) { await pick('kind', kind); await page.waitForTimeout(1200); const s = await state(0); assert.ok(s.above > 20 && s.speed > 20, `${kind} flies`); await hold('b', '#drop', 1.5); assert.ok((await state(0)).bombs > 0, `${kind} drops`); await shot(kind) }
+  await pick('kind', 't72'); assert.ok(!await page.locator('#up').isVisible()); await pick('style', 'comic'); await pick('noir', 'classic'); await pick('quality', 'ultra')
+
   const link = page.url(); await page.goto('about:blank'); await page.goto(link); await page.waitForFunction(() => window.vehiclesPage); assert.deepEqual(await page.evaluate(() => window.vehiclesPage.asked), { kind: 't72', other: 't72', style: 'comic', noir: 'classic', quality: 'ultra' })
   assert.deepEqual(errors, []); await context.close(); console.log(`ok   the vehicles page on a ${name}`)
 }

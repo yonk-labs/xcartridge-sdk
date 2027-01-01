@@ -3,9 +3,9 @@ import { auditCampaign, auditPacing, pacingChart } from '../progression/index.js
 import { sdkAudit } from './audit.js'
 import { artFiles, writeArt, writeMaps, writePeoplePage } from './maps.js'
 import { iconFiles, writeIcons } from './icons.js'
-import { peopleFiles, writePeople } from './people.js'
+import { peopleFiles, writePeople, writeSounds } from './people.js'
 import { stamp } from './stamp.js'
-import { writeVehicles, writeVehiclesPage } from './vehicles.js'
+import { vehicleFiles, writeVehicles, writeVehiclesPage } from './vehicles.js'
 import { components,sdkBundle,sdkHeader,writeSdkBundle } from './components.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -14,7 +14,7 @@ import { gzipSync } from 'node:zlib'
 import { parseManifest } from '../contracts/index.js'
 import { deviceMatrix } from '../testkit/index.js'
 
-const usage = 'guide [plan|build|story|quests|pacing|spec] | plan <id> [target] | new <id> [target] [--starter name] | starters | components [package] | bundle <new.mjs> <package[.export],...> | audit <game> | stamp <game> | maps <folder> | art <era> <folder> [look,...] | people <folder> | people-art <era> <folder> [name,...] | vehicles <folder> | vehicle-art <folder> <name,...> | item-art <folder> [name,...] | check <manifest.json> | progression <trace.json> | pacing <moments.json> [--json] | difficulty <trials.json> | gate <runs.json> <gameId> <buildHash> | info'
+const usage = 'guide [plan|build|story|quests|pacing|spec] | plan <id> [target] | new <id> [target] [--starter name] | starters | components [package] | bundle <new.mjs> <package[.export],...> | audit <game> | stamp <game> | maps <folder> | art <era> <folder> [look,...] | people <folder> | people-art <era> <folder> [name,...] | sound-art <folder> | vehicles <folder> | vehicle-art <folder> <name,...> | item-art <folder> [name,...] | check <manifest.json> | progression <trace.json> | pacing <moments.json> [--json] | difficulty <trials.json> | gate <runs.json> <gameId> <buildHash> | info'
 const json = (path:string) => JSON.parse(readFileSync(path,'utf8'))
 const guides:Record<string,string> = {guide:'GUIDE.md',plan:'plan.md',build:'build.md',story:'story.md',quests:'quests.md',pacing:'pacing.md',spec:'SPEC.template.md'}
 const planning = ['SPEC.md','STORY.md','AGENTS.md','CLAUDE.md']
@@ -54,6 +54,7 @@ export function sdkCommand(args: string[], root:string, command?:string, formerN
   if(args[0]==='people'&&args.length===2)return writePeoplePage(sdk,args[1])
   if(args[0]==='art'&&(args.length===3||args.length===4))return writeArt(sdk,args[1],args[2],args[3])
   if(args[0]==='people-art'&&(args.length===3||args.length===4))return writePeople(sdk,args[1],args[2],args[3])
+  if(args[0]==='sound-art'&&args.length===2)return writeSounds(sdk,args[1])
   if(args[0]==='vehicles'&&args.length===2)return writeVehiclesPage(sdk,args[1])
   if(args[0]==='vehicle-art'&&args.length===3)return writeVehicles(sdk,args[1],args[2])
   if(args[0]==='item-art'&&(args.length===2||args.length===3))return writeIcons(sdk,args[1],args[2])
@@ -92,30 +93,33 @@ export function sdkCommand(args: string[], root:string, command?:string, formerN
   const planned = existsSync(target) ? readdirSync(target) : []
   if (existsSync(target) && !((planned.includes('SPEC.md')||planned.includes('STORY.md')) && planned.every(f=>planning.includes(f))))
     throw Error('SDK target already exists: ' + target)
-  const {modules,description,id:example,art,people,icons,...profile}=starters[starter] as {modules:string[],description:string,id:string,saveVersion?:number,art?:Record<string,string>,people?:string,icons?:string}
+  const {modules,description,id:example,art,people,vehicles,icons,...profile}=starters[starter] as {modules:string[],description:string,id:string,saveVersion?:number,art?:Record<string,string>,people?:string,vehicles?:string,icons?:string}
   const manifest = parseManifest({id:path,version:'0.1.0',saveVersion:1,offline:true,
     budgets:{initialJsKB:350,maxDpr:2},...profile})
   const files: Record<string,string|Buffer> = {'game.manifest.json': JSON.stringify(manifest,null,2)+'\n'}
   const flat=starter==='tidepool'
   // Samples with their own folder bring their own screen. The rest share starters/shell.js.
-  const own:Record<string,[string,string[]?]> = {
+  // The third and fourth are a sample that shares its rules and screens with another one, and what it takes from there.
+  const own:Record<string,[string,string[]?,string?,string[]?]> = {
+    'rts-2d':['examples-rts-2d',undefined,'examples-rts',['index.html','style.css','data.js','field.js','rules.js','screens.js','sound.js','game.js']],
     tidepool:['examples',['index.html','game.js','style.css','hint.js']],
     'puzzle-levels':['examples-puzzle-levels',['index.html','game.js','rules.js','levels.js','style.css']],
     // Full games with art. Everything in the folder ships.
-    platformer:['examples-platformer'],engines:['examples-engines'],physics:['examples-physics'],'retro-fps':['examples-retro-fps'],fps:['examples-fps'],'sports-sim':['examples-sports'],tactics:['examples-tactics'],rpg:['examples-rpg'],'city-fps':['examples-city-fps'],'city-tps':['examples-city-tps'],'city-brawler':['examples-city-brawler'],'city-tactics':['examples-city-tactics'],
+    platformer:['examples-platformer'],engines:['examples-engines'],physics:['examples-physics'],rts:['examples-rts'],'retro-fps':['examples-retro-fps'],fps:['examples-fps'],'sports-sim':['examples-sports'],tactics:['examples-tactics'],rpg:['examples-rpg'],'city-fps':['examples-city-fps'],'city-tps':['examples-city-tps'],'city-brawler':['examples-city-brawler'],'city-tactics':['examples-city-tactics'],
     'tower-defense':['examples-tower-defense'],'deck-builder':['examples-deck'],management:['examples-management'],
   }
-  const [folder,assets] = own[starter] ?? ['starters',['index.html','game.js','style.css','shell.js']]
+  const [folder,assets,other,shared=[]] = own[starter] ?? ['starters',['index.html','game.js','style.css','shell.js']]
   const shipped = assets ?? readdirSync(join(sdk,folder),{recursive:true,withFileTypes:true}).filter(f=>f.isFile())
     .map(f=>relative(join(sdk,folder),join(f.parentPath,f.name)).replaceAll('\\','/')).sort()
-  for(const file of shipped){
-    const source=join(sdk,folder,folder==='starters' && file==='game.js'?starter+'.js':file)
+  for(const file of [...shared,...shipped]){
+    const source=join(sdk,shared.includes(file)?other!:folder,folder==='starters' && file==='game.js'?starter+'.js':file)
     files[file]=/\.(webp|png|jpg|glb|mp3|ogg|woff2)$/.test(file)?readFileSync(source):readFileSync(source,'utf8')
   }
   // The art of its eras is the shared one, so a sample never has an old copy of it.
   for(const [era,looks] of Object.entries(art??{}))for(const [file,data] of artFiles(sdk,era,looks))files['art/'+file]=data
   // Its townspeople: an era, then more by name.
   if(people){const [era,...more]=people.split(',');for(const [file,data] of peopleFiles(sdk,era,more.join(',')))files['art/townspeople/'+file]=data}
+  if(vehicles)for(const [file,data] of vehicleFiles(sdk,vehicles))files['art/vehicles/'+file]=data
   if(icons)for(const [file,data] of iconFiles(sdk,icons))files['art/icons/'+file]=data
   files['sdk.js'] = sdkHeader(sdk,modules)+sdkBundle(sdk,modules,flat)
   const build = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0,16)

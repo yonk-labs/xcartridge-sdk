@@ -25,5 +25,49 @@
   "management":{"id":"cobble-row","saveVersion":2,"description":"Run a market street through a year of trades, events, rivals and restore points","renderer":"canvas2d","scheduler":"calendar","profile":"city-tycoon","modules":["city","economy","runtime","input","storage","ui","audio","render-canvas","debug","release"]},
   "physics":{"id":"last-straw","description":"Fire pumpkins at the crows in eight sheds: real physics that stacks, topples, breaks and explodes the same on every device","renderer":"canvas2d","scheduler":"fixed","tickHz":60,"profile":"action","modules":["runtime","storage","ui","input","audio","render-canvas","debug","release"]},
   "engines":{"id":"bee-line","description":"One game drawn by Phaser, by three.js, or by both at once: gather pollen, outfly the wasps","renderer":"webgl","scheduler":"fixed","tickHz":30,"budgets":{"initialJsKB":700,"maxDpr":2},"profile":"action","modules":["runtime","storage","ui","input","audio","render-canvas","debug","release"]},
-  "puzzle-levels":{"id":"glass-garden","description":"Ten move-limited match-3 levels with stored winning routes","renderer":"dom","scheduler":"move","profile":"puzzle","modules":["match3","puzzle-board","runtime","input","storage","ui","debug","release"]}
+  "puzzle-levels":{"id":"glass-garden","description":"Ten move-limited match-3 levels with stored winning routes","renderer":"dom","scheduler":"move","profile":"puzzle","modules":["match3","puzzle-board","runtime","input","storage","ui","debug","release"]},
+  "rts": {
+    "id": "supply-line",
+    "art": {
+      "modern": "high"
+    },
+    "people": "none,us-marine,desert-soldier,us-paratrooper,m4,bazooka,pump",
+    "vehicles": "humvee,bradley,m1a1,apache,a10,jeep,bmp2,t72,hind,mig27",
+    "budgets": {
+      "initialJsKB": 760,
+      "maxDpr": 2
+    },
+    "description": "A real-time strategy battle in 3D: gather, build, research and train, then break an enemy commander who plays by your rules",
+    "renderer": "webgl",
+    "scheduler": "fixed",
+    "tickHz": 20,
+    "profile": "strategy",
+    "modules": [
+      "rts",
+      "places",
+      "places-view",
+      "people",
+      "sprite-maker",
+      "vehicles",
+      "vehicles-view",
+      "runtime",
+      "storage",
+      "ui",
+      "input",
+      "audio",
+      "render-canvas",
+      "debug",
+      "release"
+    ]
+  },
+  "rts-2d": {
+    "id": "supply-line-2d",
+    "budgets": { "initialJsKB": 200, "maxDpr": 2 },
+    "description": "The same real-time strategy battle in flat 2D: every sprite is a photo of our own 3D models",
+    "renderer": "canvas2d",
+    "scheduler": "fixed",
+    "tickHz": 20,
+    "profile": "strategy",
+    "modules": ["rts", "runtime", "storage", "ui", "input", "audio", "render-canvas", "debug", "release"]
+  }
 }

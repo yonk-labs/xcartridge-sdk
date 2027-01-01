@@ -2,7 +2,7 @@
 // A square is about 1.2 m everywhere, the scale of the interiors. The town generator works in squares twice that size,
 // so `region.map` is its town with every square split in four. Every position below is in small squares.
 import { CIVIC, ERAS as TOWN_ERAS, HILLS, LANDSCAPES, LAND_AREA, SIZE_AREA, SETTINGS as TOWN_SETTINGS, T, TERRAINS, TYPES, WALKABLE, WATERS as TOWN_WATERS, baseEra, build as raise, BUILDABLE, buildSize as sizeOf, canBuild, destroy, fieldCorners, generate, groundHeight, lineOfSight, placedAt, update } from './town.js'
-import { ARTS, KINDS, NAMES as PLACE_NAMES, drawnEra, interior, sees } from './interior.js'
+import { ARTS, KINDS, NAMES as PLACE_NAMES, closed, design, drawnEra, interact as act, interior, journey as route, readGame, sees } from './interior.js'
 import { MILITARY, MOTORED, PROPS, SERVICE, SHAPE, VEHICLES } from './vehicles.js'
 
 /** The last seven are drawn, not painted: `comic` is a city of the 1970s in ink and `cel` the same city as a cartoon of the 1980s, `toon` is the
@@ -28,7 +28,28 @@ export type PlaceAsk = {
   art?: PlaceArt
   /** Furniture to leave out, by piece: `['table', 'chair']` turns a bar into an arena. `placeAt(...).props` lists the pieces. */
   clear?: string[]
+  /** The side the way in is on. The whole building turns, every floor together. Not for a dungeon, a sewer or a cave. */
+  entrance?: 'S' | 'W' | 'N' | 'E'
+  /** Dungeon only: floors, 1 to 5. */
+  floors?: number
+  /** Dungeon only: built rooms on each floor, besides the caverns. From 5 to 7 when small, 12 when medium, 22 when large. */
+  rooms?: number
+  /** Dungeon only: locked doors on each floor, 0 to 12, with one key that can be reached and opens them all. */
+  locks?: number
+  /** Dungeon only: one room on each floor is hidden until somebody searches beside its wall. */
+  secret?: boolean
+  /** Dungeon only: pressure plates on each floor, 0 to 100. */
+  traps?: number
+  /** Dungeon only: ordinary enemies on each floor, 0 to 100. Bosses come on top. */
+  enemies?: number
+  /** `fitted` puts each bed and chest marker on its furniture, and never two people or prizes on one square. It moves markers, so it is for a
+   *  new game. A place made with any of the seven above is fitted already. */
+  markers?: 'loose' | 'fitted'
 }
+/** A key, a locked door, a secret door or a pressure plate of a dungeon. `used` once it is taken, opened, found or stepped on. */
+export type PlaceEvent = { type: 'key' | 'lock' | 'secret' | 'trap'; x: number; y: number; used?: boolean }
+/** One square of a journey: its middle, and how high the floor is. */
+export type Step = { door: string; level: number; x: number; y: number; z: number }
 /** Which way someone faces: 0 down the map, 1 right, 2 up, 3 left. */
 export type Turn = 0 | 1 | 2 | 3
 /** A turn as an angle for the shooter and the 3D view: `yaw: TURN_YAW[spot.turn]`. */
@@ -68,8 +89,9 @@ export type Town = { seed: number; era: Era; setting: string; size: string; cond
   placed?: Placed[]
   /** The floor height under each of those squares. */
   pads?: Record<string, number | null> }
-/** What `buildAt` can build. A `wall`, `fence` or `sandbags` is one large square, or a line with `to`. */
-export type Buildable = 'barracks' | 'tent' | 'command' | 'motorpool' | 'factory' | 'refinery' | 'lab' | 'power' | 'turret' | 'tower' | 'keep' | 'gate' | 'wall' | 'fence' | 'sandbags'
+/** What `buildAt` can build. A `wall`, `fence`, `sandbags` or `road` is one large square, or a line with `to`. A `bridge` starts from any square of the
+ *  water and goes across by itself, from land to land: facing 0 or 2 is north to south, 1 or 3 is west to east. */
+export type Buildable = 'barracks' | 'tent' | 'command' | 'motorpool' | 'factory' | 'refinery' | 'lab' | 'power' | 'turret' | 'tower' | 'keep' | 'gate' | 'wall' | 'fence' | 'sandbags' | 'road' | 'bridge'
 /** `facing` is where its front with the door is. `team` is one of 16 colours, 0 to 15. `seed` 0 is the standard model, any other number a variation.
  *  `stage` is how much is finished, 0 to 1. `style` follows the era when it is left out. `to` is where a line of wall, fence or sandbags ends. */
 export type BuildHow = { facing?: Turn; team?: number | null; seed?: number; style?: 'old' | 'modern' | 'future'; stage?: number; to?: [number, number] }
@@ -87,7 +109,9 @@ export type PlayMap = { width: number; height: number; tiles: number[][]
 /** The inside of a place, one floor of it. */
 export type PlaceMap = PlayMap & {
   seed: number; era: PlaceEra; kind: PlaceKind; size: PlaceSize; name: string; level: number; levels: number; underground: boolean
-  rooms: { type: string; x: number; y: number; w: number; h: number }[]
+  rooms: { type: string; x: number; y: number; w: number; h: number; secret?: boolean }[]
+  /** Only in a dungeon made with `locks`, `secret`, `traps` or `enemies`, or read from a file that has them. `interact` changes them. */
+  events?: PlaceEvent[]
   props: { piece: string; x: number; y: number; w: number; h: number; turn: Turn }[]
   exits: { x: number; y: number; to: 'out' | number; stand: { x: number; y: number; turn: Turn } }[]
   spots: { type: string; x: number; y: number }[]
@@ -187,8 +211,12 @@ const roomEra = (era: Era): PlaceEra => (drawnEra(era)?.[0] ?? era) as PlaceEra
 export const FACTORY_ERAS = ERAS.filter(era => NAMES.factory?.[roomEra(era)])
 const needsFactories = (era: Era) => { if (!FACTORY_ERAS.includes(era)) throw Error(`The era ${era} has no factories. Pick one of ${FACTORY_ERAS.join(', ')}`) }
 
+// A locked door, or a secret one that nobody has found.
+const shut = (map: PlayMap, x: number, y: number): boolean => !!(map as PlaceMap).events?.length && closed(map, Math.floor(x), Math.floor(y))
+// The same map with those open. Who and what is there must not depend on how far a player has got.
+const opened = <M extends PlayMap>(map: M): M => (map as PlayMap as PlaceMap).events?.length ? { ...map, events: undefined } : map
 /** True when someone can stand on the square at x, y. */
-export const walkable = (map: PlayMap, x: number, y: number): boolean => WALKABLE.has(map.tiles[Math.floor(y)]?.[Math.floor(x)])
+export const walkable = (map: PlayMap, x: number, y: number): boolean => WALKABLE.has(map.tiles[Math.floor(y)]?.[Math.floor(x)]) && !shut(map, x, y)
 /** True when nothing between two squares blocks the view. It reads the same both ways. A shut door blocks it. `z` is how high somebody
  *  stands, for a map with a catwalk. */
 export const canSee = (map: PlayMap, a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }): boolean => {
@@ -510,10 +538,11 @@ const turned = (facing: Turn) => (4 - facing) % 4
 /** How many squares a kind of building takes, across and down. A turn to the side swaps the two. */
 export const buildSize = (kind: Buildable, facing: Turn = 0): [number, number] => (sizeOf as (kind: string, turn: number) => [number, number])(kind, turned(facing)).map(n => n * 2) as [number, number]
 // Asks the generator, in large squares, while the ones only this region knows to be taken do not look like grass: a car that reaches over them, or a way out.
-function asking<A>({ town, map, doors }: Region, [x, y]: number[], [w, h]: number[], ask: () => A): A {
+// A road and a bridge may end at a door.
+function asking<A>({ town, map, doors }: Region, [x, y]: number[], [w, h]: number[], kind: Buildable, ask: () => A): A {
   const held: number[][] = []
   for (let j = Math.max(0, y - 1); j <= Math.min(town.height - 1, y + h); j++) for (let i = Math.max(0, x - 1); i <= Math.min(town.width - 1, x + w); i++) if (town.tiles[j][i] === T.GRASS && ([0, 1].some(v => [0, 1].some(u => map.tiles[j * 2 + v][i * 2 + u] !== T.GRASS))
-    || doors.some(({ spot }) => spot.x > i * 2 - 1 && spot.x < i * 2 + 3 && spot.y > j * 2 - 1 && spot.y < j * 2 + 3))) held.push([i, j])
+    || (kind !== 'road' && kind !== 'bridge' && doors.some(({ spot }) => spot.x > i * 2 - 1 && spot.x < i * 2 + 3 && spot.y > j * 2 - 1 && spot.y < j * 2 + 3)))) held.push([i, j])
   for (const [i, j] of held) town.tiles[j][i] = T.COVER
   try { return ask() } finally { for (const [i, j] of held) town.tiles[j][i] = T.GRASS }
 }
@@ -525,16 +554,29 @@ const large = (n: number) => Math.floor(n / 2)
  *  those of `updateAt` and `destroyAt`. */
 export function buildAt(region: Region, x: number, y: number, kind: Buildable, { facing = 0, to, ...how }: BuildHow = {}): [number, number][] {
   const a = [large(x), large(y)], b = to?.map(large), corner = a.map((n, k) => Math.min(n, b?.[k] ?? n)), size = b ? a.map((n, k) => Math.abs(b[k] - n) + 1) : buildSize(kind, facing).map(large)
-  return settle(region, asking(region, corner, size, () => (raise as (...ask: unknown[]) => [number, number][])(region.town, ...a, kind, { ...how, turn: turned(facing), ...(b && { to: b }) })))
+  return settle(region, asking(region, corner, size, kind, () => (raise as (...ask: unknown[]) => [number, number][])(region.town, ...a, kind, { ...how, turn: turned(facing), ...(b && { to: b }) })))
 }
 /** Changes the building on a square: how much of it is finished, whose it is, or whether a gate is open. It returns its squares for `redraw`, and none
  *  when there is no building or only its wreck. */
 export function updateAt(region: Region, x: number, y: number, change: { stage?: number; team?: number | null; open?: boolean }): [number, number][] {
   return settle(region, (update as (...ask: unknown[]) => [number, number][])(region.town, large(x), large(y), change))
 }
+/** Moves the ground of open land: each corner of the squares, as [x, y, height], goes to that height, in the units of `groundAt`. Corners are at even
+ *  numbers. Clear the trees with `destroyAt` first if they should go. It returns the squares that changed, for `redraw`. Buildings do not move with it, so level the
+ *  ground before you build. */
+export function shapeAt(region: Region, corners: [number, number, number][]): [number, number][] {
+  const land = (region.town as Town & { openland?: { heights: number[][] } }).openland, changed = new Map<number, [number, number]>()
+  if (!land) return []
+  for (const [x, y, z] of corners) {
+    const i = large(x), j = large(y); if (land.heights[j]?.[i] === undefined || !Number.isFinite(z)) continue
+    land.heights[j][i] = z / 2
+    for (const [a, b] of [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]] as [number, number][]) if (a >= 0 && b >= 0 && a < region.town.width && b < region.town.height) changed.set(b * region.town.width + a, [a, b])
+  }
+  return [...changed.values()]
+}
 /** True when `buildAt` can put this kind here: on level grass, clear of cars and doors, and with a free square in front of its own door. */
 export const canPlaceAt = (region: Region, x: number, y: number, kind: Buildable, facing: Turn = 0): boolean =>
-  asking(region, [large(x), large(y)], buildSize(kind, facing).map(large), () => (canBuild as (...ask: unknown[]) => boolean)(region.town, large(x), large(y), kind, turned(facing)))
+  asking(region, [large(x), large(y)], buildSize(kind, facing).map(large), kind, () => (canBuild as (...ask: unknown[]) => boolean)(region.town, large(x), large(y), kind, turned(facing)))
 /** The building that `buildAt` put on a square, or its wreck, in the squares of `region.map`. It is a copy: change the building with `updateAt`. */
 export function builtAt(region: Region, x: number, y: number): Built | null {
   const b = (placedAt as (...ask: unknown[]) => Placed | undefined)(region.town, large(x), large(y))
@@ -554,21 +596,36 @@ export function canBuildAt(region: Region, x: number, y: number, w = 1, h = 1): 
 /** The door with this id. */
 export const doorOf = (region: Region, id: string | null): Door | undefined => region.doors.find(d => d.id === id)
 
-// Built when first asked for. It only remembers answers that can never change.
-const built = new WeakMap<Region, Map<string, PlaceMap>>()
-/** One floor of the place behind a door. Throws when the door is locked or unknown. */
+// Built when first asked for, and kept with the door, so what a player has unlocked stays so in every region that has this door.
+const built = new WeakMap<Door, Map<number, PlaceMap>>()
+const fromFile = new WeakSet<Door>() // nothing is generated for these
+const AUTHORED = ['entrance', 'floors', 'rooms', 'locks', 'secret', 'traps', 'enemies'] as const
+const authored = (ask: PlaceAsk) => AUTHORED.some(k => ask[k] !== undefined)
+function checkAsk(ask: PlaceAsk): void {
+  const { kind, size, entrance, secret, markers } = ask
+  if (markers !== undefined && markers !== 'loose' && markers !== 'fitted') throw Error(`Unknown markers: ${markers}. Pick one of loose, fitted`)
+  if (entrance !== undefined && !['S', 'W', 'N', 'E'].includes(entrance)) throw Error(`Unknown entrance: ${entrance}. Pick one of S, W, N, E`)
+  if (entrance !== undefined && entrance !== 'S' && ['dungeon', 'sewer', 'cave'].includes(kind)) throw Error(`A ${kind} has no entrance to turn`)
+  if (kind !== 'dungeon') for (const name of AUTHORED.slice(1)) if (ask[name] !== undefined) throw Error(`Only a dungeon takes ${name}`)
+  if (secret !== undefined && typeof secret !== 'boolean') throw Error(`secret is true or false, not ${secret}`)
+  for (const [name, min, max] of [['floors', 1, 5], ['rooms', 5, { small: 7, medium: 12, large: 22 }[size]], ['locks', 0, 12], ['traps', 0, 100], ['enemies', 0, 100]] as const)
+    if (ask[name] !== undefined && !(Number.isInteger(ask[name]) && ask[name]! >= min && ask[name]! <= max)) throw Error(`${name} is a whole number from ${min} to ${max}, not ${ask[name]}`)
+}
+/** One floor of the place behind a door. Throws when the door is locked or unknown, or when what it asks for does not fit. */
 export function placeAt(region: Region, doorId: string, level = 0): PlaceMap {
-  let known = built.get(region)
-  if (!known) built.set(region, known = new Map())
-  const key = doorId + '/' + level
-  let map = known.get(key)
+  const door = doorOf(region, doorId), place = door?.place
+  if (!door || !place) throw Error(`Nothing is behind door ${doorId}`)
+  let known = built.get(door)
+  if (!known) built.set(door, known = new Map())
+  let map = known.get(level)
   if (!map) {
-    const place = doorOf(region, doorId)?.place
-    if (!place) throw Error(`Nothing is behind door ${doorId}`)
+    if (fromFile.has(door)) throw Error(`The place behind door ${doorId} has no floor ${level}`)
+    checkAsk(place)
     if (place.kind === 'factory') needsFactories(region.town.era)
-    map = { ...build({ ...place, era: region.town.era, level }), look: place.look, light: place.light } as PlaceMap
+    const make = authored(place) ? design as unknown as typeof build : build
+    map = { ...make({ ...place, era: region.town.era, level, ...((place.markers ?? (authored(place) ? 'fitted' : 'loose')) === 'fitted' && { tidy: true }) }), look: place.look, light: place.light } as PlaceMap
     if (place.clear) map = cleared(map, place.clear)
-    known.set(key, map)
+    known.set(level, map)
   }
   return map
 }
@@ -581,18 +638,70 @@ function cleared(map: PlaceMap, pieces: string[]): PlaceMap {
 }
 /** The same region with one more place in it, for a job, a quest or a dungeon of the day. The same ask always builds the
  *  same place, so a save only needs the ask. `spot` is where you stand to go in; by default the region's own start.
- *  With `hatch` the view draws a way down there. */
-export function withPlace(region: Region, extra: { id: string; name: string; place: PlaceAsk; spot?: Spot; hatch?: boolean }): Region {
-  const { id, name, place, spot = region.start, hatch = false } = extra
+ *  With `hatch` the view draws a way down there. In place of an ask, `floors` takes a place from a file, from `readPlace`. */
+export function withPlace(region: Region, extra: { id: string; name: string; spot?: Spot; hatch?: boolean } & ({ place: PlaceAsk; floors?: undefined } | { floors: PlaceMap[]; place?: undefined })): Region {
+  const { id, name, floors, spot = region.start, hatch = false } = extra
   if (doorOf(region, id)) throw Error(`This region already has a door ${id}`)
+  if (floors && !(floors.length && floors.length === floors[0].levels && floors.every((f, i) => f.level === i))) throw Error('A place needs all its floors, the lowest number first')
+  const place: PlaceAsk = floors ? { kind: floors[0].kind, size: floors[0].size, seed: floors[0].seed } : extra.place!
   for (const [what, value, all] of [['place', place.kind, KINDS], ['look', place.look, PLACE_LOOKS], ['light', place.light, PLACE_LIGHTS], ['art', place.art, PLACE_ARTS]] as [string, string | undefined, string[]][])
     if (value !== undefined && !all.includes(value)) throw Error(`Unknown ${what}: ${value}. Pick one of ${all.join(', ')}`)
-  if (place.kind === 'factory') needsFactories(region.town.era)
-  return { ...region, doors: [...region.doors, { id, name, spot: { ...spot }, place: { ...place, name: place.name ?? name }, hatch, tile: [Math.floor(spot.x / 2), Math.floor(spot.y / 2)] }] }
+  if (place.kind === 'factory' && !floors) needsFactories(region.town.era)
+  checkAsk(place)
+  const door: Door = { id, name, spot: { ...spot }, place: { ...place, name: place.name ?? floors?.[0].name ?? name }, hatch, tile: [Math.floor(spot.x / 2), Math.floor(spot.y / 2)] }
+  const next = { ...region, doors: [...region.doors, door] }
+  if (floors) { fromFile.add(door); built.set(door, new Map(structuredClone(floors).map((f, i) => [i, f]))) }
+  // What does not fit on an upper floor is said now, not when a player gets there.
+  else if (authored(place)) for (let level = 0; level < placeAt(next, id).levels; level++) placeAt(next, id, level)
+  return next
+}
+
+/** A place from the JSON of the interior builder's editor: one floor, or all of them. It checks the whole file and throws when
+ *  something is wrong. Give the floors to `withPlace` to play them. */
+export function readPlace(json: string | object): PlaceMap[] {
+  const { floors } = (readGame as (input: unknown) => { floors: (PlaceMap & { navigation?: unknown; surface?: string })[] })(json)
+  return floors.map(({ navigation: _, surface, look: own, ...floor }) => {
+    const look = surface || own
+    if (look !== undefined && !PLACE_LOOKS.includes(look)) throw Error(`Unknown look: ${look}. Pick one of ${PLACE_LOOKS.join(', ')}`)
+    return { ...floor, ...(look && { look }) }
+  })
+}
+/** Takes the key or springs the trap on the square where somebody has stepped. With `search` it finds a secret door beside them
+ *  instead. It changes the map and returns what changed, or null. The game gives the reward or the damage. */
+export function interact(map: PlaceMap, at: { x: number; y: number; z?: number }, search = false): PlaceEvent | null {
+  return (at.z ?? 0) > 1 ? null : (act as (...ask: unknown[]) => PlaceEvent | null)(map, [Math.floor(at.x), Math.floor(at.y)], search)
+}
+/** Everything that was taken, opened, found or sprung behind the doors of a region, as short strings for a save. */
+export const eventsUsed = (region: Region): string[] => region.doors.flatMap(d => [...built.get(d) ?? []].flatMap(([level, map]) =>
+  (map.events ?? []).filter(e => e.used).map(e => `${d.id}/${level}/${e.type}/${e.x}/${e.y}`))).sort()
+/** Puts that back on a region you have just made again from a save. Do it before `safeSpot`. It throws on a list that is not one,
+ *  and passes over what the maps no longer have. */
+export function restoreEvents(region: Region, used: unknown): void {
+  const parts = Array.isArray(used) && used.length <= 1e5 ? used.map(u => typeof u === 'string' ? /^(.+)\/(\d+)\/(key|lock|secret|trap)\/(\d+)\/(\d+)$/.exec(u) : null) : [null]
+  if (parts.some(p => !p)) throw Error('Not a list of used events')
+  for (const [, id, level, type, x, y] of parts as RegExpExecArray[]) {
+    if (!doorOf(region, id)?.place || +level >= placeAt(region, id).levels) continue
+    const event = placeAt(region, id, +level).events?.find(e => e.type === type && e.x === +x && e.y === +y)
+    if (event) event.used = true
+  }
+}
+/** The shortest way between two squares behind one door, also up to a catwalk and across floors by the stairs. Both ends are
+ *  included, and it is empty when there is no way. Call `takeExit` where the floor changes. Locked and unfound doors are in the
+ *  way. `blocked` adds more, such as somebody who stands there; never block where the walk starts. */
+export function journey(region: Region, from: Pick<Spot, 'door' | 'level' | 'x' | 'y'> & { z?: number }, to: Pick<Spot, 'door' | 'level' | 'x' | 'y'> & { z?: number },
+  blocked?: (x: number, y: number, level: number, up: boolean) => boolean): Step[] {
+  const door = from.door
+  if (door === null || to.door !== door) throw Error('A journey stays behind one door. Use walkWay on the street')
+  const floors = Array.from({ length: placeAt(region, door).levels }, (_, level) => placeAt(region, door, level))
+  const end = (s: typeof from) => [s.level, Math.floor(s.x), Math.floor(s.y), (s.z ?? 0) > 1]
+  const way = (route as (...ask: unknown[]) => [number, number, number, boolean?][] | null)({ floors }, end(from), end(to),
+    { blocked: blocked && ((x: number, y: number, up: boolean, level: number) => blocked(x, y, level, up)) })
+  return (way ?? []).map(([level, x, y, up]) => ({ door, level, x: x + 0.5, y: y + 0.5, z: up ? floors[level].deck!.height : 0 }))
 }
 /** Squares to put foes, guards or prizes on, the nearest to `from` first. Each has open floor all around, stands at least
  *  `least` away from `from`, and is as far as it can be from the others. The same map always gives the same squares. */
 export function spread(map: PlayMap, from: { x: number; y: number }, count: number, least = 4): { x: number; y: number }[] {
+  map = opened(map)
   const far = [...reachable(map, from.x, from.y, true)].map(c => ({ x: c % map.width + 0.5, y: Math.floor(c / map.width) + 0.5 }))
     .filter(c => Math.hypot(c.x - from.x, c.y - from.y) >= least)
   // Squares with room all around come first. A room full of tables has few, so then a free square on each side will do, or any.
@@ -663,7 +772,7 @@ const RING = [-2, -1, 0, 1, 2].flatMap(a => [-2, -1, 0, 1, 2].map(b => [a, b])).
  *  the way out. Kinds inside: keeper, customer, worker, guard, prisoner, patient (in a hospital bed), bed, shooter, enemy, boss, loot, chest, stairs, out. */
 export function thingsIn(region: Region, spot: Pick<Spot, 'door' | 'level'>): PlaceThing[] {
   if (spot.door === null) return region.doors.map(d => ({ id: d.id, kind: d.hatch ? 'hatch' : 'door', x: d.spot.x, y: d.spot.y }))
-  const map = placeAt(region, spot.door, spot.level), at = `${spot.door}/${spot.level}/`, seen = reachable(map, map.start.x, map.start.y)
+  const map = opened(placeAt(region, spot.door, spot.level)), at = `${spot.door}/${spot.level}/`, seen = reachable(map, map.start.x, map.start.y)
   const all: PlaceThing[] = [
     ...map.spots.map(s => {
       const here = { x: s.x + 0.5, y: s.y + 0.5 }, seat = map.props.find(p => Object.hasOwn(SEATS, p.piece) && s.x >= p.x && s.y >= p.y && s.x < p.x + p.w && s.y < p.y + p.h)
@@ -688,7 +797,7 @@ export function checkRegion(region: Region): string[] {
     if (!streets.has(key(region.map, d.spot.x, d.spot.y))) bad.push(`${d.name} (${d.id}) cannot be reached`)
     if (!d.place) continue
     for (let level = 0; level < placeAt(region, d.id).levels; level++) {
-      const map = placeAt(region, d.id, level), from = level ? takeExit(region, { ...enterPlace(region, d.id)!, level: level - 1 }, level) : enterPlace(region, d.id)!
+      const map = opened(placeAt(region, d.id, level)), from = level ? takeExit(region, { ...enterPlace(region, d.id)!, level: level - 1 }, level) : enterPlace(region, d.id)!
       const seen = reachable(map, from.x, from.y), things = thingsIn(region, { door: d.id, level })
       if (!seen.size) bad.push(`nobody can stand where they arrive in ${d.name}, floor ${level}`)
       for (const t of things) if (!nearby(map, seen, t)) bad.push(`${t.id} in ${d.name} is out of reach`)
@@ -707,7 +816,7 @@ export function shooterMap(map: PlayMap, things: { kind: string; x: number; y: n
   const walls: string[] = [], floors: number[] = [], slopes: number[] = [], doors: { cell: number; kind: string; key: string }[] = []
   map.tiles.forEach((row, y) => row.forEach((tile, x) => {
     const edge = !x || !y || x === map.width - 1 || y === map.height - 1
-    const solid = tile === T.WALL || tile === T.TREE || tile === T.RAMPART
+    const solid = tile === T.WALL || tile === T.TREE || tile === T.RAMPART || shut(map, x, y) // build it again after `interact`
     walls.push(solid ? 'wall' : edge ? 'edge' : '')
     const low = !solid && !WALKABLE.has(tile) ? LOW : 0
     if (map.land) {
@@ -726,5 +835,5 @@ export const PERSON = { radius: 0.27, tall: 1.5, eye: 1.44, step: 0.3, speed: 0.
 export function textMap(map: PlayMap, area: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: map.width, h: map.height }): string[] {
   const letter = (tile: number | undefined) => tile === undefined || tile === T.WALL || tile === T.TREE || tile === T.RAMPART ? '#'
     : tile === T.COVER ? 'o' : tile === T.FENCE || tile === T.CLIFF ? '=' : tile === T.WATER ? '~' : tile === T.DOOR ? '+' : '.'
-  return Array.from({ length: area.h }, (_, j) => Array.from({ length: area.w }, (_, i) => letter(map.tiles[area.y + j]?.[area.x + i])).join(''))
+  return Array.from({ length: area.h }, (_, j) => Array.from({ length: area.w }, (_, i) => shut(map, area.x + i, area.y + j) ? '#' : letter(map.tiles[area.y + j]?.[area.x + i])).join(''))
 }

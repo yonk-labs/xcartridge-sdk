@@ -1,9 +1,9 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.35 by `npm run docs:api`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.36 by `npm run docs:api`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
-[contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
+[contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [rts](#rts) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
 
 ## contracts
 
@@ -730,9 +730,12 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `doorOf(region, id)` | The door with this id. |
 | `enterPlace(region, doorId)` | Where you stand after going in through a door, or null when it is locked. |
 | `entryOf(region, door, level?)` | The way in to a floor: the door for the first one, the stairs for the others. |
+| `eventsUsed(region)` | Everything that was taken, opened, found or sprung behind the doors of a region, as short strings for a save. |
 | `farSquare(map, from, steps?)` | One roomy square about `steps` steps away, for a boss, a prize or a last stand. |
 | `floorAt(map, x, y, z?, radius?)` | How high the floor is for somebody at x, y who stands at height z now: the ground, a step of the stairs to a catwalk, or the catwalk. |
 | `groundAt(map, x, y)` | How high the ground is at a point, in squares. |
+| `interact(map, at, search?)` | Takes the key or springs the trap on the square where somebody has stepped. |
+| `journey(region, from, to, blocked?)` | The shortest way between two squares behind one door, also up to a catwalk and across floors by the stairs. |
 | `makeJobs<>(__0)` | A board of contracts, quests or calls. |
 | `makeRegion(options?)` | Builds a town, the doors in it, and the ways underground. |
 | `makeRound(map, stops, speed?)` | Plans a round for a shopper, a guard or a walker. |
@@ -743,8 +746,11 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `placeAt(region, doorId, level?)` | One floor of the place behind a door. |
 | `playerStarts(region, at, count?)` | Starts for up to 16 players on the map someone at `at` is on, player 1 first. |
 | `reachable(map, x, y, inside?)` | Every square that can be walked to from x, y, as `y * width + x`. |
+| `readPlace(json)` | A place from the JSON of the interior builder's editor: one floor, or all of them. |
+| `restoreEvents(region, used)` | Puts that back on a region you have just made again from a save. |
 | `roundAt(round, seconds)` | Where someone on a round is at a moment. |
 | `safeSpot(region, value)` | Checks a spot from a save. |
+| `shapeAt(region, corners)` | Moves the ground of open land: each corner of the squares, as [x, y, height], goes to that height, in the units of `groundAt`. |
 | `shooterMap(map, things)` | The same map for the `fps` module. |
 | `shopRounds(map, keeper, count?)` | Rounds for the customers of a shop: in at the door, along the shelves, to the counter, and out. |
 | `shoppersAt(rounds, seconds)` | The customers in the shop at this second. |
@@ -763,7 +769,7 @@ Types: `ActionApplier`, `CycleResult`, `DecisionCtx`, `Emitted`, `FactionChange`
 | `waterAt(map, x, y)` | How deep the water in a trench or on open land is at a point, in squares, and 0 where it is dry. |
 | `withPlace(region, extra)` | The same region with one more place in it, for a job, a quest or a dungeon of the day. |
 
-Types: `BuildHow`, `Buildable`, `Building`, `Built`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `PlaceArt`, `PlaceAsk`, `PlaceEra`, `PlaceKind`, `PlaceMap`, `PlaceSize`, `PlaceThing`, `Placed`, `PlayMap`, `RegionOptions`, `Region`, `Round`, `SavedJob`, `Shopper`, `Spot`, `Town`, `Turn`, `Vehicle`
+Types: `BuildHow`, `Buildable`, `Building`, `Built`, `Dice`, `Door`, `Era`, `Heart`, `JobSort`, `Job`, `Jobs`, `PlaceArt`, `PlaceAsk`, `PlaceEra`, `PlaceEvent`, `PlaceKind`, `PlaceMap`, `PlaceSize`, `PlaceThing`, `Placed`, `PlayMap`, `RegionOptions`, `Region`, `Round`, `SavedJob`, `Shopper`, `Spot`, `Step`, `Town`, `Turn`, `Vehicle`
 
 ## places-view
 
@@ -792,6 +798,7 @@ Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `NoirInk`, `Paint`, `
 | Export | What it does |
 | --- | --- |
 | `AIMS` | The move whose first moment is a gun held on its mark. |
+| `armyPoses(__0)` | The poses every army has. |
 | `eraOf(era)` | The library's era for an era of `places`. |
 | `loadPeople(__0)` | Loads the people of one art folder. |
 | `mixOf(m, stride, long?)` | Which moves make up one moment, how much of each, and how far through it is. |
@@ -799,7 +806,7 @@ Types: `EffectOptions`, `Effects`, `Eye`, `FollowOptions`, `NoirInk`, `Paint`, `
 | `portrait(__0)` | Draws somebody on a canvas of your own, for a pack or a shop screen, with the renderer the game has already. |
 | `styleOf(era, art?)` | How people are drawn in a place of this era, with this `art` in its style. |
 
-Types: `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleMix`, `PeopleNoir`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
+Types: `ArmyOptions`, `Army`, `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleMix`, `PeopleNoir`, `PeopleOptions`, `PeopleQuality`, `PeopleStyle`, `People`, `Stride`, `Want`, `Who`
 
 ## people-mainstreet
 
@@ -819,24 +826,76 @@ Types: `CrowdWant`, `FighterWant`, `LiveMove`, `LivePerson`, `PeopleMix`, `Peopl
 
 Types: `FireLook`, `Fire`
 
+## rts
+
+`import { … } from '@xcartridge/rts'`
+
+| Export | What it does |
+| --- | --- |
+| `GROUND` |  |
+| `HOUSES` |  |
+| `MINDS` |  |
+| `RULES` |  |
+| `SQUADS` |  |
+| `TECHS` | Four lines of three steps. |
+| `away(r, x, y)` |  |
+| `before(id)` | The step that has to come first, if any. |
+| `decode(value, land)` | A battle from a save. |
+| `encode(s)` | A battle as plain data for a save. |
+| `freeNear(s, land, side, x, y, taken?, wide?)` | The nearest free square to a point, in rings around it. |
+| `gridOf(s, land)` | What stands on each square now. |
+| `groundwork(s, land, kind, x, y)` | What the ground here asks for first: seconds of work for one squad of engineers, and ore. |
+| `gunOf(s, t)` |  |
+| `has(s, side, tech)` |  |
+| `inSight(s, land, side, t)` |  |
+| `landOf(region, starts, TILE)` | Makes the grid of a battle from `makeRegion({ setting: 'openland', bases: 'large' })`, its first two `playerStarts` and `TILE`. |
+| `lineOf(x, y, to)` | The squares of a line from one square to another, along its longer side first. |
+| `locked(s, side, kind)` | Why a building cannot be started at all yet, or null. |
+| `makeBattle(land, __1?)` | A new battle. |
+| `menOf(q)` | How many people of a squad still stand. |
+| `most(t)` |  |
+| `obey(s, land, __2)` | Does what somebody asked, or says why not. |
+| `powerOf(s, side)` | ---- What a side has ---- |
+| `roomOf(s, side)` |  |
+| `seenBy(s, land, side)` | What one side knows: its own, whoever of the other side is in sight, and the buildings it has seen. |
+| `sightOf(s, t)` |  |
+| `squareOf(land, x, y)` |  |
+| `step(s, land, commands?)` | Moves the battle on by one step of 1 / RULES.hz seconds, after doing what was asked. |
+| `thing(s, id)` |  |
+| `think(s, land, side)` | What the commander of a side wants now. |
+| `unfit(s, land, side, kind, x, y)` | Why this building cannot stand with its top left corner here, or null when it can. |
+| `unready(s, side, id)` | Why this cannot be looked into now, or null. |
+| `untrained(s, side, house, kind)` | Why this cannot be trained there, or null. |
+| `wayTo(s, land, side, x, y, to, __6?)` | The way for one squad: the squares where it turns, last one at the end. |
+
+Types: `Battle`, `Command`, `Goods`, `Gun`, `Happening`, `HouseKind`, `HouseSpec`, `House`, `Known`, `Land`, `Level`, `Mind`, `Order`, `Rect`, `Side`, `Skin`, `SquadKind`, `SquadSpec`, `Squad`, `TechId`, `TechSpec`
+
 ## vehicles
 
 `import { … } from '@xcartridge/vehicles'`
 
 | Export | What it does |
 | --- | --- |
+| `AIRCRAFT` | Every aircraft there is. |
 | `VEHICLES` | Every vehicle there is, with real numbers, in the order of the line above. |
 | `covers(v, x, y, room?)` | True for a point of the map under the vehicle, or within `room` squares of it: for people in its way, and for other vehicles. |
 | `destroy(v, ago?)` | Knocks it out: the picture blows it up, throws the turret, and lets it burn for 25 seconds. |
+| `downed(a)` | Hit for good: it falls, and is a wreck where it hits the ground. |
 | `fire(v)` | Fires, and gives back what flies. |
+| `fireAircraft(a)` | Fires the guns, and gives back the round. |
+| `fireMissile(v)` | Sends a guided missile from a vehicle that has them: Bradley, BMP-2 and Avenger. |
+| `homeShot(s, target, dt, unit?)` | One step of a missile, before you move it: it speeds up and turns after its target, as fast as it can. |
 | `loaded(v)` | 0 just after a shot, 1 when the next one is in. |
+| `makeAircraft(name, __1, field?)` | A new aircraft. |
 | `makeVehicle(name, __1, field?)` | A new vehicle. |
 | `onTarget(v, target)` | True when the gun points at it, and can reach it. |
+| `release(a, what)` | Lets one rocket or bomb go. |
 | `repair(v)` | Whole again, and loaded. |
+| `stepAircraft(a, orders, dt, field?)` | One step of the game for one aircraft. |
 | `stepVehicle(v, orders, dt, field?)` | One step of the game for one vehicle, such as `dt = 1/60`. |
 | `struck(v, from, to)` | How far along the way from one point to another it hits the vehicle, from 0 to 1. |
 
-Types: `Field`, `Orders`, `Point`, `Shot`, `VehicleKind`, `VehicleName`, `Vehicle`
+Types: `AircraftField`, `AircraftKind`, `AircraftName`, `AircraftOrders`, `AircraftShot`, `Aircraft`, `Field`, `Guide`, `Orders`, `Point`, `Shot`, `VehicleKind`, `VehicleName`, `Vehicle`
 
 ## vehicles-view
 
@@ -846,7 +905,7 @@ Types: `Field`, `Orders`, `Point`, `Shot`, `VehicleKind`, `VehicleName`, `Vehicl
 | --- | --- |
 | `loadVehicles(__0)` | Loads the list of one art folder. |
 
-Types: `Blasts`, `LiveVehicle`, `VehicleNoir`, `VehicleOptions`, `VehicleQuality`, `VehicleStyle`, `Vehicles`
+Types: `AircraftPose`, `Blasts`, `LiveVehicle`, `VehicleNoir`, `VehicleOptions`, `VehicleQuality`, `VehicleStyle`, `Vehicles`
 
 ## sprites
 
@@ -855,9 +914,10 @@ Types: `Blasts`, `LiveVehicle`, `VehicleNoir`, `VehicleOptions`, `VehicleQuality
 | Export | What it does |
 | --- | --- |
 | `Sprites` | Loads sprite sheets. |
+| `billboardCrowd(THREE)` | A crowd of sprites for a three.js scene: `scene.add(crowd)`, then `crowd.spawn(sprites, 'walk')` for each. |
 | `billboards(THREE)` | Gives the class that stands sprites up in a three.js scene: `new Billboard(sprites, 'walk')`. |
 
-Types: `Billboard`, `SpriteActor`, `SpriteData`, `SpritePicture`, `SpriteSet`
+Types: `BillboardCrowd`, `Billboard`, `SpriteActor`, `SpriteData`, `SpriteEvent`, `SpriteListener`, `SpritePicture`, `SpriteSet`
 
 ## sprite-maker
 
@@ -866,9 +926,11 @@ Types: `Billboard`, `SpriteActor`, `SpriteData`, `SpritePicture`, `SpriteSet`
 | Export | What it does |
 | --- | --- |
 | `makeSheets(people, want, __2?)` | Draws somebody from every side. |
+| `packPictures(pictures, wide?)` | Puts pictures on one image, each without its empty edges. |
+| `photoBooth(__0)` |  |
 | `zipSheets(people, sheets, more?)` | One zip: the images, `sprites.json`, lists for Phaser and PixiJS, and how to use them. |
 
-Types: `SheetOptions`, `Sheets`
+Types: `Area`, `Packed`, `Picture`, `SheetOptions`, `Sheets`
 
 ## city
 

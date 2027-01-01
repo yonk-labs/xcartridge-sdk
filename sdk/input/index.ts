@@ -133,6 +133,10 @@ export function mapPointer(target: HTMLElement, on: {
   /** Called when a left or touch drag begins. Return a function to use the drag yourself, for a selection box or
    *  a wall, or nothing to move the view. `cancel` means a second finger or a lost pointer ended it. */
   grab?(from: Point, event: PointerEvent): ((to: Point, state: 'move' | 'drop' | 'cancel') => void) | undefined
+  /** A click with the right button, for an order. A finger has none, so there a tap has to do both. */
+  order?(at: Point, event: PointerEvent): void
+  /** Like `grab`, for a finger that stays still for a third of a second. So one finger can move the view and still draw a box. */
+  hold?(from: Point, event: PointerEvent): ((to: Point, state: 'move' | 'drop' | 'cancel') => void) | undefined
   /** The mouse is over this point with no button down, or has left (null). */
   hover?(at: Point | null): void
 }, slop = 10) {
@@ -140,7 +144,7 @@ export function mapPointer(target: HTMLElement, on: {
   const held = new Map<number, Point>(), keepClicks = noFling(target)
   let start: Point = { x: 0, y: 0 }, last = start, spread = 0
   let button = 0, dragging = false
-  let using: ReturnType<NonNullable<typeof on.grab>>
+  let using: ReturnType<NonNullable<typeof on.grab>>, still: ReturnType<typeof setTimeout> | undefined
   const touchAction = target.style.touchAction
   target.style.touchAction = 'none'
 
@@ -168,6 +172,8 @@ export function mapPointer(target: HTMLElement, on: {
     held.set(e.pointerId, at(e))
     if (held.size === 1) { start = at(e); button = e.button; dragging = false }
     else { stopUsing('cancel'); dragging = true }
+    clearTimeout(still)
+    if (on.hold && held.size === 1 && e.pointerType !== 'mouse') still = setTimeout(() => { if (!dragging && held.size === 1 && (using = on.hold!(start, e))) { dragging = true; using(last, 'move') } }, 330)
     measure()
   }, opts)
   target.addEventListener('pointermove', e => {
@@ -177,6 +183,7 @@ export function mapPointer(target: HTMLElement, on: {
     if (!dragging) {
       if (Math.hypot(to.x - start.x, to.y - start.y) < slop) return
       dragging = true
+      clearTimeout(still)
       if (button === 0) using = on.grab?.(start, e)
       measure()
       using?.(to, 'move')
@@ -190,9 +197,11 @@ export function mapPointer(target: HTMLElement, on: {
   }, opts)
   const end = (e: PointerEvent) => {
     if (!held.delete(e.pointerId)) return
+    clearTimeout(still)
     const up = e.type === 'pointerup'
     if (using) stopUsing(up ? 'drop' : 'cancel', up ? at(e) : last)
     else if (up && !dragging && button === 0) on.tap?.(at(e), e)
+    else if (up && !dragging && button === 2) on.order?.(at(e), e)
     measure()
   }
   for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) target.addEventListener(kind, end, opts)
@@ -207,6 +216,7 @@ export function mapPointer(target: HTMLElement, on: {
   return () => {
     if (abort.signal.aborted) return
     abort.abort()
+    clearTimeout(still)
     keepClicks()
     held.clear()
     stopUsing('cancel')

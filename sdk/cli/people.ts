@@ -13,7 +13,7 @@ const only = (all: Record<string, Entry>, names: Iterable<string>) => Object.fro
 /** What the people of one era need: every outfit of that era, and whatever `wanted` names on top: an outfit of another era,
  *  a ready-made person, an animal, a weapon, a hat or extra, or a move. `high` and `ultra` bring what those qualities ask for, for everybody, and
  *  `west-sheriff:ultra` the shape of one alone. The lists only name what is there, and `tris` in them only the levels that are.
- *  `before` is what a folder has already. Names the library no longer knows are left out of it. */
+ *  The era `none` brings nobody but those. `before` is what a folder has already. Names the library no longer knows are left out of it. */
 export function peopleFiles(sdk: string, era: string, wanted = '', before: string[] = []): (readonly [string, Buffer | string])[] {
   const from = source(sdk), json = (f: string) => JSON.parse(readFileSync(join(from, f), 'utf8'))
   const looks = json('people/people.json'), plugin = json('library/plugin.json'), beasts = json('beasts/plugin.json'), made = json('weapons.json'), { moves, holds } = json('moves/moves.json')
@@ -21,7 +21,7 @@ export function peopleFiles(sdk: string, era: string, wanted = '', before: strin
   const all = Math.max(1, ...asked.map(n => finer(n))), named = [...asked.filter(n => !finer(n)), ...before].map(n => n.split(':')), odd = named.find(([n, much]) => !n || much !== undefined && !finer(much))
   if (odd) throw Error(`${odd.join(':')}: write a name, and after it :high or :ultra`)
   const fine = (id: string) => Math.max(all, ...named.filter(([n]) => n === id).map(([, much]) => finer(much)))
-  if (!eras.includes(own)) throw Error('Choose an era from ' + eras.join(', '))
+  if (era !== 'none' && !eras.includes(own)) throw Error('Choose an era from ' + eras.join(', '))
   const has = Object.hasOwn, known = (n: string) => [looks, plugin.models, beasts.models, plugin.weapons, plugin.gear, made, moves].some(list => has(list, n)), names = [...new Set(named.map(([n]) => n))].filter(n => known(n) || !before.some(b => b.split(':')[0] === n)), lost = names.find(n => !known(n))
   if (lost) throw Error(`No outfit, ready-made person, animal, weapon, hat, extra or move is called ${lost}. The people page shows them all: xcartridge people <folder>`)
   const pick = (list: object) => names.filter(n => has(list, n)), dressed = Object.keys(looks).filter(id => looks[id].era === own || names.includes(id))
@@ -59,4 +59,11 @@ export function writePeople(sdk: string, era: string, folder: string, wanted = '
   // Full-size pictures only come when everybody was asked for in detail. So whoever joins them comes that way too.
   const everybody = before.length && existsSync(join(target, 'cloth/cloth.webp')) ? [had('', read('people/people.json')).every(n => n.endsWith(':ultra')) ? 'ultra' : 'high'] : []
   return { era, ...writeInto(folder, peopleFiles(sdk, era, [wanted, ...everybody].join(), before)) }
+}
+
+/** Copies the sounds of weapons and vehicles into a game, with `sounds.json`, the list that says which belongs to what. */
+export function writeSounds(sdk: string, folder: string) {
+  const from = join(source(sdk), 'sounds'), book = JSON.parse(readFileSync(join(from, 'sounds.json'), 'utf8')) as { sounds: Record<string, { files: string[] }> }
+  const files = ['sounds.json', 'SOURCES.txt', ...new Set(Object.values(book.sounds).flatMap(s => s.files))]
+  return { sounds: Object.keys(book.sounds).length, ...writeInto(folder, files.map(f => [f, readFileSync(join(from, f))] as const)) }
 }

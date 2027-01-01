@@ -258,6 +258,7 @@ export async function createPlaceView(host: HTMLElement, { THREE, GLTFLoader, ar
       const inside = placeAt(next, spot.door, spot.level)
       flashes(false)
       if (!map && !fresh && was) { street = keep(); scene.remove(world.group); world.group = null }
+      else if (!map) { drop(world.group); world.group = null } // the room's builder only clears up after its own rooms
       const room = roomStyle(style, inside), surface = inside.look ?? room.look, lamps = inside.light ?? room.light
       await engine.show(host, { ...inside, surface, light: lamps, ...(style.art && { art: style.art }) }, { quality, ...roomParts(room, engine.look(inside.kind, inside.era, { surface, light: lamps, name: inside.name })) })
       map = inside

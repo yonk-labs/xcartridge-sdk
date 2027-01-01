@@ -113,8 +113,6 @@ const controls = input.shooterControls({
     device(name) { recorder?.event('controls', { name }); if (name === 'drag') say(buttons.text('The mouse stays free. Drag to look, right button or {fire} to fire.', 'drag'), 4) },
   },
 })
-// The browser only gives the mouse to a click, so ask while handling one.
-const byMouse = e => e?.pointerType === 'mouse' && e.detail > 0
 
 // A menu choice is one command between ticks.
 function choose(type, args = null) {
@@ -133,10 +131,9 @@ function enter(event) {
   lesson = state.run.level === 0 && !Object.keys(state.best[0]).length && !state.run.t ? { step: 0, turned: 0, walked: 0 } : null
   ended = 0; said = ''; until = 0
   if (!lesson) say(LEVELS[state.run.level].goal, 4)
-  show('play')
-  game.resume()
-  if (byMouse(event)) controls.grab()
+  controls.back(play, event)
 }
+function play() { show('play'); game.resume() }
 function begin(level, event) {
   if (blocked || lost) return
   choose('start', { level, mode: chosen.mode })
@@ -158,9 +155,7 @@ function resume(event) {
   if (blocked || lost || !state.run) return
   if (state.run.over) return result()
   drawTools()
-  show('play')
-  game.resume()
-  if (byMouse(event)) controls.grab()
+  controls.back(play, event)
 }
 function map() { $('chart').hidden = !$('chart').hidden; if (!$('chart').hidden) chart() }
 const chart = () => paint.automap($('chart'), state.run)
@@ -262,7 +257,7 @@ addEventListener('keydown', e => {
   // During play the controls hear everything themselves.
   if (e.repeat || buttons.actionOf(e) !== 'pause') return
   // Escape first gives the mouse back, which pauses. Some browsers then send the key as well.
-  if (screen === 'paused' && performance.now() - stopped > 300) resume()
+  if (screen === 'paused' && performance.now() - stopped > 300) resume(e)
   else if (screen === 'settings') $('settings-back').click()
 })
 const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fire} to fire. {up} {left} {down} {right} to walk, and hold {run} to run. {dodge} dodges, {crouch} ducks, {melee} kicks. {turnLeft} and {turnRight} turn. 1 2 3 or {next} for tools, {reload} to reload, {map} for the map, {pause} to pause.', 'mouse') }

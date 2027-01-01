@@ -25,6 +25,8 @@ The rules are in `rules.js`, apart from the screen.
 | `sports-sim` | Harbor League | Run a basketball club: games, trades, draft and contracts | A long season sim, a live match, trade logic, balance over many careers |
 | `tactics` | Stone Pass | Lead a squad through eight battles | Turn based rules, honest previews, undo, foes that explain themselves |
 | `tower-defense` | Reed Watch | Defend a marsh village on five maps | Lanes, waves, targeting, upgrade choices, a boss with phases |
+| `rts` | Supply Line | Gather, build a base, research and beat an enemy commander, in 3D | The `rts` rules, hundreds of soldiers in few draw calls, ground that gets levelled, fog, orders for a finger and a mouse |
+| `rts-2d` | Supply Line 2D | The same game, flat | Sprites photographed from the 3D models, one set of rules with two pictures, a 3 MB game that needs no 3D graphics |
 | `deck-builder` | Storm Deck | Sail three seas with a deck you build | Card effects, foes that show their next move, a branching map, relics |
 | `retro-fps` | Clockwork Cellar | Fight through four floors of an old clock factory, first person | A raycaster on a 2D canvas, mouse, touch and gamepad looking, lamps that save, a map solver |
 | `fps` | Signal Station | Climb through an ice station to its mast, first person in 3D | three.js with few draw calls, ledges and drops, baked lamp light, shaders built while loading, a lost graphics chip |

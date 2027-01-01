@@ -21,8 +21,9 @@ there instead.
 | `npx xcartridge art <era> <folder> [look,...]` | Copy the pictures and models one era needs into a game. Add looks, surfaces or styles, such as `ice,snow`, or a style of your own in a `.json` file. `high` adds what High quality needs, `lush` grass and flowers, `comic`, `cel` or `toon` a drawn look. |
 | `npx xcartridge people <folder>` | Write a page that shows every person, monster, weapon and move, and saves sprite sheets. See [People](people.md) |
 | `npx xcartridge people-art <era> <folder> [name,...]` | Copy the people of one era into a game. Add outfits, ready-made people, hats or weapons by name, and `high` for High quality. See [People](people.md). |
-| `npx xcartridge vehicles <folder>` | Write a page where you drive every tank and armed car, and copy the code. See [Tanks and armed cars](vehicles.md). |
-| `npx xcartridge vehicle-art <folder> <name,...>` | Copy tanks and armed cars into a game, whole and as a wreck. `t72:ultra` adds the finest shape of one. |
+| `npx xcartridge vehicles <folder>` | Write a page where you drive or fly every vehicle and aircraft, and copy the code. See [Tanks, armed cars and aircraft](vehicles.md). |
+| `npx xcartridge sound-art <folder>` | Copy the sounds of weapons and vehicles into a game, with the list that says which belongs to what. |
+| `npx xcartridge vehicle-art <folder> <name,...>` | Copy tanks, armed cars and aircraft into a game, whole and as a wreck. `t72:ultra` adds the finest shape of one. |
 | `npx xcartridge item-art <folder> [name,...]` | Copy icons for items into a game: the ones you name, or all 96 |
 | `npx xcartridge check <manifest.json>` | Validate a manifest. |
 | `npx xcartridge progression <trace.json>` | Check level, cash and gear over a campaign. |

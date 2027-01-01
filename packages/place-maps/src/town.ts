@@ -117,6 +117,8 @@ const CIVIC = {
 const CIVIC_SIZES = { church: [9, 10, 8, 9], court: [9, 10, 7, 8], police: [7, 8, 6, 7], fire: [7, 9, 6, 7] };
 
 function generate({ seed = 7, era = 'medieval', density = 'medium', type = 'village', setting = 'town', terrain = 'woodland', water = 'none', size = 'standard', condition = 'intact', civic = [], neighborhoods = true, vehicles = 1, warehouses = false, flooding = 'dry', hills = 'plateaus', stations = 'grass', bases = 'normal' } = {}) {
+  for (const [key, value, known] of [['setting', setting, SETTINGS], ['era', era, ERAS], ['density', density, DENSITY], ...(civic === 'auto' ? [] : civic.map(c => ['civic', c, CIVIC]))])
+    if (!Object.hasOwn(known, value)) throw new Error(`generate: ${key} ${value} is not one of ${Object.keys(known).join(', ')}`);
   const S = SETTINGS[setting], strip = S.strip, area = (S.open ? LAND_AREA : SIZE_AREA)[size] || SIZE_AREA.huge;
   // In a strip the size is its length; how wide it is depends only on what runs down it.
   const W = Math.round((strip ? 112 : 72) * Math.sqrt(area));
@@ -1519,7 +1521,8 @@ function openMap(town, rand, int) {
 function canBuild(town, x, y, w = 1, h = typeof w === 'string' ? 0 : 1) {
   if (typeof w === 'string') {
     const plan = planOf(w), turn = quarter(h), at = placer(plan, x, y, turn), v = plan.findIndex(r => r.includes('D')), [i, j] = at(plan[v]?.indexOf('D'), v + 1);
-    if (w in LINES) return town.tiles[y]?.[x] === T.GRASS && !atDoor(town, x, y); // on any slope
+    if (w === 'bridge') return spanOf(town, x, y, turn).length > 0;
+    if (w in LINES) return town.tiles[y]?.[x] === T.GRASS && (w === 'road' || !atDoor(town, x, y)); // on any slope
     return canBuild(town, x, y, ...buildSize(w, turn)) && (v < 0 || v + 1 < plan.length || WALKABLE.has(town.tiles[j]?.[i]));
   }
   if (!(w >= 1 && h >= 1 && town.tiles[y]?.[x] === T.GRASS)) return false; // also when one of them is not a number
@@ -1545,9 +1548,10 @@ const BUILDABLE = {
   tower: ['###', '###', '###'],
   keep: ['#######', '#######', '#######', '#######', '#######', '#######', '###D###'],
   gate: ['#GG#'],
-  wall: ['#'], fence: ['#'], sandbags: ['#'],
+  wall: ['#'], fence: ['#'], sandbags: ['#'], road: ['.'],
+  bridge: ['.'], // of its length only the water knows
 };
-const LINES = { wall: T.RAMPART, fence: T.FENCE, sandbags: T.COVER }, STYLES = ['old', 'modern', 'future'];
+const LINES = { wall: T.RAMPART, fence: T.FENCE, sandbags: T.COVER, road: T.ROAD }, STYLES = ['old', 'modern', 'future'];
 const quarter = turn => ((Math.round(turn) || 0) % 4 + 4) % 4;
 const planOf = kind => { if (!Object.hasOwn(BUILDABLE, kind)) throw new Error(`build: ${kind} is not one of ${Object.keys(BUILDABLE).join(', ')}`); return BUILDABLE[kind]; };
 
@@ -1566,6 +1570,35 @@ const changer = (town, changed) => (i, j, to) => { const g = town.tiles; if (g[j
 const placer = (plan, x, y, turn) => (u, v) => { const W = plan[0].length, H = plan.length; return [[x + u, y + v], [x + H - 1 - v, y + u], [x + W - 1 - u, y + H - 1 - v], [x + v, y + W - 1 - u]][turn]; };
 // The square in front of a door stays free while the building stands.
 const atDoor = (town, x, y) => !!town.placed?.some(b => b.exit && !b.ruined && b.exit[0] === x && b.exit[1] === y);
+// The squares of a bridge over the water at x, y, in a straight line from land to land: none if there is no land to step on to, or it is too far.
+const SPAN = 12;
+function spanOf(town, x, y, turn) {
+  const { tiles: g, harbor } = town, [dx, dy] = quarter(turn) % 2 ? [1, 0] : [0, 1], was = (i, j) => town.before?.[`${i},${j}`] === T.BRIDGE;
+  const wet = (i, j) => (g[j]?.[i] === T.WATER || g[j]?.[i] === T.FORD) && !(harbor && j >= harbor.shore) && !placedAt(town, i, j);
+  const dry = (i, j) => WALKABLE.has(g[j]?.[i]) && g[j][i] !== T.FORD && (placedAt(town, i, j)?.kind !== 'bridge' || was(i, j)); // not on a bridge that a hit takes away
+  const land = (i, j, side) => dry(i, j) && Math.abs(groundHeight(town, i + .5 + side * dx * .49, j + .5 + side * dy * .49)) < .4;
+  const run = (open, banks, most = SPAN) => {
+    const span = [];
+    let i = x, j = y;
+    for (let n = 0; n < most && open(i - dx, j - dy); n++) { i -= dx; j -= dy; }
+    while (span.length <= most && open(i + span.length * dx, j + span.length * dy)) span.push([i + span.length * dx, j + span.length * dy]);
+    return span.length <= most && banks([i - dx, j - dy], [i + span.length * dx, j + span.length * dy]) ? span : [];
+  };
+  if (!wet(x, y)) return [];
+  // A hole in one of the map's own bridges can be at a corner, or beside a trench, and some are longer: one end is enough there.
+  const hole = was(x, y) ? run((i, j) => wet(i, j) && was(i, j), (a, b) => dry(...a) || dry(...b), Infinity) : [];
+  return hole.length ? hole : run(wet, (a, b) => land(...a, 1) && land(...b, -1));
+}
+// Until a bridge is finished there is only the water. Its deck is at height 0, a little above every bank.
+const share = n => Math.min(1, Math.max(0, +n || 0));
+const squaresOf = b => Array.from({ length: b.w * b.h }, (_, n) => [b.x + n % b.w, b.y + Math.floor(n / b.w)]);
+function lay(town, b, there = b.stage >= 1) {
+  const put = changer(town, []);
+  squaresOf(b).forEach(([i, j], n) => {
+    put(i, j, there ? T.BRIDGE : b.over[n]);
+    if (there) town.pads[`${i},${j}`] = town.battlefield || town.wilderness || town.openland ? 0 : null; else delete town.pads[`${i},${j}`];
+  });
+}
 function build(town, x, y, kind, { turn = 0, team = null, seed = 0, style, stage = 1, to } = {}) {
   const plan = planOf(kind), line = LINES[kind], changed = [], put = changer(town, changed);
   if (style !== undefined && !STYLES.includes(style)) throw new Error(`build: ${style} is not one of ${STYLES.join(', ')}`);
@@ -1580,8 +1613,15 @@ function build(town, x, y, kind, { turn = 0, team = null, seed = 0, style, stage
   turn = quarter(turn);
   const [w, h] = buildSize(kind, turn), land = town.battlefield || town.wilderness || town.openland;
   if (!Number.isInteger(x) || !Number.isInteger(y) || !canBuild(town, x, y, kind, turn)) return changed;
+  if (kind === 'bridge') {
+    const span = spanOf(town, x, y, turn), [[i, j]] = span, long = span.length;
+    const b = { kind, x: i, y: j, w: turn % 2 ? long : 1, h: turn % 2 ? 1 : long, turn, style: style || styleOf(town.era), seed, team, stage: share(stage), over: span.map(([i, j]) => town.tiles[j][i]) };
+    (town.placed ||= []).push(b); town.pads ||= {};
+    lay(town, b);
+    return span;
+  }
   const place = placer(plan, x, y, turn);
-  const b = { kind, x, y, w, h, turn, style: style || styleOf(town.era), seed, team, stage };
+  const b = { kind, x, y, w, h, turn, style: style || styleOf(town.era), seed, team, stage: share(stage) };
   let level = null;
   if (land && !line) { // halfway between the lowest and the highest corner
     let low = Infinity, high = -Infinity;
@@ -1603,13 +1643,16 @@ const styleOf = era => ({ future: 'future', modern: 'modern', nineties: 'modern'
 const placedAt = (town, x, y) => town.placed?.find(b => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h);
 
 // Changes what stands at x, y: stage while it is being built, team when it is captured, open for a gate. Returns its squares, to redraw.
-function update(town, x, y, { stage, team, open }) {
+function update(town, x, y, { stage, team, open } = {}) {
   const b = placedAt(town, x, y), squares = [];
   if (!b || b.ruined) return squares;
-  if (stage !== undefined) b.stage = stage;
+  if (stage !== undefined) b.stage = share(stage);
   if (team !== undefined) b.team = team;
-  for (let j = b.y; j < b.y + b.h; j++) for (let i = b.x; i < b.x + b.w; i++) squares.push([i, j]);
-  if (open !== undefined && b.kind === 'gate') {
+  if (b.kind !== 'gate' || b.stage < 1) open = undefined; // a gate opens once it is finished
+  if (stage === undefined && team === undefined && open === undefined) return squares;
+  squares.push(...squaresOf(b));
+  if (b.kind === 'bridge') lay(town, b);
+  if (open !== undefined) {
     b.open = !!open;
     for (const [i, j] of squares.slice(1, -1)) town.tiles[j][i] = open ? T.FLOOR : T.RAMPART;
   }
@@ -1784,7 +1827,8 @@ function fieldCorners(town,x,y) {
 // Interpolate the two rendered triangles on either side of the NW-SE diagonal.
 function groundHeight(town,x,y) {
   if (!town.battlefield && !town.wilderness && !town.openland) return 0;
-  const i=Math.floor(x), j=Math.floor(y), u=x-i, v=y-j;
+  x=Math.min(town.width,Math.max(0,x)); y=Math.min(town.height,Math.max(0,y)); // outside, the height of the edge
+  const i=Math.min(town.width-1,Math.floor(x)), j=Math.min(town.height-1,Math.floor(y)), u=x-i, v=y-j;
   const [a,b,c,d]=fieldCorners(town,i,j);
   return a*(1-Math.max(u,v)) + c*Math.min(u,v) + (u>v ? d*(u-v) : b*(v-u));
 }
@@ -1825,7 +1869,10 @@ function sportsParks(town) {
 }
 
 // Bresenham line of sight. Endpoints are ordered so A sees B exactly when B sees A.
-function lineOfSight(town, ax, ay, bx, by) {
+// { over: true } lets a unit on high ground look over what is lower than its line of sight. Without it a tent hides as much as a keep.
+function lineOfSight(town, ax, ay, bx, by, { over = false } = {}) {
+  ax = Math.floor(ax); ay = Math.floor(ay); bx = Math.floor(bx); by = Math.floor(by); // a position counts as the square it is in
+  if (!(ax >= 0 && ay >= 0 && bx >= 0 && by >= 0 && ax < town.width && bx < town.width && ay < town.height && by < town.height)) return false; // nobody is off the map
   if (by < ay || (by === ay && bx < ax)) [ax, ay, bx, by] = [bx, by, ax, ay];
   if (town.battlefield || town.wilderness || town.openland) {
     const on = (t,x,y) => x>=t.x && x<t.x+t.w && y>=t.y && y<t.y+t.h;
@@ -1836,7 +1883,8 @@ function lineOfSight(town, ax, ay, bx, by) {
       const f=i/steps, x=ax+.5+(bx-ax)*f, y=ay+.5+(by-ay)*f;
       const tile=town.tiles[Math.floor(y)][Math.floor(x)], ray=eye+(end-eye)*f;
       if (decks.some(t=>on(t,x,y))) continue; // a sentry leans over the rail, so their own deck hides nothing
-      if (groundHeight(town,x,y)>=ray || tile===T.TREE || tile===T.RAMPART || tile===T.WALL) return false;
+      if (groundHeight(town,x,y)>=ray) return false;
+      if ((tile===T.TREE || tile===T.RAMPART || tile===T.WALL) && !(over && ray-groundHeight(town,x,y)>tallness(town,Math.floor(x),Math.floor(y),tile))) return false;
       if (tile===T.COVER) {
         if (town.pads && `${Math.floor(x)},${Math.floor(y)}` in town.pads) { if (ray-groundHeight(town,x,y)<.54) return false; continue; } // placed sandbags
         if (ray<.54) return false;
@@ -1857,6 +1905,13 @@ function lineOfSight(town, ax, ay, bx, by) {
   return true;
 }
 
+// How high what stands on a square reaches in the 3D view, to the top of its roof. A tree or a rock counts as the tallest of its sort: how tall each one is, only the view knows.
+const ROOFS = { barracks: 2.6, tent: 1.9, command: 3.8, motorpool: 2.4, factory: 3.1, refinery: 4.8, lab: 3.5, power: 3.7, turret: 1.8, tower: 5, keep: 7.2, gate: 2.3, wall: 1.8 };
+function tallness(town, x, y, tile) {
+  const own = placedAt(town, x, y), house = !own && tile === T.WALL && town.buildings.find(b => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h);
+  return own ? ROOFS[own.kind] : house ? (house.kind === 'pillbox' ? 1.6 : town.battlefield ? 4.3 : 3.1) : tile === T.TREE ? 7 : 6.4;
+}
+
 // Something is hit or cleared away at (x, y). 'blast' leaves rubble, or a crater in open ground. 'bulldoze' leaves clean ground.
 // A building goes whole, and stays in town.buildings marked ruined or gone: how a building looks depends on its place in that list.
 // Changes the town and returns the squares that are different now.
@@ -1867,8 +1922,13 @@ function destroy(town, x, y, how = 'blast') {
   const on = r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
   const put = changer(town, changed);
   const clear = r => { for (let j = r.y; j < r.y + r.h; j++) for (let i = r.x; i < r.x + r.w; i++) put(i, j, blast ? T.RUBBLE : T.GRASS); };
-  if (tile === undefined || town.factory || [T.WATER, T.FORD, T.CLIFF].includes(tile) || (harbor && y >= harbor.shore)) return changed;
   const own = placedAt(town, x, y);
+  if (tile === undefined || town.factory || (!own && [T.WATER, T.FORD, T.CLIFF].includes(tile)) || (harbor && y >= harbor.shore)) return changed;
+  if (own?.kind === 'bridge') { // no wreck: the water it went over is there again
+    lay(town, own, false);
+    town.placed.splice(town.placed.indexOf(own), 1);
+    return squaresOf(own);
+  }
   if (own) { // blown up it stays as a wreck, bulldozed nothing is left of it
     if (blast && own.ruined) return changed;
     if (blast) own.ruined = true; else town.placed.splice(town.placed.indexOf(own), 1);
@@ -1886,15 +1946,53 @@ function destroy(town, x, y, how = 'blast') {
     clear(tower); clear(tower.stairs);
   } else if (tile === T.BRIDGE) put(x, y, T.WATER);
   else if ((tile === T.COVER && (harbor || town.industrial || town.military)) || (tile === T.RAMPART && (town.industrial || y > harbor?.road)) || (field && tile === T.PATH)) return changed; // the last is a trench
-  else if (!WALKABLE.has(tile)) put(x, y, blast ? T.RUBBLE : lie());
+  else if (!WALKABLE.has(tile)) {
+    put(x, y, blast ? T.RUBBLE : lie());
+    const bag = field ? field.sandbags.findIndex(([i, j]) => i === x && j === y) : -1;
+    if (bag >= 0) field.sandbags.splice(bag, 1);
+  }
   else if (tile === T.RUBBLE || tile === T.CRATER) { if (!blast) put(x, y, lie()); }
   else if (blast) put(x, y, T.CRATER);
   return changed;
   // Clean ground matches what is round it. Where the land has heights it is grass: paving there is the deck of a tower.
   function lie() {
-    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, j]) => g[y + j]?.[x + i]);
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, j]) => placedAt(town, x + i, y + j) ? T.GRASS : g[y + j]?.[x + i]); // a road that was built is not one of the map's
     return !field && !town.wilderness && !town.openland && [T.ROAD, T.PLAZA, T.PATH].find(t => near.filter(n => n === t).length > 1) || T.GRASS;
   }
 }
 
-export { DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA, LANDSCAPES, LAND_AREA, HILLS, BUILDABLE, LINES, STYLES, PLAYER_COLOURS, buildSize, build, update, placedAt, canBuild, destroy };
+// Whether one can walk from one square to another, both [x, y]. It is false once a wall closes one of them off.
+// On foot from square to square, without jumping a trench. In a factory it is the ground floor. Parked cars and units don't count.
+function isConnected(town, from, to) {
+  const { width: W, height: H, tiles: g } = town, free = ([x, y]) => WALKABLE.has(g[y]?.[x]), goal = to[1] * W + to[0];
+  if (!free(from) || !free(to)) return false;
+  const seen = new Uint8Array(W * H), next = [from[1] * W + from[0]], uneven = town.battlefield || ((town.wilderness || town.openland) && town.pads);
+  seen[next[0]] = 1;
+  for (const n of next) { // grows while it is read
+    if (n === goal) return true;
+    const x = n % W, y = (n - x) / W, here = uneven && fieldCorners(town, x, y);
+    for (const [i, j, a, b, c, d] of [[x + 1, y, 3, 0, 2, 1], [x - 1, y, 0, 3, 1, 2], [x, y + 1, 1, 0, 2, 3], [x, y - 1, 0, 1, 3, 2]]) {
+      if (i < 0 || i >= W || seen[j * W + i] || !free([i, j])) continue;
+      if (uneven) { const there = fieldCorners(town, i, j); if (Math.max(Math.abs(here[a] - there[b]), Math.abs(here[c] - there[d])) > .4) continue; } // the bank of a trench
+      seen[j * W + i] = 1; next.push(j * W + i);
+    }
+  }
+  return false;
+}
+
+// A saved game is its options and a list of calls, such as ['build', 12, 8, 'tent', { team: 1 }].
+// replay() makes the calls and returns every square that changed. record() makes one and adds it to the list, unless nothing changed.
+function replay(town, log) {
+  const calls = { build, update, destroy };
+  return log.flatMap(([call, ...args]) => {
+    if (!Object.hasOwn(calls, call)) throw new Error(`replay: ${call} is not one of ${Object.keys(calls).join(', ')}`);
+    return calls[call](town, ...args);
+  });
+}
+function record(town, log, ...call) {
+  const squares = replay(town, [call]);
+  if (squares.length) log.push(call);
+  return squares;
+}
+
+export { isConnected, record, replay, DRAWN, baseEra, CIVIC, generate, lineOfSight, groundHeight, fieldCorners, T, WALKABLE, ERAS, TYPES, DENSITY, SETTINGS, TERRAINS, WATERS, SIZE_AREA, LANDSCAPES, LAND_AREA, HILLS, BUILDABLE, LINES, STYLES, PLAYER_COLOURS, buildSize, build, update, placedAt, canBuild, destroy };

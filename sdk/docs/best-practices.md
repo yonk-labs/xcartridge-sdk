@@ -12,6 +12,7 @@ Each part says what players expect, some of what we learned, what to check, and 
 - [Shooters](#shooters)
 - [Brawlers and fighting games](#brawlers-and-fighting-games)
 - [Tower defense and survival](#tower-defense-and-survival)
+- [Real-time strategy](#real-time-strategy)
 - [Tactics](#tactics)
 - [Management and tycoon](#management-and-tycoon)
 - [City builders](#city-builders)
@@ -113,7 +114,11 @@ and reload with the usual keys. Where there are crates, they expect foes to use 
 - **Lock the last foe out of corners nobody can reach.** One town in twenty had a gunman asleep in one.
 - **Cover that works in one direction is a hole in the rules.** A kneeling player could fire over a crate and nobody could hit back. Now firing shows the head.
 - **Say who is covered.** A shield on the player's sign and over a foe behind a crate. Without them, a shot that hits the crate looks like a bug.
-- **Prepare the graphics before the fight.** A new monster's first appearance stopped the picture for a moment.
+- **Prepare the graphics before the fight.** A new monster's first appearance stopped the picture for a moment. So did the first use of the signs on top.
+- **A target you can hit from the start is not a mission.** Look for a clear line from the first steps to every target. Somebody who never moves has to lose.
+- **Show whether an order works.** Firing, blocked, reloading or pinned, beside each member of the squad.
+- **Leave time to shoot back.** Fire that pins somebody needs a break after it, or one gun wins every fight.
+- **In a big battle, a few fight and many look like it.** See [An army](people.md#an-army).
 
 **Check** with a player that needs a moment to react, misses a little, and never uses the dodge. And with one who kneels or lies all the time: that must
 lose to playing well.
@@ -153,6 +158,25 @@ that feels like one.
 **Check** the same waves with towers that never upgrade, and with a player who builds one kind only.
 
 **Start from** `tower-defense`, `survivor` or `rts-survival`. **Read** [Tower defense and waves](action-and-strategy.md#tower-defense-and-waves).
+
+## Real-time strategy
+
+**Players expect** to select with a tap or a box, orders that are followed at once, a map with fog, an enemy who builds a base of their own, and to know why
+a button is grey.
+
+**Some of what we learned**
+
+- **Tap squads, not soldiers.** Twenty squads work with a finger. A hundred soldiers do not.
+- **Orders while time stands still** make the game playable on a phone, and for slower hands.
+- **Look at each map by itself.** Our player won half of all battles on random lands, and none on one of the three maps we shipped.
+- **Check that it is still a tree.** Our engineers went on chopping where a building now stood, and brought home nothing for the rest of the game.
+- **The enemy pays the same prices and scouts too.** Change how well it thinks for each level, never what it gets for free.
+- **Never clear trees by hand.** Whoever places a building on top of them wants them gone.
+- **A panel must not change its size while somebody taps it.** The button moves away from under the finger.
+
+**Check** that two commanders end every battle, with no squad stuck behind a wall.
+
+**Start from** `rts` or `rts-2d`. **Read** [Real-time strategy](real-time-strategy.md).
 
 ## Tactics
 

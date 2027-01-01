@@ -160,7 +160,10 @@ if (buttons & 4) use()  // actions are 4, 8, 16 and so on
 - **Ready to use:** WASD and arrows, F fires, R reloads, Q takes the next gun, M or Tab opens the map. On a gamepad the right trigger
   fires, X reloads, the shoulder buttons change guns, Y opens the map and Start pauses. `keys` and `pad` add to these or replace them.
 - **Call `poll()` every frame,** also in menus. It returns the gamepad buttons a menu needs.
-- **Call `clear()` and `release()`** when a menu opens, and `grab()` in the click that goes back to the game.
+- **Call `clear()` and `release()`** when a menu opens.
+- **Go back with `controls.back(play, event)`** from every way out of a menu: the button, Escape, P and Enter. It calls `play` once the mouse is
+  aiming again. A browser refuses the mouse for about a second after Escape gave it back. A game that starts its clock without waiting leaves the
+  player in a fight and unable to turn. With thumbs, keys only or a gamepad it calls `play` at once.
 - **When the browser will not give the mouse,** `on.device('drag')` says so. Tell the player that dragging looks around.
 - **Buttons on the screen** call `press('use')` or `choose(1)`. Wire them with `onPress`, so they work while the other thumb walks.
 

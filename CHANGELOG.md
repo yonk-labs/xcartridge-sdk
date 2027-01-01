@@ -2,6 +2,53 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.36
+
+Added:
+
+- **`rts`, the rules of a real-time strategy battle:** squads, gathering, 14 buildings, 12 pieces of research, power, an army limit, fog of war, helicopters and
+  bombers, and an enemy commander with three levels who plays by the same rules. Engineers fell trees and level slopes before they build.
+- **Supply Line,** a sample game in 3D made with it: `xcartridge new my-game --starter rts`. **Supply Line 2D** is the same game, flat, in 3 MB: `--starter rts-2d`.
+- **`photoBooth` and `packPictures`** in `sprite-maker` photograph 3D models and cut them out, shadow included, for a 2D game.
+- **A guide to all of it:** `sdk/docs/real-time-strategy.md`.
+- **Helicopters and planes:** 19 aircraft in `vehicles` and `vehicles-view`. `makeAircraft`, `stepAircraft`, `fireAircraft`, `release` and `downed` fly them by plain numbers.
+  The picture has turning rotors, folding wheels, jet flames and a wreck, and can also follow numbers of your own. On the vehicles page you can fly them.
+- **Six more ground vehicles:** jeep, half-track, Avenger, TOW tripod, hover tank and hover scout.
+- **Roads and bridges:** `buildAt` lays a `road` and puts a `bridge` across water.
+- **`shapeAt`** moves the ground of open land, to level a place for a building.
+- **`mapPointer`** tells about a right click with `order`, and about a finger that holds still with `hold`, so one finger can move the map and still draw a box.
+- **`people.army`** draws hundreds of soldiers who look the same, in every style, with outline and shadow.
+- **21 guns,** from a medieval bombard to HIMARS, in `vehicles` and `vehicles-view`. They shoot in an arc, fold up, and get crews with `picture.crew(people)`.
+- **Guided missiles:** `fireMissile`, `homeShot` and `release(jet, 'missiles')`.
+- **British, Soviet and Cold War soldiers,** 34 more weapons and eleven moves for gun crews.
+- **Sounds** of weapons and vehicles, all CC0: `xcartridge sound-art`.
+- **Sprite events:** a sprite or billboard tells `strike` and `finished`. `sheets.split` names moves that span several images.
+- **`billboardCrowd`** in `sprites` draws a whole crowd of sprites together in a 3D scene: 2 draw calls for 300 of them with shadows, and not 600.
+- **The play log** tells when the screen shows `undefined`, `NaN` or `[object Object]`.
+- **`controls.back(play, event)`** goes back from a menu to a shooter, and starts the game once the mouse aims again.
+- **Dungeons to order:** `floors`, `rooms`, `locks`, `secret`, `traps` and `enemies` in a place ask, and `entrance` to turn a building round.
+- **`interact`** takes keys, springs traps and finds secret doors. **`eventsUsed`** and **`restoreEvents`** keep that in a save.
+- **`journey`** finds a way across floors and up to a catwalk.
+- **`readPlace`** reads a level from the interior builder's editor, and `withPlace` takes its floors.
+- **`markers: 'fitted'`** puts bed and chest markers on their furniture. Without it every map stays as it was.
+
+Fixed:
+
+- In the four samples with a gun, going back from the menu with P, Escape or Enter left the player unable to turn until they clicked.
+- `audit` counts `createBindings` and `shooterControls` as input.
+- Two people on the catwalk of a factory can see each other. `canSee` said no before.
+- A room whose pictures failed to load can be shown again.
+- Gear on animated characters stays in place in saved sheets, and big characters are no longer cut off.
+- `people.dispose()` also gives back the shapes of weapons and hats. It now returns a promise, and waits for people who are still on their way.
+- A stream of fire sends only its new flames to the graphics chip, and not all 3,000 each time.
+
+Changed:
+
+- The vehicle art in the SDK grew from 21 MB to 150 MB, and the people art to 360 MB. A game holds only what it copies.
+- Cloth and skin pictures of people load with the first outfit, not before.
+- Locked and unfound doors are closed to `walkable`, `walkWay`, `floorAt`, `shooterMap` and `textMap`.
+- Big caves and lamps are built faster, with the same result.
+
 ## 2.0.0-alpha.35
 
 Added:

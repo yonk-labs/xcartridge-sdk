@@ -127,8 +127,6 @@ const controls = input.shooterControls({
     device(name) { recorder?.event('controls', { name }); if (name === 'drag') say(buttons.text('The mouse stays free. Drag to look, right button or {fire} to fire.', 'drag'), 4) },
   },
 })
-// The browser only gives the mouse to a click, so ask while handling one. After a menu it may also give it back to a key.
-const byMouse = e => e?.pointerType === 'mouse' && e.detail > 0
 
 // A menu choice is one command between ticks. The clock stands still again afterwards.
 function choose(type, args = null) {
@@ -141,15 +139,14 @@ function choose(type, args = null) {
   save()
 }
 let lesson = null, said = '', until = 0, ended = 0, stopped = 0, spot = null, near = null, asked = 0, fought = false, hid = false, tucked = false, posture = 0
-function play(event) {
+const play = event => controls.back(() => {
   drawTools()
   fought ||= state.run.stopped > 0
   show('play')
   if (blocked) return pause() // Another tab has the save, so nothing from here on would be kept.
   near = null; asked = 0
   if (paint.ready(state.run)) game.resume(); else travel()
-  if (byMouse(event) || (event && controls.device === 'mouse')) controls.grab()
-}
+}, event)
 function begin(free, event) {
   if (blocked || lost) return
   choose('start', { mode: chosen.mode, free })

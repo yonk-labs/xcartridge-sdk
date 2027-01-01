@@ -102,3 +102,71 @@ test('Escape takes the mouse back and pauses, a menu gives it back quietly, and 
   key('KeyF'); finger(field, 'pointerdown', 1, 100, 300)
   expect(tick()[4]).toBe(0)
 })
+
+/** A browser that answers when the test says so, and a way to hand the mouse over or take it back. */
+function browser() {
+  const asks: ((ok: boolean) => void)[] = []
+  field.requestPointerLock = (() => new Promise<void>((yes, no) => asks.push(ok => ok ? (hold(true), yes()) : no(Error('not now'))))) as any
+  document.exitPointerLock = () => hold(false)
+  const hold = (now: boolean) => { Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: now ? field : null }); send(document, 'pointerlockchange') }
+  return { asks, hold }
+}
+const click = { type: 'click', pointerType: 'mouse', detail: 1 } as unknown as Event, press = { type: 'keydown' } as unknown as Event
+const settle = () => vi.advanceTimersByTimeAsync(0)
+
+test('a game goes on only once the mouse is back, after a key as well as after a click', async () => {
+  const { asks, hold } = browser(), went: string[] = []
+  c.grab(); asks[0](true); await settle()
+  for (const [i, e] of [press, click].entries()) {
+    live = false; hold(false); await vi.advanceTimersByTimeAsync(2000)
+    c.back(() => { live = true; went.push('go') }, e)
+    expect([went.length, asks.length], 'the menu waits').toEqual([i, i + 2])
+    asks[i + 1](true); await settle()
+    expect([went.length, document.pointerLockElement === field]).toEqual([i + 1, true])
+  }
+})
+
+test('nobody waits for a mouse they do not use', () => {
+  const { asks } = browser(), went: string[] = []
+  key('KeyW'); c.back(() => went.push('keys'), press)
+  finger(field, 'pointerdown', 1); c.back(() => went.push('touch'), { type: 'click', pointerType: 'touch', detail: 1 } as unknown as Event)
+  expect([went, asks.length]).toEqual([['keys', 'touch'], 0])
+})
+
+test('right after Escape it asks again as soon as the browser listens, and a key that gets no mouse leaves the menu open', async () => {
+  const { asks, hold } = browser(), went: string[] = []
+  c.grab(); asks[0](true); await settle()
+  hold(false); live = false
+  expect(log).toContain('lost')
+  await vi.advanceTimersByTimeAsync(500)
+  c.back(() => went.push('key'), press); asks[1](false); await settle()
+  await vi.advanceTimersByTimeAsync(700); expect(asks.length, 'the browser is still deaf').toBe(2)
+  await vi.advanceTimersByTimeAsync(200); expect(asks.length).toBe(3)
+  asks[2](false); await settle()
+  expect(went, 'Escape never gets the mouse. The menu stays').toEqual([])
+  await vi.advanceTimersByTimeAsync(600)
+  c.back(() => went.push('click'), click); asks[3](true); await settle()
+  expect(went).toEqual(['click'])
+})
+
+test('a click goes on without the mouse when the browser never gives it, or never answers', async () => {
+  const { asks } = browser(), went: string[] = []
+  live = false
+  c.back(() => went.push('no'), click); asks[0](false); await settle()
+  await vi.advanceTimersByTimeAsync(100); asks[1](false); await settle()
+  expect([went, log]).toEqual([['no'], ['drag']])
+  c.back(() => went.push('at once'), click); expect(went).toEqual(['no', 'at once'])
+  c.dispose()
+  c = shooterControls({ field, knob, fire, settings, active: () => live, guns: ['pistol'], on: { lost() {}, toggle() {} } })
+  c.back(() => went.push('silence'), click); await vi.advanceTimersByTimeAsync(6000)
+  expect(went.at(-1), 'a dead Resume button would be worse than no mouse').toBe('silence')
+})
+
+test('choosing something else in the menu takes the return back', async () => {
+  const { asks } = browser(), went: string[] = []
+  live = false
+  c.back(() => went.push('go'), click)
+  send(window, 'pointerdown', { pointerType: 'mouse' })
+  asks[0](true); await settle()
+  expect([went, document.pointerLockElement]).toEqual([[], null])
+})

@@ -9,22 +9,28 @@ weapons.json, library       made with Meshy on a paid plan by the same owner: sh
   library/gear and the      made with Rodin 2.5 from pictures drawn with FLUX.2 Klein (Apache 2.0): CC0
   odd weapons
   the two scythes           made with Rodin 2.5 from pictures brought by the owner: CC0
+  34 guns of the 1940s and  drawn, painted and packed in code from published measurements: CC0. No picture or model of anybody else is in
+  of the 1970s to today     them, and no maker's marks. The names are the real designations, to say what they are; no maker has anything to
+                            do with them. The sizes of the two lasers were never published and are a guess
 beasts                      shapes and pictures as those of the list below. Skeletons and moves from mesh2motion, CC0
 
 Two licences for what is in library, and for the animals in beasts.
   Shapes and pictures   CC0, except these. Use them for anything.
-                        Not CC0: use, change, share and sell these 72 as you like, but do not train AI models with them.
+                        Not CC0: use, change, share and sell these 84 as you like, but do not train AI models with them.
                         cyborg-marshal, cyborg-huntress, cyborg-bruiser, cyborg-scout, scrap-gunner, scrap-ranger, claw-mutant,
                         scaled-scavenger, rad-punk, wasteland-scout, red-eye-drifter, chained-brute, raven-reaver, iron-sergeant,
                         half-machine-soldier, rust-veteran, heavy-mech-trooper, werewolf-brute, werewolf-alpha, werewolf-lean,
                         werewolf-bandaged, werewolf-shaggy, werewolf-feral, plague-reaper, bone-reaper, bat-reaper, bush-commando,
                         arctic-commando, breacher, german-rifleman, german-gunner, german-officer, japanese-rifleman,
-                        japanese-jungle-fighter, japanese-officer, us-rifleman, us-paratrooper, us-marine, fifties-man-in-suit,
-                        fifties-bowler, fifties-polka-dress, fifties-cardigan, seventies-flares, seventies-corduroy,
-                        seventies-turtleneck, seventies-wrap-dress, eighties-windbreaker, eighties-jumper, eighties-power-suit,
-                        eighties-leg-warmers, modern-hoodie, modern-gilet, modern-puffer, modern-blouse, goose, frog, bigfoot, fridge,
-                        m1-garand, tommy-gun, m1-carbine, bar-rifle, pineapple-grenade, arisaka, type-99-machine-gun, nambu-pistol,
-                        officer-sword, german-shepherd, bulldog, tabby-cat, longhair-cat, ember-dragon.
+                        japanese-jungle-fighter, japanese-officer, us-rifleman, us-paratrooper, us-marine, british-rifleman,
+                        british-paratrooper, british-desert-gunner, soviet-rifleman, soviet-winter-gunner, soviet-sniper,
+                        us-infantryman-1968, us-infantryman-1985, soviet-motor-rifleman-1975, soviet-paratrooper-1984,
+                        british-infantryman-1982, west-german-1985, fifties-man-in-suit, fifties-bowler, fifties-polka-dress,
+                        fifties-cardigan, seventies-flares, seventies-corduroy, seventies-turtleneck, seventies-wrap-dress,
+                        eighties-windbreaker, eighties-jumper, eighties-power-suit, eighties-leg-warmers, modern-hoodie, modern-gilet,
+                        modern-puffer, modern-blouse, goose, frog, bigfoot, fridge, m1-garand, tommy-gun, m1-carbine, bar-rifle,
+                        pineapple-grenade, arisaka, type-99-machine-gun, nambu-pistol, officer-sword, german-shepherd, bulldog,
+                        tabby-cat, longhair-cat, ember-dragon.
   Skeletons and moves   For those whose licence line in library/plugin.json names Meshy, these are Meshy's. They are inside the .glb files of that
                         character. Use them with their own character, changed or not, in games
                         and in packs of characters. Do not offer them on their own, or use them on characters that were not made with Meshy.

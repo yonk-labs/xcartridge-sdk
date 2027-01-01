@@ -3295,7 +3295,7 @@ const battlefield = (() => {
     }
     if (t===T.BRIDGE) {
       k.box('planks','#b18b5a',X,-.14,Z,1,.16,1);
-      for (const d of [-1,1]) if (town.tiles[y][x+d]===T.WATER)
+      for (const d of [-1,1]) if (town.tiles[y][x+d]===T.WATER && placedAt(town,x+d,y)?.kind!=='bridge')
         k.box('timber','#705033',X+d*.44,-.3,Z,.1,.56,.1);
     }
   }
@@ -3825,7 +3825,7 @@ const openland = (() => {
     }
     const sprouts = Math.min(1, 9000 / (W * H)); // a large map is seen from further away
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      const placed = town.pads && `${x},${y}` in town.pads, floor = placed && town.pads[`${x},${y}`] != null; // a building brings its own floor, a wall stands on the ground
+      const placed = town.pads && `${x},${y}` in town.pads, floor = placed && tiles[y][x] !== T.FORD && town.pads[`${x},${y}`] != null; // a building brings its own floor, a wall stands on the ground and a bridge over the water
       const t = tiles[y][x], p = corners(h, x, y), around = list => [corner(list, x, y), corner(list, x, y + 1), corner(list, x + 1, y + 1), corner(list, x + 1, y)], rand = rng(x, y);
       if (t === T.CLIFF) cliff(k, L, p, rand);
       else if (t !== T.WATER && !floor) pave(k, t === T.FORD ? 'dirt' : L.mat, around(soil), p); // nobody sees the bed of deep water
@@ -4014,9 +4014,9 @@ const buildings = (() => {
 
   // Eras drawn in ink have no photographed surfaces, so what they lack becomes flat colour.
   const INKED = {
-    c: { brick: 'c_redbrick', stone: 'c_limestone', ashlar: 'c_castle', slate: 'c_shingle', concrete: 'c_pave', corrugated: 'c_steel', timber: 'c_oak', planks: 'c_planks', cobble: 'c_cobble', composite: 'c_hull', graphite: 'c_navy', hex: 'c_hexpave', copper: 'c_copper', dirt: 'c_dirt', rubble: 'c_field' },
-    t: { brick: 't_redbrick', stone: 't_limestone', ashlar: 't_limestone', slate: 't_shingle', concrete: 't_pave', corrugated: 't_steel', planks: 't_planks' },
-    e: { brick: 'e_redbrick', stone: 'e_limestone', ashlar: 'e_limestone', slate: 'e_shingle', concrete: 'e_pave', corrugated: 'e_steel', planks: 'e_planks' },
+    c: { brick: 'c_redbrick', stone: 'c_limestone', ashlar: 'c_castle', slate: 'c_shingle', concrete: 'c_pave', asphalt: 'c_asphalt', corrugated: 'c_steel', timber: 'c_oak', planks: 'c_planks', cobble: 'c_cobble', composite: 'c_hull', graphite: 'c_navy', hex: 'c_hexpave', copper: 'c_copper', dirt: 'c_dirt', rubble: 'c_field' },
+    t: { brick: 't_redbrick', stone: 't_limestone', ashlar: 't_limestone', slate: 't_shingle', concrete: 't_pave', asphalt: 't_asphalt', corrugated: 't_steel', planks: 't_planks' },
+    e: { brick: 'e_redbrick', stone: 'e_limestone', ashlar: 'e_limestone', slate: 'e_shingle', concrete: 'e_pave', asphalt: 'e_asphalt', corrugated: 'e_steel', planks: 'e_planks' },
   };
   const PLAIN = new Set(['paint', 'glass', 'lamp', 'glow', 'fire', 'water', 'smoke']);
   function skin(k, town) {
@@ -4410,7 +4410,7 @@ const buildings = (() => {
   const ARMS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   function line(c, town, b) {
     const { x, y, kind } = b, X = x + .5, Z = y + .5, ground = groundHeight(town, X, Z), sink = .7;
-    const joined = ARMS.filter(([dx, dy]) => { const n = placedAt(town, x + dx, y + dy); return n && !n.ruined && (n.kind === kind || (kind !== 'sandbags' && !(n.kind in LINES)) || (n.kind in LINES && kind !== 'sandbags' && n.kind !== 'sandbags')); });
+    const joined = ARMS.filter(([dx, dy]) => { const n = placedAt(town, x + dx, y + dy); return n && !n.ruined && !WAYS.has(n.kind) && (n.kind === kind || (kind !== 'sandbags' && !(n.kind in LINES)) || (n.kind in LINES && kind !== 'sandbags' && n.kind !== 'sandbags')); });
     const arms = joined.length ? joined : [[1, 0], [-1, 0]], h = 1.55, up = y => ground + y;
     const arm = ([dx, dy], m, t, y, hh, thick, from = 0, to = .5) => { const mid = (from + to) / 2, long = to - from; c.box(m, t, X + dx * mid, up(y), Z + dy * mid, dx ? long : thick, hh, dy ? long : thick); };
     const straight = arms.length === 2 && arms[0][0] === -arms[1][0] && arms[0][1] === -arms[1][1], post = !straight || (x + y) % 3 === 0;
@@ -4441,6 +4441,49 @@ const buildings = (() => {
       for (let j = 0; j < 3; j++) for (const s of [-1, 1]) {
         const f = .13 + (j % 2) * .1 + (s > 0 ? .25 : 0), side = j < 2 ? s * .13 : 0;
         c.shape(...(c.inked ? ['paint', '#d9bd86'] : ['soil', j % 2 ? '#e4c38c' : '#dac694']), c.geo.leaves, X + a[0] * f + a[1] * side, up(.1 + j * .18), Z + a[1] * f + a[0] * side, a[0] ? .5 : .36, .26, a[0] ? .36 : .5);
+      }
+    }
+  }
+
+  // ---- Roads and bridges ----
+  const WAYS = new Set(['road', 'bridge']), PAVED = new Set([T.ROAD, T.BRIDGE, T.PLAZA, T.PATH, T.FLOOR]);
+  const TRACKS = { old: { top: ['dirt', '#a88c66'], edge: '#7d6547', map: '#a88c66' }, modern: { top: ['asphalt', '#8c8e92'], edge: '#c9c7bd', map: '#74767b' }, future: { top: ['paint', '#3a4753'], edge: '#5bf0e4', map: '#3a4753' } };
+  function road(c, town, b) {
+    const { x, y } = b, land = town.battlefield || town.wilderness || town.openland, [p, q, r, s] = land ? fieldCorners(town, x, y) : [0, 0, 0, 0], look = TRACKS[b.style];
+    const at = (u, v, up = .03) => [x + u, (u > v ? p + (s - p) * u + (r - s) * v : p + (q - p) * v + (r - q) * u) + up, y + v]; // the same two triangles as the ground under it
+    const strip = (m, t, u0, v0, u1, v1, up) => c.quad(m, t, at(u0, v0, up), at(u0, v1, up), at(u1, v1, up), at(u1, v0, up));
+    const top = b.stage < 1 ? ['dirt', '#94805f'] : look.top;
+    c.tri(...top, at(0, 0), at(0, 1), at(1, 1)); c.tri(...top, at(0, 0), at(1, 1), at(1, 0));
+    if (b.stage < 1) { for (let i = 0; i < 4; i++) c.box(...c.L.base, ...at(.2 + i * .19, i % 2 ? .3 : .68, 0), .13, .09, .16); return; } // gravel
+    const joins = ARMS.map(([dx, dy]) => { const n = placedAt(town, x + dx, y + dy); return PAVED.has(town.tiles[y + dy]?.[x + dx]) || !!(n?.door && n.door[0] === x + dx && n.door[1] === y + dy && n.exit[0] === x && n.exit[1] === y); });
+    const [e, w1, so, n] = joins, ew = e && w1, ns = so && n;
+    joins.forEach((joined, i) => {
+      const [dx, dy] = ARMS[i], w = c.fut ? .05 : .08, side = (o, a, b) => dx ? [o, a, o + w, b] : [a, o, b, o + w]; // a strip along the edge, from a to b
+      if (!joined) strip(c.fut ? 'glow' : 'paint', look.edge, ...side(dx + dy > 0 ? 1 - w : 0, 0, 1), .045);
+      else if (c.old && !(dx ? ns : ew)) for (const o of [.24, .68]) { const [a, b] = dx + dy > 0 ? [.5, 1] : [0, .5]; strip('paint', '#8b7150', ...(dx ? [a, o, b, o + .08] : [o, a, o + .08, b]), .04); } // ruts
+    });
+    if (!c.old && (x + y) % 2 && ((ew && !so && !n) || (ns && !e && !w1))) strip(c.fut ? 'glow' : 'paint', c.fut ? look.edge : '#efe8cf', ...(e ? [.15, .47, .85, .53] : [.47, .15, .53, .85]), .045); // the middle of a street one square wide
+  }
+  // Square by square, as each belongs to a block of its own.
+  function bridge(c, town, b, part) {
+    const long = b.over.length, across = b.turn % 2, steel = c.L.steel, done = b.stage >= 1, wet = (i, j) => { const t = town.tiles[j]?.[i]; return t === T.WATER || t === T.FORD; };
+    for (let n = 0; n < long; n++) {
+      const i = b.x + (across ? n : 0), j = b.y + (across ? 0 : n), X = i + .5, Z = j + .5;
+      if (!part(i, j)) continue;
+      const rail = [-1, 1].map(s => wet(across ? i : i + s, across ? j + s : j)); // none between two bridges side by side
+      // along runs from bank to bank, side from rail to rail
+      const box = (m, t, along, y, side, l, h, w) => across ? c.box(m, t, X + along, y, Z + side, l, h, w) : c.box(m, t, X + side, y, Z + along, w, h, l);
+      for (const s of [-1, 1]) if (n % 2 || long < 3) { if (c.old) box('timber', '#7b6047', 0, -1.4, s * .38, .16, 1.3, .16); else if (s > 0) box('concrete', '#a9aaa2', 0, -1.4, 0, .4, 1.3, .8); }
+      if (n >= Math.ceil(b.stage * long)) { for (const s of [-1, 1]) box(...(c.old ? c.L.beam : steel), 0, -.12, s * .36, 1, .12, .1); continue; } // beams, until the deck is on them
+      if (c.old) { box('planks', '#c0986a', 0, -.1, 0, 1, .13, 1); for (const s of [-1, 1]) box('timber', '#7b6047', 0, -.24, s * .42, 1, .14, .12); }
+      else { box(...(c.fut ? ['composite', '#b9cbd3'] : ['concrete', '#b4b5ae']), 0, -.24, 0, 1, .25, 1); const [l, r] = rail.map(v => v ? .4 : .5); box(...(c.fut ? TRACKS.future : TRACKS.modern).top, 0, .01, (r - l) / 2, 1, .02, l + r); }
+      if (!done) continue;
+      for (const s of [-1, 1]) {
+        if (!rail[s < 0 ? 0 : 1]) continue;
+        if (c.old) { box('timber', '#8a6a48', 0, .44, s * .46, 1, .08, .08); for (const o of [-.3, .3]) box('timber', '#8a6a48', o, 0, s * .46, .09, .46, .09); }
+        else if (c.fut) { box('glass', c.L.glass, 0, .03, s * .47, 1, .34, .04); box('glow', c.L.light, 0, .37, s * .47, 1, .04, .06); }
+        else { box('concrete', '#c4c5bd', 0, .02, s * .45, 1, .12, .1); for (const h of [.28, .46]) box(...steel, 0, h, s * .46, 1, .045, .045); for (const o of [-.33, .33]) box(...steel, o, .1, s * .46, .05, .4, .05); }
+        for (const [end, o] of [[0, -.4], [long - 1, .4]]) if (n === end) { box(...(c.old ? ['timber', '#6d5138'] : c.L.base), o, -.24, s * .47, .2, .88, .15); box('paint', c.team, o, .64, s * .47, .24, .1, .17); }
       }
     }
   }
@@ -4477,8 +4520,9 @@ const buildings = (() => {
   }
 
   // ---- What a blast leaves ----
-  function scraps(c, town, b) { // of a wall, a fence or sandbags
+  function scraps(c, town, b) { // of a wall, a fence, sandbags or a road
     const r = n => { const v = Math.sin(b.x * 12.9898 + b.y * 78.233 + n * 37.719) * 43758.5453; return v - Math.floor(v); }, wall = b.kind === 'wall';
+    if (b.kind === 'road') { road({ ...c, fut: false, old: false }, town, { ...b, stage: 0 }); for (let i = 0; i < 7; i++) { const X = b.x + .2 + r(i) * .6, Z = b.y + .2 + r(i + 20) * .6; c.box(...(i % 3 ? TRACKS[b.style].top : ['dirt', '#6a5a4a']), X, groundHeight(town, X, Z), Z, .16 + r(i + 40) * .24, .07 + r(i + 50) * .1, .14 + r(i + 60) * .22); } return; }
     for (let i = 0; i < (wall ? 9 : 6); i++) {
       const X = b.x + .15 + r(i) * .7, Z = b.y + .15 + r(i + 20) * .7, g = groundHeight(town, X, Z), s = .14 + r(i + 40) * .2;
       if (wall) c.box(...(i % 3 ? c.old || c.fut ? c.L.wall2 : c.L.wall : c.L.base), X, g - .1, Z, s, .1 + s * (i < 2 ? 2.4 : .9), s * 1.1);
@@ -4517,8 +4561,10 @@ const buildings = (() => {
     const [du, dv] = [Math.max(0, plan[D - 1].indexOf('D')), D], row = plan.findIndex(s => s.includes('D'));
     const pen = skin(k, town), c = { ...pen, geo, b, W, D: dv, L: tinted(L, b), r: rand, team: colour(b.team) || L.trim, style: b.style, old: b.style === 'old', fut: b.style === 'future', inked: !!INKED[DRAWN[town.era]],
       door: (row < 0 ? du : plan[row].indexOf('D')) + .5 };
+    if (b.kind === 'bridge') return bridge(c, town, b, k.part);
     if (b.kind in LINES) {
       if (b.ruined) return scraps(c, town, b);
+      if (b.kind === 'road') return road(c, town, b);
       const g = groundHeight(town, b.x + .5, b.y + .5), f = Math.max(.12, b.stage);
       if (f < 1) k.warp = Object.assign(p => [p[0], p[1] > g ? g + (p[1] - g) * f : p[1], p[2]], { rigid: true }); // it grows out of the ground
       line(c, town, b);
@@ -4559,6 +4605,15 @@ const buildings = (() => {
     const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
     for (const b of town.placed) {
       const { x, y, w, h } = b, L = LOOKS[b.style], team = colour(b.team) || L.trim;
+      if (b.kind === 'bridge') {
+        const across = b.turn % 2, done = b.stage >= 1;
+        rect(done ? { old: '#ae8053', modern: '#b4b5ae', future: '#b9cbd3' }[b.style] : 'rgba(174,128,83,.45)', x, y, w, h);
+        for (let n = 0; n < Math.max(w, h) * 3; n++) across ? rect('rgba(0,0,0,.25)', x + n / 3, y, .05, 1) : rect('rgba(0,0,0,.25)', x, y + n / 3, 1, .05);
+        for (const o of [0, .88]) across ? rect(L.dark, x, y + o, w, .12) : rect(L.dark, x + o, y, .12, h);
+        rect(team, x + w / 2 - .15, y + h / 2 - .15, .3, .3);
+        continue;
+      }
+      if (b.kind === 'road' && !b.ruined) { rect(b.stage < 1 ? '#94805f' : TRACKS[b.style].map, x, y, 1, 1); if (b.style !== 'old' && (x + y) % 2) rect(b.style === 'future' ? '#5bf0e4' : '#efe8cf', x + .42, y + .42, .16, .16); continue; }
       if (b.ruined) { // stumps and rubble on burnt ground
         rect('rgba(50,40,32,.6)', x, y, w, h);
         for (let i = 0; i < w * h * 4; i++) { const v = n => { const s = Math.sin((x + i) * 12.9898 + y * 78.233 + n * 37.7) * 43758.5453; return s - Math.floor(s); }; rect(i % 3 ? L.map : L.dark, x + v(1) * (w - .3), y + v(2) * (h - .25), .3, .22); }
@@ -4587,10 +4642,10 @@ const buildings = (() => {
     g.restore();
   }
   const title = kind => NAMES[kind] || kind;
-  // The map without what was placed on it: grass, as it was.
+  // The map without what was placed on it: grass as it was, or the water under a bridge.
   function bare(town) {
     const tiles = town.tiles.map(row => [...row]);
-    for (const b of town.placed) for (let j = b.y; j < b.y + b.h; j++) tiles[j].fill(T.GRASS, b.x, b.x + b.w);
+    for (const b of town.placed) for (let j = b.y; j < b.y + b.h; j++) for (let i = b.x; i < b.x + b.w; i++) tiles[j][i] = b.over ? b.over[(j - b.y) * b.w + i - b.x] : T.GRASS;
     return Object.create(town, { tiles: { value: tiles } });
   }
   return { draw, map, title, bare, high: HIGH };
@@ -5238,7 +5293,7 @@ async function setup(el) {
   };
   const load = async name => {
     const path = mine[name] ?? `${art}models/${level === 'high' ? '' : 'low/'}${name}.glb`;
-    const m = await (pending[path] ||= fetchModel(path));
+    const m = await (pending[path] ||= fetchModel(path).catch(e => { delete pending[path]; throw e; })); // asked for again next time
     m.material.roughness = PROPS[name][1];
     models[name] = { ...m, scale: PROPS[name][0] / m.size };
   };
@@ -5293,6 +5348,15 @@ async function setup(el) {
   watch.observe(el);
   resize();
   const world = { unwatch: () => watch.disconnect(), THREE, scene, camera, controls, renderer, sun, hemi, materials, models, load, quality, dress, draw, paint, texture, group: null, comic: false, look: 'comic' };
+  // The square under the pointer as [x, y], or null beside the map. Plants, smoke and signs don't count. A building counts where it is seen, not what is behind it.
+  world.squareAt = event => {
+    const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(), [w, h] = (world.size || '').split('x').map(Number);
+    ray.setFromCamera(new THREE.Vector2((event.clientX - r.left) / r.width * 2 - 1, 1 - (event.clientY - r.top) / r.height * 2), camera);
+    const [hit] = ray.intersectObjects(world.group?.children.filter(o => o.isMesh && o.visible && !o.userData.full && !o.material.transparent) || [], false);
+    if (!hit) return null;
+    const [x, y] = ['x', 'z'].map(axis => Math.floor(hit.point[axis] + ray.ray.direction[axis] * 0.1)); // a little further on, inside the wall that was hit
+    return x >= 0 && y >= 0 && x < w && y < h ? [x, y] : null;
+  };
   world.drawnTiles = town => Promise.all(tilesOf(town).filter(n => !materials.has(n)).map(async name => {
     materials.set(name, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.4 }));
   }));
@@ -5754,12 +5818,13 @@ function smoulder(k, b, r) { // a smoke column drifting downwind
 function collapse(town, old, fresh, cars, squares) {
   const { THREE, scene, group } = world, stage = new THREE.Group(), lumps = new Map(), pieces = [], G = 13, any = (a, b) => a + Math.random() * (b - a);
   // Where each blast was: the middle of a building, or of the hit squares close by.
-  const spots = [], sources = squares.map(([x, y]) => {
-    const b = town.buildings.find(b => (b.ruined || b.gone) && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h);
+  const down = ([x, y]) => { const own = placedAt(town, x, y); return own?.ruined ? own : town.buildings.find(b => (b.ruined || b.gone) && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h); };
+  const spots = [], loose = squares.filter(p => !down(p)), sources = squares.map(([x, y]) => {
+    const b = down([x, y]);
     let spot = spots.find(s => b ? s.b === b : !s.b && Math.abs(s.x - x) < 4 && Math.abs(s.z - y) < 4);
     if (!spot) {
-      const near = squares.filter(([i, j]) => Math.abs(i - x) < 4 && Math.abs(j - y) < 4), mean = n => near.reduce((sum, p) => sum + p[n], 0) / near.length + 0.5;
-      spots.push(spot = { b, x: b ? b.x + b.w / 2 : mean(0), z: b ? b.y + b.h / 2 : mean(1), blast: [T.RUBBLE, T.CRATER].includes(town.tiles[y][x]), wide: b ? Math.min(b.w, b.h) : 1.6 });
+      const near = b ? [] : loose.filter(([i, j]) => Math.abs(i - x) < 4 && Math.abs(j - y) < 4), mean = n => near.reduce((sum, p) => sum + p[n], 0) / near.length + 0.5;
+      spots.push(spot = { b, x: b ? b.x + b.w / 2 : mean(0), z: b ? b.y + b.h / 2 : mean(1), blast: [T.RUBBLE, T.CRATER, T.WATER, T.FORD].includes(town.tiles[y][x]), /* a bridge goes with charges, always */ wide: b ? Math.min(b.w, b.h) : 1.6 });
     }
     return { x: x + 0.5, z: y + 0.5, spot, tree: town.before?.[`${x},${y}`] === T.TREE };
   });
@@ -6042,9 +6107,10 @@ function drawMap(k, town, geo, { roofsOn, bendy, starts, traffic, parked, parkBo
       top('planks', '#c8a878', 0.02);
       k.box('timber', '#9a7a58', X, -0.2, Z, 1, 0.2, 1);
       const [mat, tint] = /fifties|modern|nineties|comic|future/.test(era) ? ['concrete', '#c8ccd0'] : era === 'japan' ? ['paint', '#b03428'] : era === 'castle' ? ['stone', '#c8c0b0'] : ['timber', '#8a6a48'];
+      const open = (i, j) => at(i, j) === T.WATER && !(town.placed && placedAt(town, i, j)?.kind === 'bridge'); // no rail where a new bridge goes on
       for (const s of [-1, 1]) {
-        if (at(x, y + s) === T.WATER) { k.box(mat, tint, X, 0.4, Z + s * 0.45, 1, 0.08, 0.1); for (const o of [-0.3, 0.3]) k.box(mat, tint, X + o, 0, Z + s * 0.45, 0.1, 0.42, 0.1); }
-        if (at(x + s, y) === T.WATER) { k.box(mat, tint, X + s * 0.45, 0.4, Z, 0.1, 0.08, 1); for (const o of [-0.3, 0.3]) k.box(mat, tint, X + s * 0.45, 0, Z + o, 0.1, 0.42, 0.1); }
+        if (open(x, y + s)) { k.box(mat, tint, X, 0.4, Z + s * 0.45, 1, 0.08, 0.1); for (const o of [-0.3, 0.3]) k.box(mat, tint, X + o, 0, Z + s * 0.45, 0.1, 0.42, 0.1); }
+        if (open(x + s, y)) { k.box(mat, tint, X + s * 0.45, 0.4, Z, 0.1, 0.08, 1); for (const o of [-0.3, 0.3]) k.box(mat, tint, X + s * 0.45, 0, Z + o, 0.1, 0.42, 0.1); }
       }
       if ((x + y) % 3 === 0) k.box('stone', '#8a8478', X, -1, Z, 0.45, 0.85, 0.45);
     } else if (fort && ((town.setting === 'camp' && surface === T.ROAD) ||
@@ -6204,7 +6270,7 @@ function drawMap(k, town, geo, { roofsOn, bendy, starts, traffic, parked, parkBo
     k.warp = null;
   });
   if (town.setting === 'alley') alley.dress(k, geo, town, era, stream(3, 7), roofsOn, t.floor, bendy, [...outdoors, ...town.buildings.filter(b => b.gone)]);
-  for (const b of full.placed || []) if (k.part(b.x, b.y)) buildings.draw(k, geo, full, b);
+  for (const b of full.placed || []) if (b.kind === 'bridge' || k.part(b.x, b.y)) buildings.draw(k, geo, full, b); // a bridge can cross from one block to the next
 }
 
 async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 'lush', players = 0, bendy = false, blocks = true) {
@@ -6250,6 +6316,14 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
     for (const p of parked) p.block ||= blockOf(p.x, p.z);
     const group = k.build();
     group.userData.era = ADS[town.era] ? town.era : baseEra(town.era); // whose adverts to print
+    starts.forEach(([x, y], i) => { // the number floats over its post, and goes with it
+      if ((only && !only.has(blockOf(x, y))) || placedAt(town, x, y)) return;
+      const sign = new THREE.Sprite(badge(THREE, i));
+      sign.position.set(x + 0.5, 3.1 + groundHeight(town, x + 0.5, y + 0.5), y + 0.5);
+      sign.scale.setScalar(1.5);
+      sign.userData = { shared: true, block: blockOf(x, y) };
+      group.add(sign);
+    });
     for (const s of signs) {
       (s.ad === undefined ? civic.sign : civic.wrap)(THREE, group, s);
       group.children.at(-1).userData.block = s.block;
@@ -6336,13 +6410,6 @@ async function show3d(el, town, roofsOn, light = 'day', level = 'high', grass = 
     world.draw();
   });
   if (!world.comic && !world.noir) world.paint.free();
-  starts.forEach(([x, y], i) => {
-    const sign = new THREE.Sprite(badge(THREE, i));
-    sign.position.set(x + 0.5, 3.1+groundHeight(town,x+.5,y+.5), y + 0.5);
-    sign.scale.setScalar(1.5);
-    sign.userData.shared = true;
-    world.group.add(sign);
-  });
   scene.add(world.group);
   let [top, horizon, sunColor, strength, height, skyLight, groundLight, fill, reflect] = LIGHTS[light] || LIGHTS.day;
   if (terrain && light === 'day') horizon = terrain.horizon;
@@ -7679,7 +7746,7 @@ const DRAW = {
   },
 
   // Stairs: you step on at the front (z = +1); the flight fills the back.
-  stairsup(q) { const { L } = q, m = L.rough || q.level.underground ? ['stone', '#b0aa9c'] : L.style === 'future' ? L.metal : L.wood, H = L.height, n = 9; for (let i = 0; i < n; i++) { const h = (i + 1) * H / n * 0.98; q.box(...m, 0, 0, 0.86 - i * 0.2, 0.92, h, 0.2); if (L.strip) q.box('glow', L.strip, 0, h - 0.02, 0.965 - i * 0.2, 0.9, 0.02, 0.01); } for (const x of [-0.47, 0.47]) q.tube(...L.dark, [x, 0.75, 0.9], [x, H * 0.98, -0.5], 0.03, 0.03); q.box('glow', L.underground ? '#c8d8e0' : '#fff0cc', 0, H - 0.02, -0.5, 0.86, 0.01, 0.9); },
+  stairsup(q) { const { L } = q, m = L.rough || q.level.underground ? ['stone', '#b0aa9c'] : L.style === 'future' ? L.metal : L.wood, H = L.height, n = 9; for (let i = 0; i < n; i++) { const h = (i + 1) * H / n * 0.98; q.box(...m, 0, 0, 0.86 - i * 0.2, 0.92, h, 0.2); if (L.strip) q.box('glow', L.strip, 0, h - 0.02, 0.965 - i * 0.2, 0.9, 0.02, 0.01); } for (const x of [-0.47, 0.47]) q.tube(...L.dark, [x, 0.75, 0.9], [x, H * 0.98, -0.5], 0.03, 0.03); q.box('glow', q.level.underground ? '#c8d8e0' : '#fff0cc', 0, H - 0.02, -0.5, 0.86, 0.01, 0.9); },
   stairsdown(q) { const { L } = q, m = q.level.underground ? ['stone', '#a8a294'] : L.wood; for (let i = 0; i < 8; i++) q.box(...m, 0, -0.18 - i * 0.24, 0.88 - i * 0.24, 0.94, 0.17, 0.24); for (const [x, z, w, d] of [[-0.5, 0, 0.04, 2], [0.5, 0, 0.04, 2], [0, -1, 1, 0.04]]) q.box('paint', '#2c2824', x, -2.1, z, w, 2.1, d); q.box('paint', '#080808', 0, -2.1, 0, 1, 0.02, 2); for (const x of [-0.47, 0.47]) q.box(...L.dark, x, 0.62, -0.1, 0.05, 0.05, 1.8); q.box(...L.dark, 0, 0.62, -0.97, 0.98, 0.05, 0.05); for (const [x, z] of [[-0.47, 0.75], [0.47, 0.75], [-0.47, -0.97], [0.47, -0.97], [-0.47, -0.1], [0.47, -0.1]]) q.box(...L.dark, x, 0, z, 0.05, 0.64, 0.05); },
 };
 
@@ -7937,7 +8004,7 @@ function comicRooms(world) {
   const paper = { colour: { value: room.textures[0] }, face: { value: room.textures[1] }, depth: { value: room.depthTexture }, unproject: { value: new THREE.Matrix4() }, turn: { value: new THREE.Matrix3() }, px, ink: { value: rgb('#071422') }, fogColour: { value: rgb('#0c0d10') }, fog: { value: new THREE.Vector3() }, ratio: { value: 1 }, flat_: { value: 0 }, scale: { value: 1 }, taps: { value: 12 } }, finishes = Object.fromEntries(Object.keys(INK).map(k => [k, Object.assign(flat(PAGE, { ...paper, ink: { value: rgb(INK[k]) } }), { defines: { [k.toUpperCase()]: '' } })]));
   const smooth = Object.assign(flat(SMOOTH, { page: { value: page.texture }, depth: { value: room.depthTexture }, px, linear: { value: false } }), { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true }), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), smooth), desk = new THREE.Scene(), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new THREE.Vector2();
   sheet.frustumCulled = false; desk.add(sheet);
-  const straight = renderer.render.bind(renderer), blocker = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false }), lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 200);
+  const original = renderer.render, straight = original.bind(renderer), blocker = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false }), lamp = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 200);
   const proof = target({ type: THREE.HalfFloatType, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1) }), press = Object.assign(flat(PRESS, { page: { value: proof.texture }, depth: { value: proof.depthTexture }, px, balance: { value: new THREE.Vector3(1, 1, 1) }, crimson: { value: new THREE.Vector3() }, accent: { value: new THREE.Vector3() }, ratio: { value: 1 }, range: { value: 0 }, near: { value: 1 }, pixel: { value: 1 }, red: { value: 0.3 }, mode: { value: 1 }, dots: { value: true }, grain: { value: false } }), { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });
   let level, around, noir = false;
 
@@ -7987,7 +8054,7 @@ function comicRooms(world) {
   }
   // Noir prints everything but the grid and the player starts, which have to stay readable.
   function printed(camera) {
-    const marks = shown(o => ['grid', 'players'].includes(o.name)), u = press.uniforms, samples = world.fine ? 4 : 0; // off on low quality
+    const marks = shown(o => ['grid', 'players'].includes(o.name)), u = press.uniforms, samples = !inked() && world.fine ? 4 : 0; // off on low quality
     renderer.getDrawingBufferSize(size);
     if (proof.width !== size.x || proof.height !== size.y) proof.setSize(size.x, size.y);
     if (proof.samples !== samples) { proof.samples = samples; proof.dispose(); }
@@ -7996,7 +8063,7 @@ function comicRooms(world) {
     sheet.material = press; renderer.setRenderTarget(null); straight(desk, eye); over(camera, marks);
   }
   // Every way of drawing the scene goes through here, so other programs' own cameras get the comic too.
-  renderer.render = (what, camera) => what !== scene || renderer.getRenderTarget() ? straight(what, camera) : noir ? printed(camera) : finished(camera, null);
+  const renderRoom = renderer.render = (what, camera) => what !== scene || renderer.getRenderTarget() ? straight(what, camera) : noir ? printed(camera) : finished(camera, null);
 
   return {
     material, ready, load, use(name) { style = name; }, // load it first
@@ -8008,10 +8075,21 @@ function comicRooms(world) {
       shared.shadowSize.value = wide; if (!wide) { cast.dispose(); shared.shadow.value = null; } else if (cast.width !== wide) cast.setSize(wide, wide);
       if (room.samples !== samples) { room.samples = samples; room.dispose(); }
     },
-    leave() { level = null; shared.shadow.value = null; for (const t of [room, page, cast, proof]) t.dispose(); },
+    leave() {
+      if (!level) return;
+      level = null; shared.shadow.value = null;
+      for (const t of [room, page, cast]) t.dispose();
+    },
+    dispose() {
+      if (renderer.render === renderRoom) renderer.render = original;
+      for (const t of [room, page, cast, proof, blocker, press, smooth, sheet.geometry,
+        ...Object.values(finishes), ...made.values(), ...drawn.values()]) t.dispose();
+      level = null;
+    },
     // `style` comes from the town's noir.options; nothing turns it off. `lamps` is the level's average light and `wall` its walls' average colour.
     // Drawn styles hardly take on the light and have no shine to thin their reds, so they need neither.
     print(style, made) {
+      if (noir && !style) proof.dispose();
       noir = !!style; if (!noir) return;
       const { lamps, wall } = made();
       const u = press.uniforms, ink = c => c.map(v => v / 255), pull = inked() ? [0.55, 0.55, 0.55] : lamps.map(v => EXPOSE / Math.max(v, Math.max(...lamps) / 6));
@@ -8243,11 +8321,11 @@ function bake(THREE, group, light) {
 // Materials for indoors: the library's surfaces, and copies of the town's own. All of them take their light from the
 // stored lamps, through the same shading three.js uses for real lights, so bumps, gloss and metal respond to it.
 // Source: https://github.com/mrdoob/three.js/blob/r188/src/renderers/shaders/ShaderChunk/lights_fragment_begin.glsl.js
-const surfaces = new Map(), pending = [];
+const surfaces = new Map(), pending = new WeakMap();
 let plain = false; // medium and low quality: colour textures only
 let comic, coming, inked = false; // comic.js, loaded when first asked for, and whether this level is drawn: comic, cel or toon
 let print = null; // the noir style, over any art
-const drawing = () => coming ||= Promise.resolve(comic = comicRooms(world));
+async function drawing() { comic ||= comicRooms(world) }
 function lampLit(material) {
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec3 litSoft, litLamp, litFrom; varying vec3 vSoft, vLamp, vFrom;\n' + shader.vertexShader
@@ -8275,10 +8353,10 @@ function getSurface(name) {
   const { THREE, materials, renderer } = world;
   let made;
   if (stock[name]) {
-    const options = stock[name][4] || {}, loader = new THREE.TextureLoader();
+    const options = stock[name][4] || {}, loader = new THREE.TextureLoader(), files = [];
     const texture = (file, colour) => {
       let t;
-      pending.push(new Promise((done, fail) => { t = loader.load(`${art}library/${name}/${file}.jpg`, done, undefined, () => fail(new Error(`library/${name}/${file}.jpg is missing`))); }));
+      files.push(new Promise((done, fail) => { t = loader.load(`${art}library/${name}/${file}.jpg`, done, undefined, () => fail(new Error(`library/${name}/${file}.jpg is missing`))); }));
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
       if (colour) t.colorSpace = THREE.SRGBColorSpace;
       return t;
@@ -8287,11 +8365,20 @@ function getSurface(name) {
     made = plain ? new THREE.MeshStandardMaterial({ map: texture('color', true), roughness: 0.85, vertexColors: true, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ map: texture('color', true), normalMap: texture('normal'), aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: options.metal ? 1 : 0, vertexColors: true, side: THREE.DoubleSide });
     if (options.glow) Object.assign(made, { emissiveMap: texture('glow', true), emissive: new THREE.Color('#ffffff'), emissiveIntensity: options.glow });
     lampLit(made);
+    // Every build using this material waits for the same files, even on a cache hit.
+    pending.set(made, Promise.all(files).catch(error => {
+      if (surfaces.get(id) === made) surfaces.delete(id);
+      for (const t of [made.map, made.normalMap, made.aoMap, made.emissiveMap]) t?.dispose();
+      made.dispose();
+      throw error;
+    }));
   } else {
     if (!materials.has(name)) throw new Error(`no surface called ${name}`);
     const street = materials.get(name);
     made = street.clone();
-    pending.push(world.dress({ traverse: each => each({ material: street }) }).then(() => { made.map = street.map; made.normalMap = street.normalMap; made.roughnessMap = street.roughnessMap; made.needsUpdate = true; }));
+    const clone = made;
+    pending.set(clone, world.dress({ traverse: each => each({ material: street }) }).then(() => { clone.map = street.map; clone.normalMap = street.normalMap; clone.roughnessMap = street.roughnessMap; clone.needsUpdate = true; },
+      error => { if (surfaces.get(id) === clone) surfaces.delete(id); clone.dispose(); throw error; }));
     if (made.isMeshStandardMaterial) lampLit(made);
   }
   made.name = name;
@@ -8443,8 +8530,8 @@ function decking(map, L, B, upper) {
   for (const x of [1.14, W - 1.14]) upper.box(...steel, x, 6.66, map.height / 2, 0.28, 0.24, map.height - 2); // what the crane runs on
 }
 
-const barred = (map, x, y) => indoors.DIRS.some(([i, j]) => map.tiles[y + j]?.[x + i] === T.FENCE);
-const acrossX = (map, x, y) => [map.tiles[y][x - 1], map.tiles[y][x + 1]].every(v => v === T.WALL || v === T.FENCE || v === T.DOOR);
+const barred = (map, x, y) => indoors.doorFrame(map, x, y).kind === 'bars';
+const acrossX = (map, x, y) => indoors.doorFrame(map, x, y).axis === 'x';
 // Prison bars: iron, a timber lattice, or beams of light. Over a door only the part above it.
 function bars(map, L, base, upper, x, y) {
   const wide = acrossX(map, x, y), door = map.tiles[y][x] === T.DOOR, H = L.height, wood = map.era === 'japan', beam = map.era === 'future';
@@ -8460,6 +8547,7 @@ function bars(map, L, base, upper, x, y) {
 // One door leaf, hinged at 0 and reaching to x = 0.88.
 function leaf(B, L, map, kind) {
   const h = DOOR - 0.08, w = 0.88;
+  if (kind === 'secret') return B.box(...L.wall, w / 2, 0, 0, 1, DOOR, 0.3);
   if (kind === 'bars') {
     const wood = map.era === 'japan', beam = map.era === 'future', m = wood ? ['timber', '#7a5038'] : ['paint', '#4c5054'];
     for (const y of [0.03, 0.95, h - 0.07]) B.box(...m, w / 2, y, 0, w, 0.08, 0.07);
@@ -8481,9 +8569,10 @@ let doors = [], shown;
 // Doors swing open as you come close, away from you.
 function swing(at) {
   const { THREE } = world, pose = new THREE.Object3D(), walking = !!at;
+  for (const o of owned?.children || []) if (o.userData.event) o.visible = !o.userData.event.used;
   for (const { meshes, list } of doors) {
     list.forEach((d, i) => {
-      const cx = d.x + 0.5, cz = d.y + 0.5, open = !walking || d.shut ? 0 : at.open ? at.open(d.x, d.y) : at.y > 1 ? 0 : Math.max(0, Math.min(1, (1.75 - Math.hypot(at.x - cx, at.z - cz)) / 0.8));
+      const cx = d.x + 0.5, cz = d.y + 0.5, open = !walking || d.shut || d.gate && !d.gate.used ? 0 : at.open ? at.open(d.x, d.y) : at.y > 1 ? 0 : Math.max(0, Math.min(1, (1.75 - Math.hypot(at.x - cx, at.z - cz)) / 0.8));
       const side = !walking ? 1 : d.wide ? (at.z > cz ? 1 : -1) : (at.x > cx ? -1 : 1);
       pose.position.set(d.wide ? d.x + 0.06 : cx, 0, d.wide ? cz : d.y + 0.06);
       pose.rotation.y = (d.wide ? 0 : -Math.PI / 2) + side * open * 1.5;
@@ -8576,17 +8665,22 @@ function lay(THREE, list = [], light, quality) {
 async function show(el, map, own) {
   const turn = ++latest;
   await prepare(el);
+  if (turn !== latest) return;
   const art = own?.art || map.art, drawn = indoors.ARTS.indexOf(art) > 0; // anything but realistic
   if (drawn || print) await drawing();
+  if (turn !== latest) return;
   if (drawn) await comic.load(art);
+  if (turn !== latest) return;
   const { THREE, scene } = world, L = { ...looks.look(map.kind, map.era, map), ...own }, light = lighting(THREE, map, L), quality = ['low', 'medium'].includes(L.quality) ? L.quality : 'high', wanted = new Map(), modelled = new Map();
   const against = p => { const a = p.turn * Math.PI / 2; return map.tiles[Math.floor(p.y + p.h / 2 - Math.cos(a) * 0.8)]?.[Math.floor(p.x + p.w / 2 - Math.sin(a) * 0.8)] === T.WALL; }; // its back to a wall
   if (!drawn && map.era !== 'mainstreet') for (const p of map.props) { const m = pieces.model(p.piece, map.era, map.name, map.kind); if (m) { modelled.set(p, m[0]); wanted.set(m[0], [...(wanted.get(m[0]) || []), { ...p, model: m }]); } }
   L.quality = quality;
   if (drawn) for (const k of ['wall', 'ceil']) if (L[k][0] === 'corrugated') L[k] = ['metal', L[k][1]]; // the drawn corrugated tile is floor plate
   await world.quality(quality, false); // the town's own switch: model folder, sharpness, shared textures
+  if (turn !== latest) return;
   for (const name of wanted.keys()) PROPS[name] ||= [1, 0.7];
   await Promise.all([...wanted.keys()].map(world.load));
+  if (turn !== latest) return;
   // An indoor square is half a town square, so textures cover twice as many squares.
   const outdoors = { ...SCALE }, group = new THREE.Group(), leaves = [];
   const finish = (B, name) => Object.assign(B.build(), { name });
@@ -8641,12 +8735,33 @@ async function show(el, map, own) {
     }
     group.add(...[[base, 'base'], [upper, 'upper'], ...(map.deck ? [[deck, 'deck']] : [])].map(([B, name]) => { const g = bake(THREE, finish(B, name), light), things = lay(THREE, B.goods, light, quality); if (things.length) g.add(...things); return g; }), finish(cap, 'cap'));
 
+    // Keep each pickup and pressure plate separate so it can disappear without rebuilding.
+    for (const event of map.events || []) {
+      if (event.used || !['key', 'trap', 'lock'].includes(event.type)) continue;
+      const B = builder(THREE, surface), x = event.x + .5, z = event.y + .5;
+      if (event.type === 'trap') {
+        B.box('paint', '#493736', x, .01, z, .78, .04, .78);
+        for (const dx of [-.26, 0, .26]) B.box('glow', '#f95b37', x + dx, .05, z, .06, .01, .53);
+      } else if (event.type === 'key') {
+        B.shape('glow', '#ffd343', shapes.ring[0], x - .18, .62, z, .27, .27, .27);
+        B.box('glow', '#ffd343', x + .13, .59, z, .4, .06, .07);
+        for (const dx of [.15, .28]) B.box('glow', '#ffd343', x + dx, .5, z, .05, .1, .07);
+      } else {
+        const wide = indoors.doorFrame(map, event.x, event.y).axis === 'x';
+        B.box('glow', '#ff8536', x, .85, z, wide ? .32 : .13, .22, wide ? .13 : .32);
+      }
+      const marker = bake(THREE, finish(B, event.type), light);
+      marker.userData.event = event;
+      group.add(marker);
+    }
+
     // Door leaves, one shape per kind.
     const kinds = {};
     map.tiles.forEach((row, y) => row.forEach((v, x) => {
       if (v !== T.DOOR) return;
-      const out = map.exits.some(e => e.x === x && e.y === y), kind = out ? 'out' : barred(map, x, y) ? 'bars' : 'plain';
-      (kinds[kind] ||= []).push({ x, y, wide: acrossX(map, x, y), shut: out });
+      const { kind, axis } = indoors.doorFrame(map, x, y);
+      const gate = map.events?.find(e => e.x === x && e.y === y && ['lock', 'secret'].includes(e.type));
+      (kinds[gate?.type === 'secret' ? 'secret' : kind] ||= []).push({ x, y, gate, wide: axis === 'x', shut: kind === 'out' });
     }));
     for (const [kind, list] of Object.entries(kinds)) {
       const B = builder(THREE, surface);
@@ -8684,10 +8799,21 @@ async function show(el, map, own) {
     });
     group.add(mesh);
   }
-  await Promise.all([...pending.splice(0), drawn && comic.ready()]);
-  if (turn !== latest) return group.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); // a newer interior was asked for meanwhile
+  const waiting = new Set();
+  group.traverse(o => { if (pending.has(o.material)) waiting.add(pending.get(o.material)); });
+  if (drawn) waiting.add(comic.ready());
+  const discard = () => group.traverse(o => { if (o.isMesh) o.geometry.dispose(); o.dispose?.(); });
+  try { await Promise.all(waiting); }
+  catch (error) {
+    discard();
+    if (turn === latest) throw error;
+    return;
+  }
+  if (turn !== latest) return discard(); // a newer interior was asked for meanwhile
 
-  if (world.group) { scene.remove(world.group); world.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); o.dispose?.(); }); }
+  if (world.group) scene.remove(world.group);
+  owned?.traverse(o => { if (o.isMesh) o.geometry.dispose(); o.dispose?.(); });
+  owned = group;
   doors = leaves;
   world.group = group;
   scene.add(group);
@@ -8742,7 +8868,7 @@ function exposure(light, map, L) {
 async function noir(style) {
   print = style || null;
   if (!shown || (!print && !comic)) return;
-  await drawing(); comic.print(print, shown.print); world.draw();
+  await drawing(); if (comic && shown) { comic.print(print, shown.print); world.draw(); }
 }
 
 // Overhead cutaway (no `at`), or inside with the ceiling on.
@@ -8755,8 +8881,58 @@ function stage(at) {
   world.draw();
 }
 
+// Save the host's scene once, across any number of interior floor changes.
+let host, owned;
+function remember() {
+  if (host) return;
+  const { scene, sun, hemi, camera, controls, renderer, size, group, comic } = world;
+  host = { group, size, comic, background: scene.background, environment: scene.environment,
+    intensity: scene.environmentIntensity, fog: scene.fog.clone(), sun: sun.intensity, hemi: hemi.intensity,
+    cast: sun.castShadow, shadows: renderer.shadowMap.enabled, shadowSize: sun.shadow.mapSize.clone(),
+    ratio: renderer.getPixelRatio(), camera: camera.clone(), target: controls.target.clone(),
+    enabled: controls.enabled, max: controls.maxDistance };
+}
+
+function dispose() {
+  latest++;
+  print = null;
+  indoors.stopWalk?.();
+  if (owned) {
+    indoors.clearMarkers?.();
+    owned.removeFromParent();
+    owned.traverse(o => { if (o.isMesh) o.geometry.dispose(); o.dispose?.(); });
+  }
+  comic?.dispose();
+  comic = coming = shown = owned = null;
+  doors = [];
+  for (const [name, m] of surfaces) {
+    if (Object.hasOwn(stock, m.name) || name.startsWith('sign:')) {
+      for (const t of new Set([m.map, m.normalMap, m.aoMap, m.emissiveMap])) t?.dispose();
+    }
+    m.dispose();
+  }
+  surfaces.clear();
+  if (!host) return;
+  const { scene, sun, hemi, camera, controls, renderer } = world;
+  const h = host;
+  host = null;
+  world.group = h.group; world.size = h.size; world.comic = h.comic;
+  if (h.group) scene.add(h.group);
+  scene.background = h.background; scene.environment = h.environment;
+  scene.environmentIntensity = h.intensity;
+  scene.fog.color.copy(h.fog.color); scene.fog.near = h.fog.near; scene.fog.far = h.fog.far;
+  sun.intensity = h.sun; hemi.intensity = h.hemi; sun.castShadow = h.cast;
+  renderer.shadowMap.enabled = h.shadows; sun.shadow.mapSize.copy(h.shadowSize);
+  renderer.setPixelRatio(h.ratio);
+  camera.copy(h.camera, false); controls.target.copy(h.target);
+  controls.enabled = h.enabled; controls.maxDistance = h.max;
+  controls.update();
+  world.draw();
+}
+
 shownNow = () => shown;
-Object.assign(window.indoors, { show, stage, swing, noir, leave: () => comic?.leave() });
+// The room is let go of, and the street stays. `dispose` would put a street of its own back over it.
+Object.assign(window.indoors, { show, stage, swing, noir, dispose, LIGHTS, leave: () => { comic?.leave(); comic?.print(null); shown = owned = null; doors = []; } });
 })();
 
 return { setup: async el => world = await (loading ||= setup(el)), show3d, show: indoors.show, stage: indoors.stage, swing: indoors.swing, shown: () => shownNow(), sky, environment, look: looks.look, freeStreet: () => world.paint.free(), freeRoom: indoors.leave,

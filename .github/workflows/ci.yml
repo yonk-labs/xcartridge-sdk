@@ -39,4 +39,4 @@ jobs:
       # The layout checks measure text. The image's own default font is wider than on phones and desktops.
       - run: sudo apt-get install -y fonts-noto-core && fc-match system-ui
       # The 3D samples need a graphics chip. Run `npm run samples` on your own machine to play it.
-      - run: npm run samples -- --skip fps,city-fps,city-tps,city-tactics,city-brawler --part ${{ matrix.part }}/3
+      - run: npm run samples -- --skip rts,fps,city-fps,city-tps,city-tactics,city-brawler --part ${{ matrix.part }}/3

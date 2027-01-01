@@ -1,4 +1,4 @@
-// The vehicles page: drive every one of them, shoot at another one that fires back, and take the code with you.
+// The vehicles page: drive or fly every one of them, shoot at another one that fires back, and take the code with you.
 import { vehicles as rules, vehiclesview } from './sdk.js'
 import * as THREE from './three.js'
 
@@ -8,16 +8,20 @@ const say = text => { $('said').textContent = text }
 // ---- What is asked for. It lives in the address, so a link shows somebody else the same. ----
 /** The level this page starts at. It is not copied into the code, because the reader did not choose it. */
 const START = coarse ? 'low' : 'medium', kinds = Object.keys(VEHICLES)
-const LISTS = { kind: kinds, other: kinds, style: ['regular', 'comic', 'toon'], noir: ['', 'classic', 'steel', 'neon', 'pulp'], quality: ['low', 'medium', 'high', 'ultra'] }
+const { AIRCRAFT } = rules, flies = kind => Object.hasOwn(AIRCRAFT, kind)
+const LISTS = { kind: [...kinds, ...Object.keys(AIRCRAFT)], other: kinds, style: ['regular', 'comic', 'toon'], noir: ['', 'classic', 'steel', 'neon', 'pulp'], quality: ['low', 'medium', 'high', 'ultra'] }
 const NAMES = { kind: 'You', other: 'The other one', style: 'Style', noir: 'Print', quality: 'Quality' }, asked = { kind: 'sherman', other: 't72', style: 'regular', noir: '', quality: START }
-const told = (key, v) => VEHICLES[v]?.name ?? (v === '' ? 'In colour' : v[0].toUpperCase() + v.slice(1))
+const told = (key, v) => VEHICLES[v]?.name ?? AIRCRAFT[v]?.name ?? (v === '' ? 'In colour' : v[0].toUpperCase() + v.slice(1))
 for (const [key, value] of new URLSearchParams(location.hash.slice(1))) if (LISTS[key]?.includes(value)) asked[key] = value
 
 // ---- The field: a hill, some walls and a fence round it ----
 const SIZE = 60, WALLS = [[14, -9, 3, 9], [-24, 9, 9, 3], [4, 20, 12, 3], [-20, -16, 4, 4], [24, 10, 3, 12]], HIGH = 1.7
 const groundAt = (x, y) => { const r = Math.min(1, Math.hypot(x + 6, y + 20) / 15); return 3.4 * (1 - r * r) ** 2 }
 const walled = (x, y) => WALLS.some(([a, b, w, h]) => x > a && x < a + w && y > b && y < b + h), inside = (x, y) => Math.abs(x) < SIZE / 2 && Math.abs(y) < SIZE / 2
-const field = { groundAt, free: (x, y, v) => inside(x, y) && !walled(x, y) && !both.some(o => o.state !== v && rules.covers(o.state, x, y)) }
+const ground = o => !flies(o.state.kind)
+const field = { groundAt, free: (x, y, v) => inside(x, y) && !walled(x, y) && !both.some(o => o.state !== v && ground(o) && rules.covers(o.state, x, y)) }
+// What flies may leave the field. Only the walls are in its way near the ground.
+const airfield = { groundAt: (x, y) => inside(x, y) ? groundAt(x, y) : 0, free: (x, y) => !walled(x, y) }
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, 1, 0.1, 220), sun = new THREE.DirectionalLight('#fff4e4', 2.6)
 renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.shadowMap.enabled = true; $('view').append(renderer.domElement)
@@ -28,6 +32,8 @@ const map = Object.assign(new THREE.CanvasTexture(grid), { wrapS: THREE.RepeatWr
 const land = new THREE.PlaneGeometry(SIZE, SIZE, 90, 90).rotateX(-Math.PI / 2), at = land.attributes.position; for (let i = 0; i < at.count; i++) at.setY(i, groundAt(at.getX(i), at.getZ(i))); land.computeVertexNormals()
 const floor = new THREE.Mesh(land, new THREE.MeshLambertMaterial({ map })), brick = new THREE.MeshLambertMaterial({ color: '#8c5f4b' }); floor.receiveShadow = true
 scene.add(new THREE.HemisphereLight('#ffffff', '#8a8478', 1.6), sun, sun.target, floor)
+// The land round the field, which goes along with whoever flies.
+const wide = map.clone(); wide.repeat.set(300, 300); const beyond = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: wide })); beyond.position.y = -0.05; scene.add(beyond)
 for (const [x, y, w, h] of [...WALLS, ...[[-1, -1, SIZE + 2, 1], [-1, SIZE, SIZE + 2, 1], [-1, 0, 1, SIZE], [SIZE, 0, 1, SIZE]].map(([a, b, w, h]) => [a - SIZE / 2, b - SIZE / 2, w, h])]) { const wall = new THREE.Mesh(new THREE.BoxGeometry(w, HIGH, h), brick); wall.position.set(x + w / 2, HIGH / 2, y + h / 2); wall.castShadow = wall.receiveShadow = true; scene.add(wall) }
 const mark = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, fog: false })); mark.renderOrder = 9; scene.add(mark)
 
@@ -37,32 +43,40 @@ const blasts = { now: null }, shotLook = new THREE.MeshBasicMaterial({ color: '#
 /** `both[0]` is you. `life` goes from 1 to 0. */
 let both = [], shots = [], cross = false, way = 0, busy = Promise.resolve(), moved = false
 function start(i) {
-  const old = both[i], kind = i ? asked.other : asked.kind, state = rules.makeVehicle(kind, old ? { ...old.state, unit: UNIT } : i ? { x: 13, y: -16, yaw: 2.6, unit: UNIT } : { x: 0, y: 2, yaw: -0.7, unit: UNIT }, field), look = view.make(kind)
+  const old = both[i], kind = i ? asked.other : asked.kind, place = old && !flies(old.state.kind) ? { ...old.state, unit: UNIT } : i ? { x: 13, y: -16, yaw: 2.6, unit: UNIT } : { x: 0, y: 2, yaw: -0.7, unit: UNIT }
+  // A helicopter stands on the field with its engine off. A plane has no room to take off here, so it starts in the air.
+  const state = flies(kind) ? rules.makeAircraft(kind, { ...place, z: AIRCRAFT[kind].air === 'wing' ? 40 : undefined }, airfield) : rules.makeVehicle(kind, { ...place, z: 0 }, field), look = view.make(kind)
   look.move(state); scene.add(look.root); both[i] = { state, look, life: 1 }
   busy = Promise.all([busy, look.ready]).then(() => old?.look.dispose(), e => { console.error(e); say(e.message) })
 }
 function restyle() { view.restyle(asked.style, asked.noir || null); if (blasts.now) blasts.now.dispose(); blasts.now = view.blasts(); scene.add(blasts.now.root) }
-function hurt(who, much) { if (who.state.wreck !== null) return; who.life = Math.max(0, who.life - much); if (!who.life) rules.destroy(who.state); lives() }
-function repair() { for (const who of both) { rules.repair(who.state); who.life = 1 } cross = false; lives() }
+function hurt(who, much) { if (who.state.wreck !== null) return; who.life = Math.max(0, who.life - much); if (!who.life) (flies(who.state.kind) ? rules.downed : rules.destroy)(who.state); lives() }
+function repair() { for (const who of both) { if (flies(who.state.kind)) who.state = rules.makeAircraft(who.state.kind, { ...who.state, z: AIRCRAFT[who.state.kind].air === 'wing' ? 40 : undefined, unit: UNIT }, airfield); else rules.repair(who.state); who.life = 1 } cross = false; lives() }
 
 /** What is first in the way from one point to another: a vehicle, a wall or the ground. */
 function first(from, to, but) {
-  const near = both.filter(o => o !== but).map(who => ({ who, part: rules.struck(who.state, from, to) })).filter(h => h.part !== null).sort((a, b) => a.part - b.part)[0]
+  const near = both.filter(o => o !== but && ground(o)).map(who => ({ who, part: rules.struck(who.state, from, to) })).filter(h => h.part !== null).sort((a, b) => a.part - b.part)[0]
   const stop = near?.part ?? 1, n = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / 0.25), on = k => ({ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, z: from.z + (to.z - from.z) * k })
   for (let i = 1; i <= n && i / n <= stop; i++) { const p = on(i / n); if (p.z < groundAt(p.x, p.y) || p.z < HIGH && (walled(p.x, p.y) || !inside(p.x, p.y))) return { at: p } }
   return near && { at: on(near.part), who: near.who }
 }
-function shoot(who) {
-  const shot = rules.fire(who.state); if (!shot) return
-  shots.push(Object.assign(shot, { who, left: 3, was: shot.from, look: new THREE.Mesh(shotShape, shotLook) })); scene.add(shots.at(-1).look)
+function send(who, shot) {
+  if (!shot) return
+  shots.push(Object.assign(shot, { who, left: 8, was: shot.from, look: new THREE.Mesh(shotShape, shotLook) })); scene.add(shots.at(-1).look)
 }
+const shoot = who => send(who, flies(who.state.kind) ? rules.fireAircraft(who.state) : rules.fire(who.state))
 const TARGETS = [[20, -16], [21, 4], [8, 14], [-16, 14], [-22, -4], [-6, -12]]
 function step(dt) {
   const [me, foe] = both, target = { x: foe.state.x, y: foe.state.y, z: foe.state.z + 1.2 }
-  rules.stepVehicle(me.state, { drive: held.drive, turn: held.turn, aim: held.aim }, dt, field)
+  if (flies(me.state.kind)) {
+    const up = (held.up ? 1 : 0) - (held.down ? 1 : 0)
+    rules.stepAircraft(me.state, { drive: held.drive, turn: held.turn, aside: held.aside, aim: held.aim, ...up && { height: Math.min(80, me.state.height + up * 8 * dt) } }, dt, airfield)
+    if (held.rocket) send(me, rules.release(me.state, 'rockets'))
+    if (held.bomb) send(me, rules.release(me.state, 'bombs'))
+  } else rules.stepVehicle(me.state, { drive: held.drive, turn: held.turn, aim: held.aim }, dt, field)
   // Knocked out, the same button repairs. Not at once: a finger may still be firing.
   if (me.state.wreck !== null) { if (held.tap && me.state.wreck > 1.2) repair(); held.fire = held.tap = false }
-  if (held.fire || held.tap) { held.tap = false; cross = true; shoot(me) }
+  if (held.fire || held.tap) { held.tap = false; cross = true; shoot(both[0]) }
   // The other one goes round the field, and shoots once you have.
   const [x, y] = TARGETS[way % TARGETS.length], you = { x: me.state.x, y: me.state.y, z: me.state.z + 1 }, was = foe.state
   if (rules.stepVehicle(was, { to: { x, y }, near: 3, aim: cross && me.state.wreck === null ? you : null }, dt, field)) way++
@@ -81,13 +95,15 @@ let stuckFor = 0
 
 // ---- Sticks, keys and the finger that aims ----
 /** `tap` is a press that was over before the next step. */
-const held = { drive: 0, turn: 0, fire: false, tap: false, aim: null }, keys = new Set(), stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, finger = { x: 0, y: 0, on: false }
+const held = { drive: 0, turn: 0, aside: 0, fire: false, tap: false, aim: null, up: false, down: false, rocket: false, bomb: false }, keys = new Set(), stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, finger = { x: 0, y: 0, on: false }
 const eye = new THREE.Vector3(), ray = new THREE.Vector3()
 function aimNow() {
   const k = (...names) => names.some(n => keys.has(n)) ? 1 : 0
   held.drive = stick.id === null ? k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') : -stick.dy; held.turn = stick.id === null ? k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') : stick.dx
-  // In reverse, the back goes where you push.
-  if (held.drive < 0) held.turn = VEHICLES[both[0].state.kind].wheels ? held.turn : -held.turn
+  const kind = both[0].state.kind
+  held.aside = k('KeyE') - k('KeyQ'); held.up = k('KeyR') || pressed.has('up'); held.down = k('KeyF') || pressed.has('down'); held.rocket = k('KeyV') || pressed.has('drop'); held.bomb = k('KeyB') || pressed.has('drop')
+  // In reverse, the back of a tank goes where you push.
+  if (held.drive < 0 && !flies(kind)) held.turn = VEHICLES[kind].wheels ? held.turn : -held.turn
   if (!finger.on) return
   const { width, height } = $('view').getBoundingClientRect(); eye.copy(camera.position); ray.set(finger.x / width * 2 - 1, 1 - finger.y / height * 2, 0.5).unproject(camera).sub(eye).normalize()
   const from = { x: eye.x, y: eye.z, z: eye.y }, to = { x: eye.x + ray.x * 90, y: eye.z + ray.z * 90, z: eye.y + ray.y * 90 }, hit = first(from, to, both[0])
@@ -114,6 +130,8 @@ $('view').onpointermove = e => {
 $('view').onpointerup = $('view').onpointercancel = e => { if (e.pointerId === stick.id) { stick.id = null; $('pad').hidden = true } else { if (e.pointerType !== 'mouse') finger.on = false; else held.fire = false } }
 $('use').onpointerdown = e => { $('use').setPointerCapture(e.pointerId); moved = true; held.fire = held.tap = true }; $('use').onpointerup = $('use').onpointercancel = () => { held.fire = false }
 $('use').onclick = e => { if (!e.detail) held.tap = true } // from the keyboard
+const pressed = new Set()
+for (const id of ['up', 'down', 'drop']) { $(id).onpointerdown = e => { $(id).setPointerCapture(e.pointerId); moved = true; pressed.add(id) }; $(id).onpointerup = $(id).onpointercancel = () => { pressed.delete(id) } }
 
 // ---- Every frame ----
 let last = performance.now(), rest = 0, looked = null
@@ -126,12 +144,17 @@ function draw(now = performance.now()) {
   blasts.now.update(dt)
   // Behind the hull and a little late, so a turn shows.
   looked = looked === null ? yaw : looked + Math.atan2(Math.sin(yaw - looked), Math.cos(yaw - looked)) * (1 - Math.exp(-2.2 * dt))
-  const far = tall ? 15 : 11.5, back = { x: x - Math.cos(looked) * far, y: y - Math.sin(looked) * far }
-  camera.position.set(back.x, Math.max(z, groundAt(back.x, back.y)) + (tall ? 7.5 : 5.2), back.y); camera.lookAt(x + Math.cos(looked) * 4, z + (tall ? 0 : 1.2), y + Math.sin(looked) * 4)
+  const air = flies(me.state.kind) && AIRCRAFT[me.state.kind], far = (tall ? 15 : 11.5) + (air ? (me.state.kind === 'b17' ? 30 : 13) : 0), back = { x: x - Math.cos(looked) * far, y: y - Math.sin(looked) * far }
+  camera.position.set(back.x, Math.max(z, airfield.groundAt(back.x, back.y)) + (tall ? 7.5 : 5.2) + (air ? 3 : 0), back.y); camera.lookAt(x + Math.cos(looked) * 4, z + (tall ? 0 : 1.2), y + Math.sin(looked) * 4)
+  // From up there one sees further.
+  scene.fog.near = air ? 120 : 45; scene.fog.far = air ? 450 : 110; if (camera.far !== (air ? 700 : 220)) { camera.far = air ? 700 : 220; camera.updateProjectionMatrix() }
+  beyond.position.set(Math.round(x / 4) * 4, -0.05, Math.round(y / 4) * 4)
+  for (const id of ['up', 'down']) $(id).hidden = !air
+  $('drop').hidden = !(air && (air.rockets || air.bombs)); $('drop').textContent = air && air.rockets ? air.bombs ? 'Rockets and bombs' : 'Rockets' : 'Bombs'
   sun.position.set(x - 12, z + 24, y + 9); sun.target.position.set(x, z, y)
-  mark.visible = !!held.aim && me.state.wreck === null; if (mark.visible) { mark.position.set(held.aim.x, held.aim.z, held.aim.y); mark.quaternion.copy(camera.quaternion); mark.scale.setScalar(camera.position.distanceTo(mark.position) / 16); mark.material.color.set(rules.onTarget(me.state, held.aim) ? '#7dff8a' : '#ffffff') }
-  $('use').style.setProperty('--load', rules.loaded(me.state) * 100 + '%'); if ($('use').textContent !== (me.state.wreck === null ? 'Fire' : 'Repair')) $('use').textContent = me.state.wreck === null ? 'Fire' : 'Repair'
-  const line = me.state.wreck !== null ? 'Knocked out' : both[1].state.wreck !== null ? 'You got it' : cross ? 'It fires back' : moved ? `${VEHICLES[me.state.kind].name}. The other one fires once you do` : coarse ? 'Drive with the left thumb, aim with the right' : 'W A S D drives, the mouse aims and fires'
+  mark.visible = !!held.aim && me.state.wreck === null; if (mark.visible) { mark.position.set(held.aim.x, held.aim.z, held.aim.y); mark.quaternion.copy(camera.quaternion); mark.scale.setScalar(camera.position.distanceTo(mark.position) / 16); mark.material.color.set(!air && rules.onTarget(me.state, held.aim) ? '#7dff8a' : '#ffffff') }
+  $('use').style.setProperty('--load', (air ? 1 : rules.loaded(me.state)) * 100 + '%'); if ($('use').textContent !== (me.state.wreck === null ? 'Fire' : 'Repair')) $('use').textContent = me.state.wreck === null ? 'Fire' : 'Repair'
+  const line = me.state.wreck !== null ? 'Knocked out' : me.state.falling ? 'Going down' : both[1].state.wreck !== null ? 'You got it' : cross ? 'It fires back' : air ? `${air.name}, ${Math.round(me.state.above * UNIT)} m up` : moved ? `${VEHICLES[me.state.kind].name}. The other one fires once you do` : coarse ? 'Drive with the left thumb, aim with the right' : 'W A S D drives, the mouse aims and fires'
   if ($('where').textContent !== line) $('where').textContent = line
   renderer.render(scene, camera)
 }
@@ -141,12 +164,14 @@ addEventListener('resize', fit)
 
 // ---- The code ----
 function code() {
-  const names = [...new Set([asked.kind, asked.other])], own = asked.quality === START ? '' : `, quality: '${asked.quality}'`
+  const names = [...new Set([asked.kind, asked.other])], air = flies(asked.kind), own = asked.quality === START ? '' : `, quality: '${asked.quality}'`
   $('code').textContent = `npx xcartridge vehicle-art ./art/vehicles ${names.join()}${asked.quality === 'ultra' ? ',ultra' : ''}\n\n`
-    + "import { makeVehicle, stepVehicle, fire } from '@xcartridge/vehicles'\nimport { loadVehicles } from '@xcartridge/vehicles-view'\n\n"
+    + `import { ${air ? 'makeAircraft, stepAircraft, fireAircraft' : 'makeVehicle, stepVehicle, fire'} } from '@xcartridge/vehicles'\nimport { loadVehicles } from '@xcartridge/vehicles-view'\n\n`
     + `const vehicles = await loadVehicles({ THREE, GLTFLoader, renderer,\n  art: './art/vehicles/', style: '${asked.style}'${asked.noir && `, noir: '${asked.noir}'`}${own} })\n`
-    + `const state = makeVehicle('${asked.kind}', { x: 12, y: 8 })\nconst tank = vehicles.make('${asked.kind}')\nscene.add(tank.root)\n\n`
-    + '// Every step of the game: the sticks, and a point to aim at.\nstepVehicle(state, { drive, turn, aim }, 1 / 60, { free, groundAt })\nif (trigger) { const shot = fire(state); if (shot) shots.push(shot) }\n\n// Every frame:\ntank.move(state, seconds)\n'
+    + `const state = ${air ? 'makeAircraft' : 'makeVehicle'}('${asked.kind}', { x: 12, y: 8 })\nconst picture = vehicles.make('${asked.kind}')\nscene.add(picture.root)\n\n`
+    + (air ? '// Every step of the game: the sticks, how high to fly, and a point to aim at.\nstepAircraft(state, { drive, turn, height: 20, aim }, 1 / 60, { groundAt })\nif (trigger) { const shot = fireAircraft(state); if (shot) shots.push(shot) }\n'
+      : '// Every step of the game: the sticks, and a point to aim at.\nstepVehicle(state, { drive, turn, aim }, 1 / 60, { free, groundAt })\nif (trigger) { const shot = fire(state); if (shot) shots.push(shot) }\n')
+    + '\n// Every frame:\npicture.move(state, seconds)\n'
 }
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('code').textContent); return say('Copied') } catch { /* no secure address: the old way below */ }
@@ -164,7 +189,7 @@ for (const [key, list] of Object.entries(LISTS)) {
     if (key === 'kind' || key === 'other') { start(Number(key === 'other')); lives() } else if (key === 'quality') busy = busy.then(() => view.setQuality(asked.quality)).catch(e => { console.error(e); say(e.message) }); else restyle()
   }
 }
-$('keys').textContent = coarse ? 'Left half: drag to drive. Right half: touch where the gun should point.' : 'W A S D or the arrow keys drive. The mouse aims, and a click or the space bar fires.'
+$('keys').textContent = coarse ? 'Left half: drag to drive or fly. Right half: touch where the gun should point.' : 'W A S D or the arrow keys drive or fly. The mouse aims, and a click or the space bar fires. In the air: R up, F down, Q and E sideways, V rockets, B bombs.'
 $('blow').onclick = () => hurt(both[0], 1); $('repair').onclick = repair
 $('fold').onclick = () => { const folded = document.body.classList.toggle('folded'); $('fold').textContent = folded ? 'Show' : 'Hide'; $('fold').setAttribute('aria-expanded', !folded); fit() }
 if (coarse && innerWidth < 760) $('fold').click()

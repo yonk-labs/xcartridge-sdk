@@ -195,6 +195,15 @@ export function createRecorder({ id, build }: { id: string; build?: string }) {
   window.addEventListener('error', safe(e => fail(e.error ?? e.message)), on)
   window.addEventListener('unhandledrejection', safe(e => fail(e.reason)), on)
   raf = requestAnimationFrame(loop)
+  // A missing value turns into text without any error, so nobody hears of it unless somebody reads the screen.
+  const reader = typeof MutationObserver === 'undefined' ? null : new MutationObserver(safe((changes: MutationRecord[]) => {
+    for (const { type, target, addedNodes } of changes) for (const node of type === 'characterData' ? [target] : addedNodes) {
+      const near = node instanceof Element ? node : node.parentElement, odd = /.{0,24}(\bundefined\b|\bNaN\b|\[object \w+\]).{0,24}/.exec(node.textContent ?? '')
+      if (odd && !own(near) && !near?.closest('script,style')) add('the screen says "' + odd[0].trim() + '"')
+    }
+  }))
+  reader?.observe(document.documentElement, { subtree: true, childList: true, characterData: true })
+  abort.signal.addEventListener('abort', () => reader?.disconnect())
 
   const device = () => window.innerWidth + 'x' + window.innerHeight + ' at ' + window.devicePixelRatio + 'x' + (window.matchMedia?.('(pointer: coarse)').matches ? ', touch' : '') + ', ' + navigator.userAgent
   function text(note = '') {

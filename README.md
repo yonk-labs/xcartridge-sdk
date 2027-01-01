@@ -106,6 +106,8 @@ Fourteen are full games with art and sound:
 | `city-tps` | Sublevel | A 1990s city at night, over the shoulder, with new places on call |
 | `city-tactics` | Lantern Company | A medieval town to walk in, and turn-based fights in its streets and crypts |
 | `city-brawler` | Alley Kings | A side-on brawler through back alleys drawn like a cartoon |
+| `rts` | Supply Line | A real-time strategy battle in 3D: gather, build, research, attack |
+| `rts-2d` | Supply Line 2D | The same battle, flat, with sprites made from the 3D models |
 | `deck-builder` | Storm Deck | A card voyage over three seas |
 | `rpg` | Ember Road | A party RPG with three story lines, four classes and crafting |
 | `management` | Cobble Row | A year on a market street |

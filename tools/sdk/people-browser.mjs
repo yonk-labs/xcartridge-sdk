@@ -38,6 +38,42 @@ async function part(run, arg) {
   try { return await page.evaluate(run, arg) } finally { await page.close() }
 }
 try {
+  // An army beside a living person in the same pose: the same picture, in every style, for all kinds of people. Lifelike cloth gathers at a bent joint, and in an army it does not. That is up to 5% of the picture.
+  // Then shadows, room, mistakes and what stays behind.
+  await Promise.all([['regular', null], ['comic', null], ['toon', null], ['regular', 'classic']].map(([style, noir]) => part(async ({ style, noir }) => {
+    const { THREE, renderer, scene, camera, load, draw } = window.t, gl = renderer.getContext(), lib = await load({ style, noir, mainstreet: window.all.mainstreet }), out = {}, size = 400 * 400
+    const shot = () => { draw(); const d = new Uint8Array(size * 4); gl.readPixels(0, 0, 400, 400, gl.RGBA, gl.UNSIGNED_BYTE, d); return d }
+    const bare = shot(), apart = (a, b) => { let n = 0; for (let i = 0; i < size * 4; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) n++; return n }
+    for (const [name, want] of [['soldier', { ready: 'german-rifleman', weapon: 'kar98k' }], ['townsperson', { era: 'west', role: 'civilian', seed: 5 }], ['dog', { animal: 'german-shepherd' }], ['cartoon', { era: 'mainstreet', role: 'civilian', seed: 2 }]]) {
+      let army; try { army = await lib.army(want, { room: 3 }) } catch (e) { out[name] = String(e); continue }
+      const who = lib.make(want); await who.ready; out[name] = []
+      for (const [pose, m, at] of [['stand', { time: 0 }, 0], ['walk', { time: 0, pace: 1, walked: 0 }, 0], ['run', { time: 0, pace: 1.6, walked: 0 }, 0], ['fall', { time: 0, down: 1 }, 1]]) {
+        who.root.position.set(0.2, 0, -0.3); who.root.rotation.y = 0.7; who.move(m); scene.add(who.root); const alive = shot(); who.root.removeFromParent()
+        army.clear(); army.add(0.2, 0, -0.3, 0.7, pose, at); army.show(); scene.add(army.root); const still = shot(); army.root.removeFromParent()
+        out[name].push([apart(alive, bare), apart(alive, still)])
+      }
+      who.dispose(); army.dispose()
+    }
+    lib.dispose(); return out
+  }, { style, noir }).then(r => { for (const [name, of] of Object.entries(r)) check(`an army of ${name} looks like the living one, ${noir ? 'noir' : style}`, Array.isArray(of) && of.every(([n, d]) => n > 900 && d < n / 15), JSON.stringify(of)) })))
+  await part(async () => {
+    const { THREE, renderer, scene, load, draw } = window.t, lib = await load(), want = { ready: 'german-rifleman', weapon: 'kar98k' }, counts = [], one = lib.make(want); await one.ready; scene.add(one.root); one.move({ time: 0 }); draw()
+    let full, wrong, calls
+    for (let i = 0; i < 4; i++) {
+      const army = await lib.army(want, { room: 40 }); scene.add(army.root)
+      full = Array.from({ length: 41 }, (_, k) => army.add(k % 8 - 4, 0, -k, k, k % 2 ? 'aim' : 'run', k)); try { army.add(0, 0, 0, 0, 'dance') } catch (e) { wrong = String(e) }
+      army.show(); draw(); calls = renderer.info.render.calls; army.dispose(); draw(); counts.push(renderer.info.memory.geometries + renderer.info.memory.textures)
+    }
+    // The shadow on the ground, with and without somebody in the sun.
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#fff' })), sun = new THREE.DirectionalLight('#fff', 3), gl = renderer.getContext()
+    one.dispose(); renderer.shadowMap.enabled = true; ground.receiveShadow = sun.castShadow = true; sun.position.set(-4, 4, 0); scene.add(ground, sun)
+    const dark = () => { draw(); const d = new Uint8Array(400 * 400 * 4); gl.readPixels(0, 0, 400, 400, gl.RGBA, gl.UNSIGNED_BYTE, d); return d }, base = dark()
+    const seen = async (thing) => { scene.add(thing); const d = dark(); thing.removeFromParent(); let n = 0; for (let i = 0; i < d.length; i += 4) if (base[i] - d[i] > 25) n++; return n }
+    const army = await lib.army(want), who = lib.make(want); await who.ready; who.move({ time: 0 }); army.add(0, 0, 0, 0); army.show()
+    const shadows = [await seen(who.root), await seen(army.root)]; army.root.traverse(m => { m.castShadow = false }); shadows.push(await seen(army.root))
+    return { full: full.filter(Boolean).length, last: full.at(-1), wrong, calls, counts, shadows }
+  }).then(r => { check('an army has as much room as it was given', r.full === 40 && r.last === false && /no pose dance/.test(r.wrong), `${r.full} ${r.wrong}`); check('forty of them take a few draw calls', r.calls <= 40, String(r.calls))
+    check('an army leaves nothing behind', new Set(r.counts).size === 1, r.counts.join(' ')); check('an army throws the shadow of a living person', r.shadows[2] < r.shadows[0] * 0.95 && Math.abs(r.shadows[0] - r.shadows[1]) < r.shadows[0] / 40, r.shadows.join(' ')) })
   await Promise.all([
     part(async () => {
       const lib = await t.load(), out = {}
@@ -140,13 +176,16 @@ try {
       const all = who.map(w => lib.make(w)), tris = () => all.map(p => { let n = 0; p.root.traverse(m => { if (m.isMesh) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 }); return Math.round(n) }), meshes = () => all.map(p => { const l = []; p.root.traverse(m => { if (m.isMesh) l.push(m.uuid) }); return l.join() })
       await Promise.all(all.map(p => p.ready)); const show = () => { for (const p of all) { t.scene.add(p.root); p.move({ time: 1 }) } t.draw(); return t.renderer.info.memory.textures }; show()
       const out = { mix: tris(), who: all[0].who.quality }, was = meshes(); await lib.setQuality({ all: 'low', hero: 'ultra' }); out.ultra = tris(); const now = meshes(); out.same = now.map((m, i) => m === was[i]); out.held = show()
-      await lib.setQuality('low'); await new Promise(r => setTimeout(r, 200)); out.low = tris(); show(); all[1].dispose(); await lib.setQuality('medium'); await lib.setQuality('low'); await new Promise(r => setTimeout(r, 200)); out.left = show(); out.wrong = await lib.setQuality({ all: 'best' }).then(() => '', String); lib.dispose(); await new Promise(r => setTimeout(r, 200)); t.draw(); out.end = t.renderer.info.memory.textures
+      await lib.setQuality('low'); await new Promise(r => setTimeout(r, 200)); out.low = tris(); show(); all[1].dispose(); await lib.setQuality('medium'); await lib.setQuality('low'); await new Promise(r => setTimeout(r, 200)); out.left = show(); out.wrong = await lib.setQuality({ all: 'best' }).then(() => '', String); const before = { ...t.renderer.info.memory }, { revolver, hat } = { revolver: (await lib.weapons()).find(w => /revolver/.test(w)), hat: Object.entries(await lib.wears()).find(([, g]) => g.on === 'head')[0] }, armed = [revolver, 'longbow', 'bow'].filter(w => w).map(weapon => lib.make({ era: 'west', seed: 3, weapon, wears: [hat] })); await Promise.all(armed.map(p => p.ready.catch(() => {}))); armed.forEach(p => { t.scene.add(p.root); p.move({ time: 1 }) }); t.draw(); out.armed = { ...t.renderer.info.memory }; await lib.dispose(); t.draw(); await new Promise(r => setTimeout(r, 100))
+      // It ends also after a move nobody has, and while a street is on its way.
+      const late = await t.load({ quality: 'low' }), odd = await late.make({ era: 'west', seed: 1 }, { moves: ['danse'] }).ready.then(() => '', String), street = Array.from({ length: 12 }, (_, seed) => late.make({ era: 'west', seed })), all2 = Promise.all(street.map(p => p.ready)).then(() => 'fine', String)
+      await new Promise(r => setTimeout(r, 40)); out.ends = [/danse/.test(odd), await Promise.race([late.dispose().then(() => 'over'), new Promise(r => setTimeout(r, 15000, 'waits for ever'))]), await all2]; t.draw(); out.end = t.renderer.info.memory.textures; out.shapes = t.renderer.info.memory.geometries; out.before = before
       return out
     }).then(r => {
       check('each group has a level of its own', r.mix[0] > 8000 && r.mix[1] > 25000 && r.mix[2] < 3000 && r.mix[3] < 3000 && r.who === 'hero', r.mix.join())
       check('only those who change are made again', r.ultra[0] > 25000 && r.same.join() === 'false,true,true,true', `${r.ultra.join()} ${r.same.join()}`)
       check('one level for all leaves out those with their own', r.low[0] < 3000 && r.low[1] === r.mix[1], r.low.join())
-      check('the full pictures go with the last who shows them', r.left < r.held && r.end <= 1, `${r.held}, ${r.left}, ${r.end}`)
+      check('the full pictures go with the last who shows them', r.left < r.held && r.end <= 1, `${r.held}, ${r.left}, ${r.end}`); check('closing the library ends, whoever is on their way', r.ends.join() === 'true,over,fine', r.ends.join()); check('closing the library gives every shape back', r.shapes <= 1, String(r.shapes) + ' ' + r.end + ' ' + JSON.stringify([r.before, r.armed]))
       check('a level that does not exist is named', /quality is one of low, medium, high, ultra/.test(r.wrong), r.wrong)
     }),
     part(async () => {
@@ -247,13 +286,19 @@ try {
         for (const move of ['idle', 'walk', 'attack']) for (const d of s.data.directions) { const p = set.spawn(move); p.turn({ down: 0, 'down-right': 45, right: 90, 'up-right': 135, up: 180, 'up-left': 225, left: 270, 'down-left': 315 }[d]); p.update(0.2); x.clearRect(0, 0, 200, 200); p.draw(x, 100, 150); seen.push({ d: p.direction === d, ...bright(x, 200, 200) }) }
         out.sheets[name] = { cut: s.cut, images: Object.keys(s.images).length, moves: Object.keys(s.data.moves), seen, tall: how.height }
         if (name === 'regular') { const zip = new Uint8Array(await (await zipSheets(lib, s)).arrayBuffer()), text = new TextDecoder('latin1').decode(zip); out.zip = [zip[0] === 80 && zip[1] === 75, ['sprites.json', 'how-to-use.txt', 'sheet-0.png', 'sheet-0.json'].every(f => text.includes(f))]
-          const Billboard = billboards(t.THREE), b = new Billboard(set, 'walk'); t.scene.add(b); b.rotation.y = 0.5; b.update(0.1, t.camera); out.board = t.colour(0, 1).n; b.dispose(); Billboard.free(set) }
+          const Billboard = billboards(t.THREE), b = new Billboard(set, 'walk'); t.scene.add(b); b.rotation.y = 0.5; b.update(0.1, t.camera); out.board = t.colour(0, 1).n
+          // A shot from the sheets, heard at the sprite in the scene.
+          out.told = []; for (const type of ['strike', 'finished']) b.addEventListener(type, e => out.told.push(e.type + ' ' + e.move)); b.play('attack'); for (let i = 0; i < 90; i++) b.update(1 / 30, t.camera)
+            // A crowd looks like the same people one by one, in a few calls.
+            b.visible = false; const look = [], calls = []
+            for (const many of [false, true]) { const crowd = many ? window.all.sprites.billboardCrowd(t.THREE) : null, all = Array.from({ length: 60 }, (_, i) => { const o = crowd ? crowd.spawn(set, 'walk') : new Billboard(set, 'walk'); o.position.set((i % 10 - 4.5) * 0.25, 0, Math.floor(i / 10) * -0.4); o.rotation.y = i; if (!crowd) t.scene.add(o); return o }); if (crowd) t.scene.add(crowd); const step = s => crowd ? crowd.update(s, t.camera) : all.forEach(o => o.update(s, t.camera)); step(0.2); step(0.1); look.push(t.colour(0, 1).n); calls.push(t.renderer.info.render.calls); if (crowd) crowd.dispose(); else all.forEach(o => o.dispose()) }
+            out.crowd = { look, calls }; b.dispose(); Billboard.free(set) }
       }
       out.size = [before.join(), t.renderer.getSize(new t.THREE.Vector2()).toArray().join()]
       return out
     }).then(r => {
       for (const [name, s] of Object.entries(r.sheets)) check(`sprite sheets, ${name}: every side is whole, drawn, and stands on its feet`, !s.cut.length && s.moves.join() === 'idle,walk,attack' && s.seen.every(p => p.d && p.n > s.tall * 6 && p.l > 0 && p.r < 199 && Math.abs(p.low - 150) < s.tall * (name === 'dragon' ? 0.7 : 0.2)), JSON.stringify({ images: s.images, cut: s.cut.length, least: Math.min(...s.seen.map(p => p.n)), feet: [Math.min(...s.seen.map(p => p.low)), Math.max(...s.seen.map(p => p.low))] }))
-      check('the zip opens and holds the pictures, the notes and how to use them', r.zip.every(Boolean)); check('a sprite stands in a 3D scene', r.board > 500, String(r.board)); check('the game gets its picture back at the same size', r.size[0] === r.size[1], r.size.join(' '))
+      check('the zip opens and holds the pictures, the notes and how to use them', r.zip.every(Boolean)); check('a sprite stands in a 3D scene', r.board > 500, String(r.board)); check('a crowd of sprites looks like the same people one by one, in a few calls', r.crowd.look[0] > 2000 && Math.abs(r.crowd.look[0] - r.crowd.look[1]) < r.crowd.look[0] / 50 && r.crowd.calls[1] < 12 && r.crowd.calls[0] >= 120, JSON.stringify(r.crowd)); check('a sprite tells when its shot lands and when the move is over', r.told.join() === 'strike attack,finished attack', r.told.join()); check('the game gets its picture back at the same size', r.size[0] === r.size[1], r.size.join(' '))
     }),
     part(async () => {
       const lib = await t.load({}), who = lib.make({ look: 'west-sheriff', seed: 3 }), sizes = []

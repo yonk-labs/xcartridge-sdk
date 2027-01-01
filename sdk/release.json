@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0-alpha.35",
+  "version": "2.0.0-alpha.36",
   "modules": {
     "contracts": {},
     "opponents": {},
@@ -221,6 +221,7 @@
     "people": {
       "seeds": [
         "people/src/people",
+        "people/src/army",
         "people/src/prone",
         "people/src/library"
       ]
@@ -236,9 +237,22 @@
         "people/src/flames"
       ]
     },
+    "rts": {
+      "seeds": [
+        "rts-core/src/index",
+        "rts-core/src/battle",
+        "rts-core/src/commander",
+        "rts-core/src/data",
+        "rts-core/src/land",
+        "fps-core/src/fps",
+        "common/src/rng"
+      ]
+    },
     "vehicles": {
       "seeds": [
         "vehicles/src/vehicles",
+        "vehicles/src/aircraft",
+        "vehicles/src/turn",
         "fps-core/src/fps",
         "common/src/rng"
       ]
@@ -248,6 +262,8 @@
         "vehicles/src/view",
         "vehicles/src/engine",
         "vehicles/src/vehicles",
+        "vehicles/src/aircraft",
+        "vehicles/src/turn",
         "fps-core/src/fps",
         "common/src/rng"
       ]
@@ -261,8 +277,10 @@
     "sprite-maker": {
       "seeds": [
         "people/src/sprite-maker",
+        "people/src/booth",
         "people/src/sheets",
         "people/src/people",
+        "people/src/army",
         "people/src/prone",
         "people/src/library",
         "people/src/sprites",

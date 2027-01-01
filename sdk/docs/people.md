@@ -12,7 +12,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory people-page
 ```
 
 The people page shows everybody: every era, role, outfit, monster, animal, hat, weapon and move, alone or as a crowd. Press **Copy code** for the
-command and the calls. It also makes [sprite sheets](#sprite-sheets-for-2d-games). The page holds all the art, about 300 MB, so keep it out of your game.
+command and the calls. It also makes [sprite sheets](#sprite-sheets-for-2d-games). The page holds all the art, about 360 MB, so keep it out of your game.
 
 ## Copy the art
 
@@ -65,10 +65,35 @@ person.move({ time: seconds, walked: squaresWalked, pace: 1 })
 - **A person for a save** is `person.who`: plain data. Hand it back to `make`. When an SDK update no longer has that outfit, somebody of
   the same era and role comes instead, if you asked with an era and a role.
 - **Somebody with a name** is `people.make({ look: 'west-deputy', seed: 7 })`. `people.looks({ era: 'west', role: 'police' })` lists outfits.
-- **Ready-made people** are 122 finished characters: `people.make({ ready: 'hazmat-zombie' })`. They come only by name, so no werewolf walks into
+- **Ready-made people** are 134 finished characters: `people.make({ ready: 'hazmat-zombie' })`. They come only by name, so no werewolf walks into
   a western street by itself. `await people.readyMade('werewolf')` lists those in your art folder with a tag. Tags are `hero`, `soldier`, `police`, `thug`,
   `civilian`, `cyborg`, `robot`, `wasteland`, `mutant`, `monsters`, `werewolf`, `zombie`, `skeleton`, `demon`, `undead` and `creature`, and eras such as `fifties`.
 - **Roles** are `civilian`, `police`, `soldier` and `thug`, and more in some eras: `people.roles('castle')`.
+
+## An army
+
+A living person costs the processor time in every frame, so a street has about thirty. For a battle, draw everybody who looks the same together:
+
+```js no-run
+const riflemen = await people.army({ ready: 'german-rifleman', weapon: 'kar98k' }, { room: 300 })
+view.actors.add(riflemen.root)
+
+// Every frame:
+riflemen.clear()
+for (const s of soldiers) riflemen.add(s.x, 0, s.y, Math.PI / 2 - s.yaw, s.moving ? 'walk' : 'aim', s.walked)
+riflemen.show()
+```
+
+- **The poses** are `stand`, `aim`, `duck`, `prone`, `walk`, `run`, `advance` with the gun up, `attack` and `fall`. For the three that walk, the last number is
+  how far they have come. For the others it is how far through the pose they are, 0 to 1, so `add(x, 0, y, turn, 'fall', 1)` is somebody on the ground.
+- **More poses:** `poses: { cheer: [{ time: 0, act: 'cheer', at: 0 }, { time: 0, act: 'cheer', at: 0.5 }] }, moves: ['cheer']`. Each is a list of moments for `move`.
+- **A color for a team or a hit** is one more argument with `r`, `g` and `b`, such as a `THREE.Color`. Two teams can share an army.
+- **It looks like the living one** in every style, with its outline and its shadow. The poses change in steps, and nobody turns their head. Use
+  `make` for whoever comes close to the camera, and the army for the rest.
+- **Use `low` or `medium`.** An army keeps every pose as a shape of its own, about 40 of them, and the style and level it was made with. After `restyle` or
+  `setQuality` make a new one and call `dispose` on the old one.
+- **Decide who really fights.** Let the dozen soldiers near the player aim and hit. The others can fire at nothing in particular. Nobody sees the
+  difference, and the player is not shot by forty people at once.
 
 ## Hats, extras and random fighters
 
@@ -236,6 +261,34 @@ at.draw(me, Math.sin(seconds / 3) * 0.2)
 
 Give the canvas to the `hero` pane of an [item screen](rpg-and-progression.md#pack-storage-shops-and-crafting-screens).
 
+## Soldiers and their guns
+
+There are British, Soviet and German soldiers of the Cold War and before, next to the American ones:
+`british-rifleman`, `british-paratrooper`, `british-desert-gunner`, `soviet-rifleman`, `soviet-winter-gunner`, `soviet-sniper`,
+`us-infantryman-1968`, `us-infantryman-1985`, `soviet-motor-rifleman-1975`, `soviet-paratrooper-1984`, `british-infantryman-1982` and
+`west-german-1985`. Name them for `people-art`, at any quality.
+
+The new weapons are `enfield`, `sten`, `bren`, `mosin`, `mosinpu`, `ppsh`, `dp27`, `akm`, `ak74`, `ak74m`, `ak12`, `sks`, `svd`, `m16a1`,
+`m16a2`, `m4a1`, `hk416`, `scarh`, `m40`, `m107`, `mk22`, `fal`, `l85a1`, `l96`, `lw21`, `g3a3`, `gr1`, `aug`, `famas`, `qbz95`, `stinger`, `igla`,
+`zkzm` and `phasr`. `stinger` and `igla` are held and fired like a long gun. Nothing steers after them: that is for your rules.
+
+The crews of the [guns](vehicles.md#artillery) use the moves `kneel`, `kneel-work`, `stoop-work`, `sit`, `shell-carry`, `shell-load`,
+`shell-take`, `ram`, `lanyard-ready`, `lanyard` and `cover-ears`. You can give them to anybody.
+
+## Sounds
+
+`npx xcartridge sound-art ./my-game/art/sounds` copies the sounds of weapons and vehicles, about 4 MB, with `sounds.json`. It says which
+sounds belong to what. Play them with your own audio code.
+
+```js no-run
+const book = await (await fetch('./art/sounds/sounds.json')).json()
+book.weapons['mosin']                 // the name of a sound, or { use, hit, reload }
+book.vehicles.sherman                 // { idle, move, tracks, turret, fire, reload, destroyed }
+book.sounds['tank-gun']               // { files: [...], gain, near, far, from }
+```
+
+A sound has several files. Take one at random each time. All of them are CC0, and `SOURCES.txt` in the folder says where they come from.
+
 ## Sprite sheets for 2D games
 
 Anybody here can be a sprite, with any of their moves, seen from 8, 4, 2 or 1 sides. Pick somebody on the people page, press **Make sheets**, then
@@ -254,10 +307,14 @@ p.draw(pen, x, y)                                                 // x and y are
 ```
 
 - **`p.play('attack', { again: true, then: 'idle' })`** strikes once and goes back to standing. `p.done` says when a move that does not repeat is over.
+- **Events:** `p.addEventListener('strike', e => ...)` fires when the blow or shot of a move lands, so your rules can act at that moment.
+  `'finished'` fires when a move that does not repeat is over. A `Billboard` has the same two. `e.move` and `e.time` say which and when.
 - **Scale:** everybody is drawn to the same scale, so a child comes out smaller. Pick the height of a grown-up in pixels.
 - **In a 3D scene,** `const Billboard = billboards(THREE)` stands them up: `new Billboard(deputy, 'walk')` has a position and a heading like a
   3D person, and costs two triangles. Call `update(seconds, camera)` each frame.
-- **From code:** `makeSheets(people, who, { moves, directions, height, tilt })` and `zipSheets` of `sprite-maker` do what the page does, in the browser.
+- **For a crowd,** `const crowd = billboardCrowd(THREE)` draws them together: `crowd.spawn(deputy, 'walk')` gives a `Billboard`, and one
+  `crowd.update(seconds, camera)` moves everybody. 300 of them with shadows take 2 draw calls and not 600.
+- **From code:** `makeSheets(people, who, { moves, directions, height, tilt })` and `zipSheets` of `sprite-maker` do what the page does, in the browser. To make many, call them one after another. `sheets.split` names moves whose pictures are on more than one image.
 - **The licences go along:** the zip has `SOURCES.txt`. Sprites of a Meshy character are pictures of that character with its moves, so ship them with it.
 
 ## Looks and quality
@@ -297,14 +354,14 @@ await people.setQuality({ all: 'medium', hero: 'ultra', gang: 'high' })   // Fro
 - **Full-size pictures of cloth and skin** come with `high` or `ultra` for everybody. They are heavy and hardly show, so one person does not bring them.
 - **The city samples do this.** The hero and the last boss are finer than the street.
 
-A person is one draw call in every style, and two with a weapon. `people.dispose()` gives back everything.
+A person is one draw call in every style, and two with a weapon. `await people.dispose()` gives back everything.
 
 ## Licences
 
 Two licences cover these people, and both let you ship them in a game.
 
-- **Shapes and pictures** are free for any use (CC0), except those of 58 people, nine weapons and the five animals that `SOURCES.txt` names. Among them are everyday
-  people of the 1950s to today, the soldiers of the 1940s, everybody of the wasteland, the werewolves and the reapers. Use, change, share and sell
+- **Shapes and pictures** are free for any use (CC0), except those of 70 people, nine weapons and the five animals that `SOURCES.txt` names. Among them are everyday
+  people of the 1950s to today, the soldiers of the 1940s and of the Cold War, everybody of the wasteland, the werewolves and the reapers. Use, change, share and sell
   those as you like, but do not train AI models with them.
 - **Skeletons and moves of 37 ready-made people** are Meshy's, such as those of the skeletons, zombies, robots and the goose. Each has a `licence`
   line in `library/plugin.json` that names Meshy. You can use them with their own character, changed or not, in games and in packs of characters. Do

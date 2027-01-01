@@ -1,3 +1,5 @@
 vehicles     built, painted and packed in code from the real measurements for the people builder, CC0
              Use them for anything. They carry no party symbols and no unit badges.
+             The aircraft are among them, made the same way and under the same terms.
+             So are the guns, from the Middle Ages to today. Their names are the real designations, to say what they are.
 flat.js      from the people builder, MIT. See LICENSE.txt

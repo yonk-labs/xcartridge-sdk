@@ -1,9 +1,5 @@
 // @ts-nocheck
 // Copied by tools/sdk/import-maps.mjs. Do not edit: change the original and copy it again.
-// Seeded interiors: shops, restaurants, homes, hotels, offices, libraries, science labs, prisons, military facilities, factories, dungeons, sewers and caves.
-// Same map format and tile ids as the town generator, so its line of sight works in here too:
-//   floor FLOOR · wall and rock WALL · door DOOR · low furniture COVER · tall furniture TREE
-//   prison bars FENCE · water WATER · planks over it BRIDGE. `props` says what each piece is.
 import { T as t, WALKABLE as walkable, lineOfSight as sight } from './town.js';
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // turn 0..3: which way the front of a piece faces
 
@@ -165,7 +161,14 @@ function plan(W, H) {
     open = null;
     for (const [i, j] of DIRS) p.keep(x + i, y + j);
   };
-  p.spot = (type, x, y) => p.spots.push({ type, x, y });
+  // x,y reserve the same space for player placement as on older maps. Attach the
+  // marker to the actual bed or chest once all player starts have been chosen.
+  p.anchors = new Map();
+  p.spot = (type, x, y, prop) => {
+    const spot = { type, x, y };
+    p.spots.push(spot);
+    if (prop) p.anchors.set(spot, prop);
+  };
 
   // Everything you can walk to from the start. Stairs and ways out end the walk: you can't be made to cross them.
   p.reach = () => {
@@ -313,13 +316,27 @@ function light(p, o, underground) {
       }
     }
   else {
-    const lit = p.props.filter(q => q.piece === 'campfire').map(q => [q.x, q.y]), cells = [];
+    // A lamp is within seven squares only in its own bucket or a neighbouring one.
+    // Keep the two full shuffles so the order and number of dice rolls stay the same.
+    const cols = Math.ceil(p.W / 7) + 2, buckets = Array.from({ length: cols * (Math.ceil(p.H / 7) + 2) }, () => []);
+    const bucket = (x, y) => (1 + Math.floor(y / 7)) * cols + 1 + Math.floor(x / 7);
+    const add = (x, y) => buckets[bucket(x, y)].push([x, y]);
+    const lit = (x, y, radius) => {
+      const at = bucket(x, y);
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        for (const [a, b] of buckets[at + j * cols + i])
+          if ((a - x) ** 2 + (b - y) ** 2 < radius * radius && litFrom(p.tiles, a, b, x, y)) return true;
+      }
+      return false;
+    };
+    for (const q of p.props) if (q.piece === 'campfire') add(q.x, q.y);
+    const cells = [];
     p.tiles.forEach((row, y) => row.forEach((v, x) => { if (v === t.FLOOR) cells.push([x, y]); }));
     for (const [x, y] of o.shuffle(cells)) {
-      if (lit.some(([a, b]) => Math.hypot(a - x, b - y) < 5.5 && litFrom(p.tiles, a, b, x, y))) continue;
-      for (let turn = 0; turn < 4; turn++) if (p.put('sconce', x, y, turn)) { lit.push([x, y]); break; }
+      if (!DIRS.some(([i, j]) => p.at(x + i, y + j) === t.WALL) || lit(x, y, 5.5)) continue;
+      for (let turn = 0; turn < 4; turn++) if (p.put('sconce', x, y, turn)) { add(x, y); break; }
     }
-    for (const [x, y] of o.shuffle(cells)) if (!lit.some(([a, b]) => Math.hypot(a - x, b - y) < 7 && litFrom(p.tiles, a, b, x, y)) && p.put('campfire', x, y)) lit.push([x, y]); // too far from any wall
+    for (const [x, y] of o.shuffle(cells)) if (!lit(x, y, 7) && p.put('campfire', x, y)) add(x, y); // too far from any wall
   }
 }
 
@@ -756,7 +773,8 @@ const LAYOUTS = {
       if (r.type === 'study') { for (const q of ['desk', 'bookcase', 'bookcase', 'armchair', 'rug', 'cabinet']) p.against(o, r, q); continue; }
       if (r.type === 'bathroom') { for (const q of ['tub', 'toilet', 'sink']) p.against(o, r, q, 'NES'); continue; }
       const big = r === bedroom && !up ? 'bigbed' : o.pick(['bed', 'bigbed']);
-      (p.against(o, r, big, 'N') || p.against(o, r, 'bed', 'NS')) && p.spot('bed', r.x, r.y + 2);
+      const bed = p.against(o, r, big, 'N') || p.against(o, r, 'bed', 'NS');
+      if (bed) p.spot('bed', r.x, r.y + 2, bed);
       for (const q of ['wardrobe', 'chest', 'cabinet', 'rug']) p.against(o, r, q);
     }
     if (up) for (const q of ['bookcase', 'desk', 'armchair', 'chest', 'plant', ...(big ? ['sofa', 'bookcase', 'armchair', 'plant', 'piano'] : [])]) p.against(o, main, q);
@@ -829,8 +847,8 @@ const LAYOUTS = {
       for (let i = 0; i < count; i++) {
         const x = 1 + Math.round(i * wide), w = Math.round((i + 1) * wide) - Math.round(i * wide) - 1, r = p.room('guest room', x, y, w, h), top = y < hy;
         p.door(o.int(x + 1, x + w - 2), doorY);
-        p.against(o, r, w >= 5 ? 'bigbed' : 'bed', top ? 'N' : 'S') || p.against(o, r, 'bed');
-        p.spot('bed', x, y);
+        const bed = p.against(o, r, w >= 5 ? 'bigbed' : 'bed', top ? 'N' : 'S') || p.against(o, r, 'bed');
+        if (bed || !o.tidy) p.spot('bed', x, y, bed);
         for (const q of ['wardrobe', 'desk', 'rug', 'chest', 'armchair', 'plant'].slice(0, o.int(3, 6))) p.against(o, r, q);
         decorate(p, o, r);
         n++;
@@ -955,7 +973,8 @@ const LAYOUTS = {
       row(1, 4);
     }
     // The guard's desk stands in the walkway where it can see down the row.
-    if (p.put('desk', W - 4, 6, 3) || p.put('desk', W - 3, 6, 3) || p.put('desk', 1, 6, 1)) p.spot('guard', W - 3, 6);
+    const desk = p.put('desk', W - 4, 6, 3) || p.put('desk', W - 3, 6, 3) || p.put('desk', 1, 6, 1);
+    if (desk) p.spot('guard', o.tidy ? desk.x + 1 : W - 3, o.tidy ? desk.y : 6);
     for (let n = 0; n < 2; n++) p.put('reception', front.x + 1 + n * 2, fy + 1);
     p.spot('keeper', front.x + 2, fy);
     for (const q of ['rack', 'cabinet', 'bench', 'chest', 'board', 'desk']) p.against(o, front, q);
@@ -982,8 +1001,8 @@ const LAYOUTS = {
     };
     const caves = [], rooms = [];
     for (let n = 0; n < Math.round(2.4 * k ** 0.8); n++) { const c = claim('cave', o.int(5, 8), o.int(4, 6)); if (c) caves.push(c); }
-    for (let n = 0; n < Math.round(9 * k ** 0.9); n++) { const c = claim('room', o.int(2, 4), o.int(2, 3)); if (c) rooms.push(c); }
-    if (caves.length < 2 || rooms.length < 5) return null;
+    for (let n = 0; n < (o.rooms ?? Math.round(9 * k ** 0.9)); n++) { const c = claim('room', o.int(2, 4), o.int(2, 3)); if (c) rooms.push(c); }
+    if (caves.length < 2 || rooms.length < (o.rooms ?? 5)) return null;
     const nodes = [...caves, ...rooms];
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) if (!owner[y][x]) nodes.push(owner[y][x] = { kind: 'maze', cx: x, cy: y, cw: 1, ch: 1, x: at(x), y: at(y), w: 2, h: 2, links: [] });
 
@@ -1067,7 +1086,13 @@ const LAYOUTS = {
         }
         if (p.props.length === before) return null;
       } else if (r.w >= 8 && r.h >= 7 && set !== 'lab') for (const x of [r.x + 2, r.x + r.w - 3]) for (const y of [r.y + 2, r.y + r.h - 3]) p.put('pillar', x, y);
-      if (r === loot) { for (let n = 0; n < 3; n++) if (p.against(o, r, 'chest')) p.spot('loot', mx, my); p.anywhere(o, r, 'crate'); p.anywhere(o, r, 'bones'); }
+      if (r === loot) {
+        for (let n = 0; n < 3; n++) {
+          const chest = p.against(o, r, 'chest');
+          if (chest) p.spot('loot', mx, my, chest);
+        }
+        p.anywhere(o, r, 'crate'); p.anywhere(o, r, 'bones');
+      }
       if (r === last && deepest) { p.against(o, r, 'throne', 'NEW'); p.spot('boss', mx, my); p.against(o, r, 'chest'); p.anywhere(o, r, 'rug'); for (let n = 0; n < 3; n++) p.anywhere(o, r, 'bones'); }
       for (const q of FILL[r.type] || []) ['coffin', 'altar'].includes(q) ? p.anywhere(o, r, q) : p.against(o, r, q) || p.anywhere(o, r, q);
       if (![entry, loot].includes(r)) p.spot('enemy', mx, my);
@@ -1085,8 +1110,10 @@ const LAYOUTS = {
     }
     // Dead ends are worth walking down, now and then. Something prowls the longer passages.
     for (const n of nodes) if (n.kind === 'maze') {
-      if (n.links.length === 1) { const q = o.pick(['chest', 'chest', 'barrel', 'crate', 'bones', 'rubble', 'rubble']); if (p.anywhere(o, n, q) && q === 'chest') p.spot('loot', n.x, n.y); }
-      else if (o.chance(0.2)) p.anywhere(o, n, rough ? o.pick(['bones', 'rubble', 'rubble']) : 'drain');
+      if (n.links.length === 1) {
+        const prop = p.anywhere(o, n, o.pick(['chest', 'chest', 'barrel', 'crate', 'bones', 'rubble', 'rubble']));
+        if (prop?.piece === 'chest') p.spot('loot', n.x, n.y, prop);
+      } else if (o.chance(0.2)) p.anywhere(o, n, rough ? o.pick(['bones', 'rubble', 'rubble']) : 'drain');
       if (steps.get(n) > 6 && o.chance(0.05)) p.spot('enemy', n.x, n.y);
     }
     return p;
@@ -1127,8 +1154,12 @@ const LAYOUTS = {
         if (type === 'outfall chamber') { p.spot('boss', x + 1, y + 1); for (let n = 0; n < 2; n++) p.against(o, r, 'valve'); }
         const fill = { 'outfall chamber': ['pipe', 'pipe', 'chest', 'pillar', 'pillar', 'bones'], 'pump room': ['machine', 'machine', 'valve', 'valve', 'pipe', 'pipe', 'workbench'], store: ['crate', 'crate', 'barrel', 'cratestack', 'shelf', 'chest'], cistern: ['pillar', 'pillar', 'drain', 'valve'],
           'rat nest': ['bones', 'bones', 'rubble', 'sacks', 'mushrooms', 'mushrooms', 'barrel'], hideout: ['bunk', 'table', 'chair', 'chest', 'campfire', 'crate', 'rug'] }[type];
-        for (const q of fill) p.against(o, r, q) || p.anywhere(o, r, q);
-        if (['store', 'hideout'].includes(type)) p.spot('loot', x + 1, y + 1); else p.spot('enemy', x + 1, y + 1);
+        let chest;
+        for (const q of fill) {
+          const prop = p.against(o, r, q) || p.anywhere(o, r, q);
+          if (q === 'chest') chest = prop;
+        }
+        if (['store', 'hideout'].includes(type)) p.spot('loot', x + 1, y + 1, chest); else p.spot('enemy', x + 1, y + 1);
       };
     });
     const entry = p.rooms.find(r => r.type === 'entrance');
@@ -1163,10 +1194,15 @@ const LAYOUTS = {
     };
     const parts = group();
     if (parts.length === 0 || parts[0].length < 180) return null;
-    for (const cells of parts.slice(1)) {
+    // Only boundary points can be nearest. Use the original components, before
+    // tunnels change their edges, and retain iteration order and hypot tie breaks.
+    const boundary = cells => cells.filter(([x, y]) => DIRS.some(([i, j]) => rock[y + j][x + i]));
+    const edges = parts.map(boundary);
+    for (let k = 1; k < parts.length; k++) {
+      const cells = parts[k];
       if (cells.length < 14) { for (const [x, y] of cells) rock[y][x] = true; continue; }
       let best;
-      for (const a of cells) for (const b of parts[0]) { const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (!best || d < best.d) best = { a, b, d }; }
+      for (const a of edges[k]) for (const b of edges[0]) { const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (!best || d < best.d) best = { a, b, d }; }
       let [x, y] = best.a;
       while (x !== best.b[0] || y !== best.b[1]) {
         if (o.chance(0.5) && x !== best.b[0]) x += Math.sign(best.b[0] - x); else if (y !== best.b[1]) y += Math.sign(best.b[1] - y); else x += Math.sign(best.b[0] - x);
@@ -1190,7 +1226,8 @@ const LAYOUTS = {
     const [bx, by] = deep[0];
     p.rooms = [{ type: o.level ? 'deep cavern' : 'cavern', x: 1, y: 1, w: W - 2, h: H - 2 }];
     p.spot(o.level === o.levels - 1 ? 'boss' : 'enemy', bx, by);
-    p.anywhere(o, { x: Math.max(1, bx - 4), y: Math.max(1, by - 4), w: 8, h: 8 }, 'chest', 80) && p.spot('loot', bx, by);
+    const chest = p.anywhere(o, { x: Math.max(1, bx - 4), y: Math.max(1, by - 4), w: 8, h: 8 }, 'chest', 80);
+    if (chest) p.spot('loot', bx, by, chest);
     const old = ['medieval', 'castle', 'japan', 'west', 'victorian'].includes(o.era), camp = o.pick(line.slice(line.length >> 2, line.length >> 1));
     const near4 = { x: camp[0] - 2, y: camp[1] - 2, w: 5, h: 5 };
     for (const q of old ? ['campfire', 'crate', 'sacks', 'barrel'] : ['campfire', 'crate', 'crate', 'machine']) p.anywhere(o, near4, q, 60);
@@ -1416,13 +1453,27 @@ const NEEDS = {
 // Player starts, the way the town lists them: player 1 at the way in, and each after that as far as possible from the
 // ones before, so the first N are well spread for any number of players. Far means on foot, but nobody starts just behind a wall. No dice, so it never moves a seed's map.
 function starts(p, open, n) {
-  const W = p.W, ends = new Set(p.exits.map(e => e.y * W + e.x)), gap = new Map(open.map(c => [c, Infinity])), out = [];
+  const W = p.W, area = W * p.H, passable = new Uint8Array(area);
+  for (let y = 0; y < p.H; y++) for (let x = 0; x < W; x++) passable[y * W + x] = walkable.has(p.tiles[y][x]);
+  for (const e of p.exits) passable[e.y * W + e.x] = 0; // all other edge squares are walls
+  const steps = new Int32Array(area), line = new Int32Array(area), offsets = [W, 1, -W, -1];
+  const gap = new Float64Array(open.length).fill(Infinity), out = [];
   for (let next = p.start; ;) {
     out.push([next.x, next.y]); if (out.length === n) return out;
-    const steps = new Int32Array(W * p.H).fill(-1), line = [next.y * W + next.x]; steps[line[0]] = 0;
-    for (let k = 0; k < line.length; k++) for (const [i, j] of DIRS) { const m = line[k] + j * W + i; if (steps[m] < 0 && !ends.has(m) && walkable.has(p.at(m % W, Math.floor(m / W)))) { steps[m] = steps[line[k]] + 1; line.push(m); } }
-    for (const c of open) gap.set(c, Math.min(gap.get(c), steps[c.y * W + c.x], 2 * Math.hypot(c.x - next.x, c.y - next.y)));
-    next = open.reduce((a, c) => gap.get(c) > gap.get(a) ? c : a);
+    steps.fill(-1);
+    line[0] = next.y * W + next.x; steps[line[0]] = 0;
+    for (let k = 0, end = 1; k < end; k++) for (const offset of offsets) {
+      const m = line[k] + offset;
+      if (passable[m] && steps[m] < 0) { steps[m] = steps[line[k]] + 1; line[end++] = m; }
+    }
+    // Ties go to the first square in the original flood order.
+    let best = 0;
+    for (let i = 0; i < open.length; i++) {
+      const c = open[i];
+      gap[i] = Math.min(gap[i], steps[c.y * W + c.x], 2 * Math.hypot(c.x - next.x, c.y - next.y));
+      if (gap[i] > gap[best]) best = i;
+    }
+    next = open[best];
   }
 }
 
@@ -1439,7 +1490,7 @@ function faults(p, o) {
   for (const e of p.exits) if (p.view(e.stand.x, e.stand.y, e.stand.turn) < 4) bad.push(`view from ${e.to}`);
   const want = [o.level === 0 && 'out', o.level > 0 && o.level - 1, o.level < o.levels - 1 && o.level + 1].filter(v => v !== false);
   for (const to of want) if (!p.exits.some(e => e.to === to)) bad.push(`no way to ${to}`);
-  if (o.kind === 'home' && o.level === 0) for (const q of ['stove', 'table', 'lowtable']) if (q === 'stove' && !p.props.some(z => z.piece === q)) bad.push('no stove');
+  if (o.kind === 'home' && o.level === 0 && !p.props.some(z => z.piece === 'stove')) bad.push('no stove');
   if (o.kind === 'home' && o.level === 0 && !p.props.some(z => ['table', 'lowtable'].includes(z.piece))) bad.push('no table');
   if (o.kind === 'hotel' && o.level === 0 && !p.props.some(z => z.piece === 'reception')) bad.push('no desk');
   if (o.kind === 'hotel' && o.level > 0 && p.guest < 4) bad.push('too few rooms');
@@ -1480,7 +1531,71 @@ const whole = seed => Number.isSafeInteger(Math.trunc(+seed)) && seed !== '' ? M
 // The town's own names for its drawn eras: comic, comicmedieval, comicfuture, cel (its 1980s cartoon, the same city as comic) and toon.
 const drawnEra = era => /^comic/.test(era) ? [era.slice(5) || 'seventies', 'comic'] : era === 'cel' ? ['seventies', 'cel'] : era === 'toon' ? ['modern', 'toon'] : null;
 const STANDING = ['enemy', 'guard', 'keeper', 'shooter'];
-function interior({ kind, era, size, seed = 1, level = 0, name, art } = {}) {
+// Reserve spots and place players in the original order. Retry a crowded layout
+// if it cannot fit everyone on distinct, reachable squares.
+function placePlayers(p, kind, size, reached, all) {
+  // Whoever stands, and loot outside a chest, moves off boulders, tables and stairs to the nearest open floor. Chairs and beds keep their spots.
+  const W = p.W, key = c => c.y * W + c.x;
+  const standing = s => STANDING.includes(s.type) || (s.type === 'boss' && UNDERGROUND.includes(kind));
+  const stairs = new Set(), chests = new Set();
+  for (const q of p.props) {
+    if (q.piece === 'chest') chests.add(key(q));
+    if (q.piece === 'stairsup' || q.piece === 'stairsdown')
+      for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) stairs.add(y * W + x);
+  }
+  const free = c => reached.has(key(c)) && p.at(c.x, c.y) !== t.DOOR && !stairs.has(key(c));
+  const clear = all.filter(c => p.at(c.x, c.y) === t.FLOOR && free(c) && !p.exits.some(e => e.x === c.x && e.y === c.y));
+  const move = (s, taken) => {
+    let best, distance = Infinity;
+    for (const c of clear) {
+      if (taken.has(key(c)) || key(c) === key(p.start)) continue;
+      const d = Math.hypot(c.x - s.x, c.y - s.y);
+      if (d < distance) { distance = d; best = c; }
+    }
+    if (!best) return false;
+    s.x = best.x; s.y = best.y;
+    return true;
+  };
+  for (const s of p.spots) if ((standing(s) || (s.type === 'loot' && !chests.has(key(s)))) && !free(s)) {
+    if (!move(s, new Set(p.spots.map(key)))) return null;
+  }
+  // Players stand on open floor: not in a doorway, on furniture, or where someone else is.
+  const taken = new Set(p.spots.map(key));
+  for (const q of p.props) if (!['flat', 'wall', 'ceiling'].includes(PIECES[q.piece][2])) for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) taken.add(y * W + x);
+  const open = clear.filter(c => !taken.has(key(c)) && key(c) !== key(p.start));
+  if (open.length < PLAYERS[size] - 1) return null;
+  const players = starts(p, open, PLAYERS[size]);
+
+  // Leave the boss in place and move any extra occupants, without rolling
+  // more dice or displacing a player. Beds and chests are already solid.
+  for (const [s, prop] of p.anchors) { s.x = prop.x; s.y = prop.y; }
+  const occupied = new Set(players.map(([x, y]) => y * W + x));
+  const reserved = new Set([...occupied, ...p.spots.map(key)]);
+  for (const s of p.spots) {
+    if (occupied.has(key(s)) && (standing(s) || s.type === 'loot')) {
+      if (!move(s, reserved)) return null;
+      reserved.add(key(s));
+    }
+    occupied.add(key(s));
+  }
+  return players;
+}
+
+function releasedPlayers(p, kind, size, reached, all) {
+  const W = p.W;
+  const on = (s, names) => p.props.some(q => names.includes(q.piece) && s.x >= q.x && s.x < q.x + q.w && s.y >= q.y && s.y < q.y + q.h);
+  const free = new Set(all.filter(c => p.at(c.x, c.y) !== t.DOOR && !on(c, ['stairsup', 'stairsdown'])).map(c => c.y * W + c.x));
+  const clear = all.filter(c => p.at(c.x, c.y) === t.FLOOR && free.has(c.y * W + c.x) && !p.exits.some(e => e.x === c.x && e.y === c.y));
+  for (const s of p.spots) if ((STANDING.includes(s.type) || (s.type === 'boss' && UNDERGROUND.includes(kind)) || (s.type === 'loot' && !on(s, ['chest']))) && !free.has(s.y * W + s.x)) {
+    const taken = new Set(p.spots.map(q => q.y * W + q.x)), to = clear.filter(c => !taken.has(c.y * W + c.x)).reduce((a, c) => Math.hypot(c.x - s.x, c.y - s.y) < Math.hypot(a.x - s.x, a.y - s.y) ? c : a);
+    s.x = to.x; s.y = to.y;
+  }
+  const taken = new Set(p.spots.map(s => s.y * W + s.x));
+  for (const q of p.props) if (!['flat', 'wall', 'ceiling'].includes(PIECES[q.piece][2])) for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) taken.add(y * W + x);
+  return starts(p, clear.filter(c => !taken.has(c.y * W + c.x)), PLAYERS[size]);
+}
+
+function interior({ kind, era, size, seed = 1, level = 0, name, art, rooms, floors, tidy } = {}) {
   seed = whole(seed);
   if (drawnEra(era)) [era, art] = drawnEra(era);
   art = known(art, ARTS); // Drawing never changes the layout.
@@ -1499,11 +1614,16 @@ function interior({ kind, era, size, seed = 1, level = 0, name, art } = {}) {
     name = b.pick(names.slice(0, -1)); if (dice(seed, base, size, 'clothes').int(1, names.length) === 1) name = names.at(-1);
   }
   name ||= names ? b.pick(names) : kind[0].toUpperCase() + kind.slice(1);
-  const [, , , , low = 1, high = 1] = SIZES[kind][size], levels = b.int(low, high);
+  const [, , , , low = 1, high = 1] = SIZES[kind][size], levels = floors ?? b.int(low, high);
+  if (floors !== undefined && (kind !== 'dungeon' || !Number.isInteger(floors) || floors < 1 || floors > 5))
+    throw Error('Choose 1 to 5 dungeon floors');
+  const maxRooms = { small: 7, medium: 12, large: 22 }[size];
+  if (rooms !== undefined && (kind !== 'dungeon' || !Number.isInteger(rooms) || rooms < 5 || rooms > maxRooms))
+    throw Error(`Choose 5 to ${maxRooms} built rooms for a ${size} dungeon`);
   level = Math.max(0, Math.min(levels - 1, Math.trunc(+level) || 0));
   for (let attempt = 0; attempt < 200; attempt++) {
     // o.b gives the same answers on every floor (building size, stairs); the rest differ per floor.
-    const o = { ...dice(seed, kind, base, size, level, attempt), b: dice(seed, kind, base, size, 'building', attempt >> 4), kind, era: base, mainstreet: era === 'mainstreet', size, name: trade(era, name), level, levels };
+    const o = { ...dice(seed, kind, base, size, level, attempt), b: dice(seed, kind, base, size, 'building', attempt >> 4), kind, rooms, tidy, era: base, mainstreet: era === 'mainstreet', size, name: trade(era, name), level, levels };
     if (kind === 'military' && !names.includes(o.name)) o.name = 'Command HQ'; // custom labels use the HQ layout
     const p = (byName(LAYOUTS, o) || LAYOUTS[kind])(o);
     if (!p || !p.start || faults(p, o).length) continue;
@@ -1520,19 +1640,10 @@ function interior({ kind, era, size, seed = 1, level = 0, name, art } = {}) {
     const reached = p.reach();
     if (p.roomTargets && !p.roomTargets.every(reached.has)) continue;
     const all = reached.line.map(n => ({ x: n % W, y: Math.floor(n / W) })), far = all.filter(c => p.at(c.x, c.y) === t.FLOOR && !p.exits.some(e => e.x === c.x && e.y === c.y)).reduce((a, c) => Math.hypot(c.x - p.start.x, c.y - p.start.y) > Math.hypot(a.x - p.start.x, a.y - p.start.y) ? c : a, p.start);
-    // Whoever stands, and loot outside a chest, moves off boulders, tables and stairs to the nearest open floor. Chairs and beds keep their spots.
-    const on = (s, names) => p.props.some(q => names.includes(q.piece) && s.x >= q.x && s.x < q.x + q.w && s.y >= q.y && s.y < q.y + q.h);
-    const free = new Set(all.filter(c => p.at(c.x, c.y) !== t.DOOR && !on(c, ['stairsup', 'stairsdown'])).map(c => c.y * W + c.x));
-    const clear = all.filter(c => p.at(c.x, c.y) === t.FLOOR && free.has(c.y * W + c.x) && !p.exits.some(e => e.x === c.x && e.y === c.y));
-    for (const s of p.spots) if ((STANDING.includes(s.type) || (s.type === 'boss' && UNDERGROUND.includes(kind)) || (s.type === 'loot' && !on(s, ['chest']))) && !free.has(s.y * W + s.x)) {
-      const taken = new Set(p.spots.map(q => q.y * W + q.x)), to = clear.filter(c => !taken.has(c.y * W + c.x)).reduce((a, c) => Math.hypot(c.x - s.x, c.y - s.y) < Math.hypot(a.x - s.x, a.y - s.y) ? c : a);
-      s.x = to.x; s.y = to.y;
-    }
-    // Players stand on open floor: not in a doorway, on furniture, or where someone else is.
-    const taken = new Set(p.spots.map(s => s.y * W + s.x));
-    for (const q of p.props) if (!['flat', 'wall', 'ceiling'].includes(PIECES[q.piece][2])) for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) taken.add(y * W + x);
+    const players = (tidy ? placePlayers : releasedPlayers)(p, kind, size, reached, all);
+    if (!players) continue;
     return { seed, era, kind, size, name, level, levels, attempt, underground: UNDERGROUND.includes(kind), width: W, height: p.H, tiles: p.tiles, buildings: [], rooms: p.rooms, props: p.props, exits: p.exits, spots: p.spots, start: p.start,
-      spawns: { A: near(p.start, 4), B: near(far, 4) }, players: starts(p, clear.filter(c => !taken.has(c.y * W + c.x)), PLAYERS[size]), ...(p.deck && { deck: p.deck }), ...(ARTS.indexOf(art) > 0 && { art }) };
+      spawns: { A: near(p.start, 4), B: near(far, 4) }, players, ...(p.deck && { deck: p.deck }), ...(ARTS.indexOf(art) > 0 && { art }) };
   }
   throw new Error(`no layout for ${kind}/${era}/${seed}/${level}`);
 }
@@ -1541,7 +1652,13 @@ function interior({ kind, era, size, seed = 1, level = 0, name, art } = {}) {
 // the line slopes: walls stop it, so does tall furniture in its way, and so does the deck itself where the line passes through its floor.
 const EYES = 1.3, TALL = 2.4;
 function sees(map, a, b) {
-  const { deck } = map; if (!a[2] === !b[2]) return sight(a[2] ? { tiles: deck.tiles } : map, a[0], a[1], b[0], b[1]);
+  const { deck, width, height } = map;
+  if ((a[2] || b[2]) && !deck) return false;
+  for (const [x, y] of [a, b]) if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= width || y < 0 || y >= height) return false;
+  // Use the containing squares, including with older town copies that expect integers.
+  if (!Number.isInteger(a[0]) || !Number.isInteger(a[1])) a = [Math.floor(a[0]), Math.floor(a[1]), a[2]];
+  if (!Number.isInteger(b[0]) || !Number.isInteger(b[1])) b = [Math.floor(b[0]), Math.floor(b[1]), b[2]];
+  if (!!a[2] === !!b[2]) return sight(a[2] ? { tiles: deck.tiles, width, height } : map, a[0], a[1], b[0], b[1]);
   const [up, low] = a[2] ? [a, b] : [b, a], dx = low[0] - up[0], dy = low[1] - up[1], steps = Math.ceil(Math.hypot(dx, dy) * 4);
   for (let n = 1; n < steps; n++) {
     const f = n / steps, h = deck.height * (1 - f) + EYES, x = Math.floor(up[0] + 0.5 + dx * f), y = Math.floor(up[1] + 0.5 + dy * f), above = h > deck.height, v = (above ? deck : map).tiles[y][x];
@@ -1551,4 +1668,442 @@ function sees(map, a, b) {
   return steps > 0;
 }
 
-export { interior, sees, litFrom, PIECES, NAMES, KINDS, ERA_LIST, SIZE_LIST, ARTS, drawnEra, period, trade, DIRS };
+// The renderer and game metadata use the same door kinds and wall direction.
+function doorFrame(map, x, y) {
+  const out = map.exits.some(e => e.x === x && e.y === y && e.to === 'out');
+  const bars = DIRS.some(([i, j]) => map.tiles[y + j]?.[x + i] === t.FENCE);
+  const wide = [map.tiles[y][x - 1], map.tiles[y][x + 1]].every(v => v === t.WALL || v === t.FENCE || v === t.DOOR);
+  return { kind: out ? 'out' : bars ? 'bars' : 'plain', axis: wide ? 'x' : 'y' };
+}
+
+const api = { interior, dice, sees, doorFrame, litFrom, PIECES, NAMES, KINDS, ERAS: ERA_LIST, SIZES: SIZE_LIST, ARTS, drawnEra, period, trade, DIRS };
+const townRules = { T: t, WALKABLE: walkable };
+const { path, navigation, bundle, journey, design, closed, interact } = (({ DIRS, PIECES, doorFrame, interior, dice }, { T, WALKABLE }) => {
+  // Each layer occupies one contiguous range. Only a real flight joins the two.
+  function board(map, blocked, all = false) {
+    const { width: w, height: h, deck } = map, area = w * h, count = deck ? area * 2 : area;
+    const key = (x, y, up = false) => x + y * w + (up ? area : 0);
+    const point = n => n >= area ? [n % w, Math.floor((n - area) / w), true] : [n % w, Math.floor(n / w)];
+    const cell = p => {
+      if (!Array.isArray(p) || p.length > 3) return -1;
+      const [x, y, up = false] = p;
+      if (typeof up !== 'boolean' || !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h || (up && !deck)) return -1;
+      return key(x, y, up);
+    };
+    const ends = new Set(map.exits.map(e => key(e.x, e.y))), flights = new Map(), stairs = [];
+    const gates = new Set();
+    if (!all) for (const e of map.events || []) if (isGate(e)) gates.add(key(e.x, e.y));
+    const open = n => {
+      if (n < 0 || n >= count || gates.has(n)) return false;
+      const up = n >= area, x = n % w, y = Math.floor((n % area) / w);
+      return WALKABLE.has((up ? deck : map).tiles[y][x]) && !blocked?.(x, y, up);
+    };
+    for (const s of deck?.stairs || []) {
+      const [i, j] = DIRS[s.turn], lanes = [];
+      for (let k = 0; k < (i ? s.h : s.w); k++) {
+        const dx = Math.abs(j) * k, dy = Math.abs(i) * k;
+        const foot = [s.foot.x + dx, s.foot.y + dy], head = [s.head.x + dx, s.head.y + dy, true];
+        const a = cell(foot), b = cell(head);
+        if (!open(a) || !open(b)) continue;
+        for (const [from, to] of [[a, b], [b, a]]) {
+          if (!flights.has(from)) flights.set(from, []);
+          flights.get(from).push(to);
+        }
+        lanes.push({ foot, head });
+      }
+      stairs.push({ ...s, foot: { ...s.foot }, head: { ...s.head }, lanes });
+    }
+    function neighbours(n, visit) {
+      const x = n % w, y = Math.floor((n % area) / w);
+      if (y + 1 < h) visit(n + w);
+      if (x + 1 < w) visit(n + 1);
+      if (y) visit(n - w);
+      if (x) visit(n - 1);
+    }
+    // Exits are destinations. Walking across one would change the floor.
+    function search(start, goal = -1) {
+      const previous = new Int32Array(count).fill(-1), distance = new Int32Array(count).fill(-1);
+      const queue = new Int32Array(count);
+      let end = 0, current = start;
+      function visit(n) {
+        if (distance[n] !== -1 || !open(n)) return;
+        previous[n] = current;
+        distance[n] = distance[current] + 1;
+        queue[end++] = n;
+      }
+      if (open(start)) {
+        distance[start] = 0;
+        queue[end++] = start;
+      }
+      for (let k = 0; k < end; k++) {
+        current = queue[k];
+        if (current === goal) break;
+        if (current !== start && ends.has(current)) continue;
+        neighbours(current, visit);
+        flights.get(current)?.forEach(visit);
+      }
+      return { previous, distance };
+    }
+    return { count, key, point, cell, open, ends, stairs, neighbours, search };
+  }
+
+  // Shortest four-way route including both endpoints. A flight costs one move.
+  function path(map, from, to, { blocked } = {}) {
+    const b = board(map, blocked), start = b.cell(from), goal = b.cell(to);
+    if (start < 0 || goal < 0 || !b.open(goal)) return null;
+    const { previous, distance } = b.search(start, goal);
+    if (distance[goal] < 0) return null;
+    const route = [];
+    for (let n = goal; ; n = previous[n]) {
+      route.push(b.point(n));
+      if (n === start) return route.reverse();
+    }
+  }
+
+  // A named rectangle may overlap another, contain walls or have separate
+  // walkable parts. Flood those parts individually, including unnamed passages.
+  function navigation(map) {
+    const { count, key, point, cell, open, ends, stairs, neighbours, search } = board(map, null, true);
+    const { distance } = search(key(map.start.x, map.start.y));
+    const id = (type, q, up = false) => [map.level, up ? 'deck' : 'floor', type, q.x, q.y].join('/');
+    const owner = new Int32Array(count).fill(-1), areas = [], at = new Array(count);
+    const rooms = map.rooms.map((r, index) => {
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+        const n = key(x, y), other = map.rooms[owner[n]];
+        if (!other || r.w * r.h < other.w * other.h) owner[n] = index;
+      }
+      return { ...r, id: id('room', r) + '/' + r.w + 'x' + r.h, areas: [], distance: null };
+    });
+    const doors = [], doorAt = new Map();
+    map.tiles.forEach((row, y) => row.forEach((v, x) => {
+      if (v !== T.DOOR) return;
+      const door = { id: id('door', { x, y }), x, y, ...doorFrame(map, x, y), areas: [] };
+      if (map.events) door.closed = closed(map, x, y);
+      doors.push(door);
+      doorAt.set(key(x, y), door);
+    }));
+    // A door gets its own node. Games can lock it by excluding that node.
+    for (let n = 0; n < count; n++) {
+      if (at[n] || !open(n) || ends.has(n)) continue;
+      const [x, y, up = false] = point(n), door = doorAt.get(n);
+      const room = !door && rooms[owner[n]];
+      const area = { id: id('area', { x, y }, up), room: room?.id || null, door: door?.id || null,
+        up, entry: null, distance: null, links: [] };
+      at[n] = area;
+      areas.push(area);
+      const line = [n];
+      for (const m of line) {
+        if (distance[m] >= 0 && (area.distance === null || distance[m] < area.distance)) {
+          area.entry = point(m);
+          area.distance = distance[m];
+        }
+        if (!door) neighbours(m, next => {
+          if (at[next] || owner[next] !== owner[n] || doorAt.has(next) || ends.has(next) || !open(next)) return;
+          at[next] = area;
+          line.push(next);
+        });
+      }
+      if (room) {
+        room.areas.push(area.id);
+        if (area.distance !== null && (room.distance === null || room.distance > area.distance)) room.distance = area.distance;
+      }
+    }
+    const link = (a, b) => { if (a && b && a !== b && !a.links.includes(b.id)) a.links.push(b.id); };
+    at.forEach((area, n) => neighbours(n, m => link(area, at[m])));
+    for (const [n, door] of doorAt) {
+      neighbours(n, m => { if (at[m] && !door.areas.includes(at[m].id)) door.areas.push(at[m].id); });
+    }
+    for (const s of stairs) {
+      s.id = id('flight', s);
+      for (const { foot, head } of s.lanes) {
+        const a = at[cell(foot)], b = at[cell(head)];
+        link(a, b); link(b, a);
+      }
+    }
+    const exits = map.exits.map(e => ({ ...e, stand: { ...e.stand }, id: id('exit', e), area: at[key(e.stand.x, e.stand.y)]?.id || null,
+      door: doorAt.get(key(e.x, e.y))?.id || null }));
+    const props = [], spots = [];
+    for (const layer of [map, map.deck]) {
+      if (!layer) continue;
+      const up = layer !== map, solid = new Map();
+      for (const q of layer.props) {
+        const type = PIECES[q.piece][2], approaches = new Set();
+        const prop = { ...q, id: id('prop', q, up) + '/' + q.piece + '/' + q.turn, up, class: type, approaches: [] };
+        const add = n => { if (at[n] && distance[n] >= 0) approaches.add(n); };
+        for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) {
+          const n = key(x, y, up);
+          if (type === 'low' || type === 'tall' || type === 'stairs') solid.set(n, prop);
+          if (at[n]) add(n);
+          else neighbours(n, add);
+        }
+        prop.approaches = [...approaches].sort((a, b) => distance[a] - distance[b]).map(point);
+        props.push(prop);
+      }
+      for (const s of layer.spots) {
+        const n = key(s.x, s.y, up), prop = solid.get(n);
+        const target = at[n] && distance[n] >= 0 ? point(n) : prop?.approaches[0] || null;
+        spots.push({ ...s, id: id('spot', s, up) + '/' + s.type, up, prop: prop?.id || null,
+          room: rooms[owner[n]]?.id || null, target, distance: target ? distance[cell(target)] : null });
+      }
+    }
+    return { version: 1, rooms, areas, doors, exits, stairs, props, spots };
+  }
+  // Each generated place has one pair of stairs between consecutive floors.
+  // Taking a detour to another floor can only return through the same pair.
+  function journey(game, from, to, { blocked } = {}) {
+    const locate = p => Array.isArray(p) && Number.isInteger(p[0]) && game.floors.find(f => f.level === p[0]);
+    let floor = locate(from);
+    const goal = locate(to);
+    if (!floor || !goal) return null;
+    const route = [], step = Math.sign(goal.level - floor.level);
+    let start = from.slice(1);
+    for (;;) {
+      const here = floor.level, next = here + step;
+      const exit = floor !== goal && floor.exits.find(e => e.to === next);
+      if (floor !== goal && !exit) return null;
+      const segment = path(floor, start, exit ? [exit.x, exit.y] : to.slice(1),
+        { blocked: blocked && ((...p) => blocked(...p, here)) });
+      if (!segment) return null;
+      for (const p of segment) route.push([here, ...p]);
+      if (!exit) return route;
+      floor = game.floors.find(f => f.level === next);
+      const arrival = floor?.exits.find(e => e.to === here)?.stand;
+      if (!arrival) return null;
+      start = [arrival.x, arrival.y];
+    }
+  }
+
+  // Rotate a newly generated building a quarter turn clockwise. Turn 0 faces down.
+  function rotate(map) {
+    const { width: w, height: h } = map;
+    const grid = rows => Array.from({ length: w }, (_, y) => Array.from({ length: h }, (_, x) => rows[h - x - 1][y]));
+    const spin = q => {
+      [q.x, q.y] = [h - q.y - (q.h || 1), q.x];
+      if (q.w) [q.w, q.h] = [q.h, q.w];
+      if (q.turn !== undefined) q.turn = (q.turn + 3) % 4;
+    };
+    for (const layer of [map, map.deck]) if (layer) {
+      layer.tiles = grid(layer.tiles);
+      for (const q of [...layer.props, ...layer.spots]) spin(q);
+    }
+    for (const s of map.deck?.stairs || []) {
+      spin(s);
+      // The canonical lane is always the leftmost or topmost.
+      const [i, j] = DIRS[s.turn];
+      s.foot = { x: s.x + (i > 0 ? s.w : i), y: s.y + (j > 0 ? s.h : j) };
+      s.head = { x: s.x + (i < 0 ? s.w : -i), y: s.y + (j < 0 ? s.h : -j) };
+    }
+    for (const r of map.rooms) spin(r);
+    for (const e of map.exits) spin(e);
+    for (const p of new Set([map.start, ...map.exits.map(e => e.stand)])) spin(p);
+    for (const p of new Set([...map.players, ...map.spawns.A, ...map.spawns.B])) [p[0], p[1]] = [h - p[1] - 1, p[0]];
+    map.width = h; map.height = w;
+  }
+
+  function design(options = {}) {
+    const map = interior(options);
+    const { entrance = 'S', locks = 0, secret = false, traps = 0, enemies } = options;
+    const turns = 'SWNE'.indexOf(entrance);
+    if (turns < 0 || entrance.length !== 1 || (turns && ['cave', 'dungeon', 'sewer'].includes(map.kind))) throw Error('Choose a building for a compass entrance');
+    for (let i = 0; i < turns; i++) rotate(map);
+    if (!locks && !secret && !traps && enemies === undefined) return map;
+    if (map.kind !== 'dungeon') throw Error('Choose Dungeon for encounter controls');
+    for (const [n, limit] of [[locks, 12], [traps, 100], [enemies ?? 0, 100]])
+      if (!Number.isInteger(n) || n < 0 || n > limit) throw Error('Encounter count out of range');
+    const events = map.events = [], width = map.width, index = (x, y) => x + y * width;
+    const reserved = new Set(map.players.map(([x, y]) => index(x, y)));
+    for (const e of map.exits) for (const q of [e, e.stand]) reserved.add(index(q.x, q.y));
+    for (const p of map.props) if (PIECES[p.piece][2] === 'stairs')
+      for (let x = p.x; x < p.x + p.w; x++) for (let y = p.y; y < p.y + p.h; y++) reserved.add(index(x, y));
+    if (enemies !== undefined) map.spots = map.spots.filter(s => s.type !== 'enemy');
+    for (const s of map.spots) reserved.add(index(s.x, s.y));
+    const random = dice(map.seed, map.level, 'adventure');
+    // Hide every threshold of one optional room. Never hide the only way to the next floor.
+    if (secret) {
+      for (const r of random.shuffle(map.rooms)) {
+        if (r.wild || ['entrance', 'stair hall', 'boss lair'].includes(r.type)) continue;
+        const gates = [];
+        for (const [i, j] of DIRS) for (let k = 0; k < (i ? r.h : r.w); k++) {
+          const x = r.x + (i ? i > 0 ? r.w : -1 : k), y = r.y + (j ? j > 0 ? r.h : -1 : k);
+          if (WALKABLE.has(map.tiles[y][x]) && WALKABLE.has(map.tiles[y - j][x - i])) gates.push({ type: 'secret', x, y });
+        }
+        if (!gates.length || gates.some(g => reserved.has(index(g.x, g.y)))) continue;
+        const b = board(map, (x, y) => gates.some(g => g.x === x && g.y === y));
+        const { distance } = b.search(b.cell(map.players[0]));
+        if (map.exits.some(e => distance[index(e.x, e.y)] < 0)) continue;
+        r.secret = true;
+        for (const g of gates) { map.tiles[g.y][g.x] = T.DOOR; events.push(g); reserved.add(index(g.x, g.y)); }
+        break;
+      }
+      if (!events.length) throw Error('No optional room to hide on this floor. Try a different seed.');
+    }
+    const doors = [], free = [];
+    map.tiles.forEach((row, y) => row.forEach((v, x) => {
+      if (reserved.has(index(x, y))) return;
+      if (v === T.DOOR) doors.push({ x, y });
+      if (v === T.FLOOR) free.push({ x, y });
+    }));
+    if (doors.length < locks) throw Error('Too few doors for that many locks');
+    for (const q of random.shuffle(doors).slice(0, locks)) events.push({ type: 'lock', ...q });
+    const b = board(map), { distance } = b.search(b.cell(map.players[0]));
+    const pool = random.shuffle(free);
+    if (locks) {
+      const i = pool.findIndex(q => distance[index(q.x, q.y)] > 1);
+      if (i < 0) throw Error('No reachable key location');
+      events.push({ type: 'key', ...pool.splice(i, 1)[0] });
+    }
+    if (pool.length < traps + (enemies || 0)) throw Error('Too few free squares');
+    for (let i = 0; i < traps; i++) events.push({ type: 'trap', ...pool.pop() });
+    for (let i = 0; i < enemies; i++) map.spots.push({ type: 'enemy', ...pool.pop() });
+    return map;
+  }
+
+  const isGate = e => !e.used && (e.type === 'lock' || e.type === 'secret');
+  function closed(map, x, y) {
+    return !!map.events?.some(e => isGate(e) && e.x === x && e.y === y);
+  }
+  // Pickups and traps fire on entry. Deliberate searches reveal adjacent secret doors.
+  function interact(map, at, search = false) {
+    if (!map.events || !Array.isArray(at) || at[2]) return null;
+    const [x, y] = at;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !WALKABLE.has(map.tiles[y]?.[x]) || closed(map, x, y)) return null;
+    const event = map.events.find(e => !e.used && (search ?
+      e.type === 'secret' && Math.abs(e.x - x) + Math.abs(e.y - y) === 1 :
+      ['key', 'trap'].includes(e.type) && e.x === x && e.y === y));
+    if (!event) return null;
+    event.used = true;
+    if (event.type === 'key') for (const e of map.events) if (e.type === 'lock') e.used = true;
+    if (map.navigation) map.navigation = navigation(map);
+    return event;
+  }
+
+  // Replay the original options on every floor. Filling in random choices from
+  // the first result would change how many rolls the generator makes.
+  function bundle(options = {}) {
+    const floors = [];
+    do {
+      const floor = design({ ...options, level: floors.length });
+      for (const k of ['surface', 'light']) if (options[k] !== undefined) floor[k] = options[k];
+      floor.navigation = navigation(floor);
+      floors.push(floor);
+    } while (floors.length < floors[0].levels);
+    return { format: 'indoors', version: 1, tileNames: Object.keys(T), floors };
+  }
+  return { path, navigation, bundle, journey, design, closed, interact };
+})(api, townRules);
+const { readGame } = (({ KINDS, SIZES, ERAS, ARTS, PIECES, NAMES, navigation, path }, { T, WALKABLE }, looks) => {
+  const tiles = new Set([T.WALL, T.FLOOR, T.DOOR, T.COVER, T.TREE, T.FENCE, T.WATER, T.BRIDGE]);
+  const int = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  const word = v => typeof v === 'string' && v.length > 0 && v.length <= 256 && !Object.hasOwn(Object.prototype, v);
+  function check(ok, why) { if (!ok) throw Error(why); }
+  function list(a, max, name) {
+    check(Array.isArray(a) && a.length <= max, 'Invalid ' + name);
+    return a;
+  }
+  function validate(m) {
+    const { width: w, height: h, level, levels, kind, era } = m;
+    check(int(w, 3, 192) && int(h, 3, 192), 'Invalid dimensions');
+    check(int(levels, 1, 16) && int(level, 0, levels - 1), 'Invalid floor number');
+    check(KINDS.includes(kind) && ERAS.includes(era) && SIZES.includes(m.size) && word(m.name) &&
+      Number.isFinite(m.seed) && (kind !== 'factory' || Object.hasOwn(NAMES.factory, era)), 'Invalid place');
+    check((m.art === undefined || ARTS.includes(m.art)) &&
+      [m.surface, m.light].every((s, i) => s === undefined || s === '' || (word(s) && Object.hasOwn(i ? looks.LAMPS : looks.SURFACES, s))), 'Invalid art, surface or light');
+    const point = q => q && int(q.x, 0, w - 1) && int(q.y, 0, h - 1);
+    const rect = q => point(q) && int(q.w, 1, w - q.x) && int(q.h, 1, h - q.y);
+    const stand = q => point(q) && int(q.turn, 0, 3) && WALKABLE.has(m.tiles[q.y][q.x]);
+    const shape = (q, piece) => {
+      if (!rect(q) || !int(q.turn, 0, 3) || !word(piece) || !Object.hasOwn(PIECES, piece)) return false;
+      const [a, b] = PIECES[piece];
+      return piece === 'crane' || (q.w === (q.turn % 2 ? b : a) && q.h === (q.turn % 2 ? a : b));
+    };
+    for (const layer of [m, ...(m.deck ? [m.deck] : [])]) {
+      check(list(layer.tiles, h, 'rows').length === h && layer.tiles.every((row, y) =>
+        Array.isArray(row) && row.length === w && row.every((v, x) => tiles.has(v) &&
+          (x && y && x < w - 1 && y < h - 1 || v === T.WALL || v === T.DOOR))), 'Invalid tiles or open map edge');
+      const occupied = new Set();
+      for (const q of list(layer.props, 5000, 'props')) {
+        check(shape(q, q.piece), 'Unknown or invalid prop');
+        const type = PIECES[q.piece][2];
+        if (type !== 'low' && type !== 'tall') continue;
+        for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) {
+          check(!occupied.has(x + y * w) && layer.tiles[y][x] === (type === 'low' ? T.COVER : T.TREE), 'Furniture and collision disagree');
+          occupied.add(x + y * w);
+        }
+      }
+      for (const q of list(layer.spots, 2048, 'spots')) check(point(q) && word(q.type), 'Invalid spot');
+    }
+    check(!m.deck || typeof m.deck === 'object', 'Invalid deck');
+    if (m.deck) {
+      check(kind === 'factory' && m.deck.height === 4, 'Invalid deck');
+      const parts = m.props.filter(p => p.piece === 'catstairs');
+      check(parts.length && list(m.deck.stairs, 32, 'flights').length === parts.length, 'Missing stair');
+      for (const s of m.deck.stairs) {
+        check(shape(s, 'catstairs') && point(s.foot) && point(s.head) &&
+          parts.some(q => q.turn === s.turn && q.x === s.x && q.y === s.y), 'Invalid stair');
+        const [a, b] = s.turn % 2 ? ['x', 'y'] : ['y', 'x'];
+        const sign = s.turn < 2 ? 1 : -1;
+        check(s.foot[b] === s[b] && s.head[b] === s[b] && s.foot[a] - s.head[a] === 6 * sign &&
+          Math.min(s.foot[a], s.head[a]) === s[a] - 1, 'Invalid flight endpoints');
+      }
+    }
+    let area = 0;
+    for (const r of list(m.rooms, 512, 'rooms')) {
+      check(rect(r) && word(r.type) && (area += r.w * r.h) <= 8 * w * h, 'Invalid room');
+      if (r.wild) check(r.x && r.y && r.x + r.w < w && r.y + r.h < h, 'Cavern on edge');
+    }
+    check(stand(m.start), 'Invalid start');
+    for (const group of [m.players, m.spawns?.A, m.spawns?.B]) {
+      check(list(group, 16, 'starts').length, 'Missing starts');
+      for (const p of group) check(Array.isArray(p) && p.length === 2 && point({ x: p[0], y: p[1] }) &&
+        WALKABLE.has(m.tiles[p[1]][p[0]]), 'Invalid spawn');
+    }
+    check(m.start.x === m.players[0][0] && m.start.y === m.players[0][1], 'Player 1 must match start');
+    const ways = new Set();
+    for (const e of list(m.exits, 3, 'exits')) {
+      check(point(e) && WALKABLE.has(m.tiles[e.y][e.x]) && stand(e.stand) &&
+        Math.abs(e.stand.x - e.x) + Math.abs(e.stand.y - e.y) === 1 &&
+        !ways.has(e.to) && (e.to === 'out' ? !level : int(e.to, 0, levels - 1) && Math.abs(e.to - level) === 1), 'Invalid exit');
+      ways.add(e.to);
+    }
+    check(ways.has(level ? level - 1 : 'out') && (level === levels - 1 || ways.has(level + 1)), 'Missing return exit');
+    const used = new Set();
+    check(m.events === undefined || (kind === 'dungeon' && Array.isArray(m.events)), 'Invalid events');
+    for (const e of list(m.events ?? [], 256, 'events')) {
+      const gate = ['lock', 'secret'].includes(e.type);
+      check(point(e) && (gate || ['trap', 'key'].includes(e.type)) && m.tiles[e.y][e.x] === (gate ? T.DOOR : T.FLOOR)
+        && !used.has(e.x + w * e.y) && (e.used === undefined || typeof e.used === 'boolean'), 'Invalid interaction');
+      used.add(e.x + w * e.y);
+    }
+    if (m.events?.some(e => e.type === 'lock' && !e.used))
+      check(m.events.some(e => e.type === 'key' && !e.used && path(m, m.players[0], [e.x, e.y])), 'Locked floor has no reachable key');
+    for (const e of m.exits) check(path({ ...m, events: m.events?.filter(e => e.type !== 'lock') }, m.players[0], [e.x, e.y]), 'Unreachable exit');
+    delete m.navigation;
+    delete m.tileNames;
+    const nav = navigation(m);
+    check(nav.exits.every(e => e.area) && nav.areas.every(a => a.entry) && nav.stairs.every(s => s.lanes.length === 2), 'Disconnected floor or stair');
+    const ids = Object.values(nav).filter(Array.isArray).flat().map(q => q.id);
+    check(ids.length === new Set(ids).size, 'Duplicate navigation ID');
+    m.navigation = nav;
+    return m;
+  }
+  function readGame(input) {
+    const text = typeof input === 'string' ? input : JSON.stringify(input);
+    check(text && text.length <= 16 * 1024 * 1024, 'Expected at most 16 MB of JSON');
+    const data = JSON.parse(text, (k, v) => {
+      check(!['__proto__', 'constructor', 'prototype'].includes(k), 'Reserved property');
+      return v;
+    });
+    check(data && typeof data === 'object', 'Expected an interior or bundle');
+    if (data.tileNames) check(JSON.stringify(data.tileNames) === JSON.stringify(Object.keys(T)), 'Different tile dictionary');
+    const single = !('floors' in data) && !('format' in data) && !('version' in data);
+    check(single || (data.format === 'indoors' && data.version === 1), 'Unsupported file version');
+    const floors = (single ? [data] : list(data.floors, 16, 'floors')).map(validate);
+    check(single || (floors.length && floors.every((f, i) => f.level === i && f.levels === floors.length &&
+      ['kind', 'size', 'seed', 'era'].every(k => f[k] === floors[0][k]))), 'Incomplete or mixed bundle');
+    return { single, floors };
+  }
+  return { readGame };
+})({ ...api, navigation, path }, townRules,
+  { SURFACES: {"lava":true,"stone":true,"sandstone":true,"canyon":true,"marble":true,"obsidian":true,"jade":true,"ice":true,"overgrown":true,"rusted":true,"derelict":true}, LAMPS: {"torch":true,"candle":true,"lantern":true,"paper":true,"gas":true,"bulb":true,"fluorescent":true,"worklight":true,"daylight":true,"moonlight":true,"neon":true,"lava":true,"crystal":true,"toxic":true,"arcane":true,"alarm":true} });
+export { interior, sees, litFrom, PIECES, NAMES, KINDS, ERA_LIST, SIZE_LIST, ARTS, drawnEra, period, trade, DIRS,
+  doorFrame, path, navigation, bundle, journey, design, closed, interact, readGame };

@@ -132,3 +132,10 @@ test('a game that keeps its page in ui/ is judged on the source, not on its buil
   expect(report.review.join('\n')).not.toContain('No page entry')
   expect(report.capabilities.flatMap((c: { rawApi: string[] }) => c.rawApi)).toEqual([])
 })
+
+test('the shooter controls and the key bindings count as input', () => {
+  for (const name of ['createBindings', 'shooterControls']) {
+    const dir = game({ 'src/main.ts': `import { ${name} } from '@xcartridge/input'\n${name}({})` })
+    expect(status(dir).input, name).toBe('integrated')
+  }
+})

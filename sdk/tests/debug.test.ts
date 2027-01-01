@@ -50,6 +50,22 @@ test('off records nothing; the flag sticks until =off, which deletes the log', (
   expect(record().mode).toBe('debug')
 })
 
+test('the log tells when the screen shows a value that is not there', async () => {
+  visit('?log')
+  document.body.innerHTML = '<p id="card">Reward: 40</p>'
+  const log = record()
+  const card = document.getElementById('card')!, own = document.createElement('div')
+  own.dataset.recorder = ''
+  own.textContent = 'undefined'
+  document.body.append(own)
+  card.textContent = `Reward: ${[40][1]} coins`
+  card.after(Object.assign(document.createElement('p'), { textContent: 'An undefinedness of 12, Nando' }))
+  await null
+  card.firstChild!.nodeValue = `Speed ${Number('fast')}`
+  await null
+  expect(log.text().match(/the screen says .*/g)).toEqual(['the screen says "Reward: undefined coins"', 'the screen says "Speed NaN"'])
+})
+
 test('the log shows scenes, events, waits, taps and errors the way a tester lived them', () => {
   visit('?log')
   document.body.innerHTML = '<button id="go">Launch  boat</button><button id="no" disabled>Sell</button><input value="secret">'

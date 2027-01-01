@@ -30,15 +30,20 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const url = 'http://127.0.0.1:'+server.address().port+'/'
   browser = await chromium.launch({executablePath,headless:true,args:['--autoplay-policy=document-user-activation-required',
-    // The city samples need a real graphics chip.
-    ...(flag?.startsWith('--city')?['--enable-gpu','--use-angle=gl-egl','--ignore-gpu-blocklist']:[])]})
+    // The samples in 3D need a real graphics chip. At 5 frames a second the scripted player loses.
+    ...(/^--(city|fps|rts)/.test(flag)?['--enable-gpu','--use-angle=gl-egl','--ignore-gpu-blocklist']:[])]})
   // SDK_WIDTH=844 plays one size only.
   for (const [width,height] of [[390,844],[844,390]].filter(([w])=>w===Number(process.env.SDK_WIDTH ?? w))) {
     const context = await browser.newContext({viewport:{width,height},hasTouch:true, isMobile:true,
       deviceScaleFactor:2,reducedMotion:width===390?'no-preference':'reduce'})
-    context.on('page', p=>p.on('pageerror',err=>{ console.error(err.message); errors.push(String(err)) }))
+    context.on('page', p=>p.on('pageerror',err=>{ console.error(err.stack ?? err.message); errors.push(String(err)) }))
     // The last touches, printed when a playthrough fails: did the tap arrive, and what did it hit?
     await context.addInitScript(()=>{ window.lastTouches=[]; for(const type of ['pointerdown','pointerup','pointercancel','click','contextmenu','blur']) addEventListener(type,e=>{ window.lastTouches.push([type,Math.round(e.timeStamp),e.target?.id||e.target?.tagName||'']); if(window.lastTouches.length>24)window.lastTouches.shift() },true) })
+    // A missing value shows up as text and not as an error: read the page and what is drawn on a canvas.
+    await context.exposeFunction('saysOdd',text=>{ console.error('on the screen:',text); errors.push('on the screen: '+text) })
+    await context.addInitScript(()=>{ const odd=/.{0,30}(\bundefined\b|\bNaN\b|\[object \w+\]).{0,30}/, told=new Set(), read=(text,near)=>{ const hit=odd.exec(text??''); if(hit&&!near?.closest('script,style')&&!told.has(hit[0])){ told.add(hit[0]); window.saysOdd(hit[0]) } }
+      new MutationObserver(list=>{ for(const m of list) for(const n of m.type==='characterData'?[m.target]:m.addedNodes) read(n.textContent,n.nodeType===1?n:n.parentElement) }).observe(document,{subtree:true,childList:true,characterData:true})
+      const draw=CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText=function(text,...at){ read(String(text)); return draw.call(this,text,...at) } })
     const page = await context.newPage()
     page.setDefaultTimeout(5000)
     const ready = async () => page.waitForFunction(()=>window.tidepool)

@@ -32,7 +32,7 @@ test('`maps` writes a page that has everything it links to, and never over a fol
 })
 
 test('a city sample asks for the art of every look it offers, and keeps no copy of that art itself', async () => {
-  const starters = JSON.parse(readFileSync('sdk/starters.json', 'utf8')) as Record<string, { art?: Record<string, string> }>, city = Object.entries(starters).filter(([, s]) => s.art)
+  const starters = JSON.parse(readFileSync('sdk/starters.json', 'utf8')) as Record<string, { art?: Record<string, string> }>, city = Object.entries(starters).filter(([name, s]) => s.art && name.startsWith('city-'))
   expect(city.length).toBe(4)
   for (const [name, { art: asked }] of city) {
     const { STYLES } = await import(`../examples-${name}/data.js`) as { STYLES: Record<string, [string, { art?: string }]> }

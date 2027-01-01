@@ -9,7 +9,7 @@ import { components } from './components.js'
 const capabilities: { name: string; entry: string[]; raw: RegExp }[] = [
   { name: 'runtime', entry: ['createRuntime'], raw: /\brequestAnimationFrame\s*\(/ },
   { name: 'storage', entry: ['openSlot'], raw: /\bindexedDB\s*\.\s*open\s*\(|\blocalStorage\s*\.\s*setItem\s*\(/ },
-  { name: 'input', entry: ['bindInput', 'standardPad', 'stick', 'TapLatch'], raw: /\bgetGamepads\s*\(|addEventListener\s*\(\s*['"]keyup/ },
+  { name: 'input', entry: ['bindInput', 'createBindings', 'shooterControls', 'standardPad', 'stick', 'TapLatch'], raw: /\bgetGamepads\s*\(|addEventListener\s*\(\s*['"]keyup/ },
   { name: 'audio', entry: ['audioBus', 'createAudioMix', 'playSfx'], raw: /\bnew\s+(?:window\.)?(?:webkit)?AudioContext\b/ },
 ]
 const script = /\.[cm]?[jt]sx?$/

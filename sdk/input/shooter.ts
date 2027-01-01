@@ -84,32 +84,56 @@ export function shooterControls({ field, knob, fire, active, bindings, settings 
   // ---- Mouse. The browser hands over the pointer only after a click, and may say no. ----
   // Browsers also say no for about a second after Escape, so it asks once more before giving up.
   // One refusal can arrive twice, as an event and as a failed promise, so only the first answer to a request counts.
-  let again: ReturnType<typeof setTimeout> | 0 = 0, asked = false
+  let again: ReturnType<typeof setTimeout> | 0 = 0, asked = false, second = false, lostAt = -Infinity, silence: ReturnType<typeof setTimeout> | 0 = 0
+  // A menu that is closing. The game goes on when the mouse is here, so nobody is shot at while they cannot aim.
+  let going: { go: () => void; click: boolean } | null = null
+  const arrive = () => { const now = going; going = null; now?.go() }
   function refuse() {
     if (!asked) return
-    asked = false
-    if (locked || !active() || abort.signal.aborted) return
-    if (!refused && !again) { again = setTimeout(() => { if (active()) grab(); again = setTimeout(() => { again = 0 }, 500) }, 1300); return }
+    asked = false; clearTimeout(silence || undefined)
+    if (locked || !active() && !going || abort.signal.aborted) return
+    if (!refused && !second) {
+      second = true
+      again = setTimeout(() => { again = 0; if (active() || going) grab(); else second = false }, Math.max(100, 1300 - (performance.now() - lostAt)))
+      return
+    }
+    second = false
+    // No browser gives the mouse to Escape. The menu stays open then, and its button works.
+    if (going && !going.click) { going = null; return }
     if (!refused) { refused = true; on.device?.('drag') }
+    arrive()
   }
   function grab() {
     if (locked || abort.signal.aborted) return
-    asked = true
+    asked = true; clearTimeout(silence || undefined)
     if (!field.requestPointerLock) return refuse()
+    // Some never answer at all.
+    if (going) silence = setTimeout(refuse, 2500)
     // Older browsers return nothing and send an event instead.
     try { Promise.resolve(field.requestPointerLock()).catch(refuse) } catch { refuse() }
   }
   document.addEventListener('pointerlockerror', refuse, opts)
   document.addEventListener('pointerlockchange', () => {
     const now = document.pointerLockElement === field
-    if (now) { refused = false; use('mouse'); on.device?.('mouse') }
+    if (now) { refused = asked = second = false; clearTimeout(silence || undefined); use('mouse'); on.device?.('mouse') }
     const lost = locked && !now
     locked = now
+    if (lost && !leaving) lostAt = performance.now()
+    if (now) arrive()
     if (now && !active()) return release()
     if (lost && !leaving) on.lost()
     leaving = false
   }, opts)
   function release() { if (locked) { leaving = true; document.exitPointerLock() } }
+  function back(go: () => void, e?: Event) {
+    const click = (e as PointerEvent | undefined)?.pointerType === 'mouse' && (e as PointerEvent).detail > 0
+    if (locked || !click && (device !== 'mouse' || refused)) return go()
+    if (refused) { go(); return grab() }
+    going = { go, click }
+    if (!again) grab()
+  }
+  // Whoever chooses something else in the menu stays there.
+  for (const kind of ['pointerdown', 'keydown'] as const) addEventListener(kind, () => { going = null }, { ...opts, capture: true })
 
   // A quick look around must not eat the next tap on a button.
   const calm = [noFling(field), noFling(fire)]
@@ -209,6 +233,9 @@ export function shooterControls({ field, knob, fire, active, bindings, settings 
     clear,
     /** Asks for the mouse. Browsers only listen to this while a click is handled. */
     grab,
+    /** Closes a menu: `go` runs when the mouse is back for whoever aims with it, and at once for everybody else. Call it with the click or key
+     *  press that closed the menu. After Escape the browser keeps the mouse to itself, so `go` may not run, and the menu has to stay open. */
+    back,
     /** Gives the mouse back, for a menu. */
     release,
     get device(): ShooterDevice { return device === 'keys' && refused ? 'drag' : device },
@@ -250,6 +277,6 @@ export function shooterControls({ field, knob, fire, active, bindings, settings 
       taps.clear()
       return out
     },
-    dispose() { abort.abort(); forget?.(); clearTimeout(again || undefined); for (const off of calm) off(); clear(); release() },
+    dispose() { abort.abort(); forget?.(); going = null; clearTimeout(again || undefined); clearTimeout(silence || undefined); for (const off of calm) off(); clear(); release() },
   }
 }

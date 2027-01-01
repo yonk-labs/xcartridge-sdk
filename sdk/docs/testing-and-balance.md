@@ -71,7 +71,7 @@ file, and passes it on themselves.
 | | `?log` | `?debug` |
 |---|---|---|
 | For | Testers and players | You, chasing a bug |
-| Records | Time in each scene, your events, errors, waits of 15 seconds or more, taps on disabled buttons, freezes, and tap and frame times | The same, plus the starting save and every command |
+| Records | Time in each scene, your events, errors, waits of 15 seconds or more, taps on disabled buttons, freezes, words such as `undefined` on the screen, and tap and frame times | The same, plus the starting save and every command |
 | Export gives | A text file | A JSON file that replays the session |
 
 The mode stays on in that browser until you open the game with `?log=off` or

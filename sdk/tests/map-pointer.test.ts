@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { mapPointer, noFling, onPress } from '../input/index.js'
 
 type Send = (type: string, x: number, y: number, id?: number, extra?: object) => boolean
@@ -117,4 +117,15 @@ test('a drag area keeps the browser from taking a quick drag for a fling, and le
   expect(stopped(el)).toBe(true)
   dispose()
   expect(stopped(el)).toBe(false)
+})
+
+test('a right click gives an order, and a finger held still can take over the drag', () => {
+  const el = document.createElement('canvas'), log: string[] = []; el.setPointerCapture = () => {}; vi.useFakeTimers()
+  const dispose = mapPointer(el, { tap: () => log.push('tap'), pan: () => log.push('pan'), order: p => log.push(`order ${p.x},${p.y}`), hold: from => { log.push(`hold ${from.x},${from.y}`); return (p, state) => log.push(`${state} ${p.x},${p.y}`) } })
+  const send = (type: string, x: number, y: number, extra: object = {}) => el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, cancelable: true, ...extra }), { pointerId: 1, isPrimary: true, pointerType: (extra as { pointerType?: string }).pointerType ?? 'touch' }))
+  send('pointerdown', 10, 10, { button: 2, pointerType: 'mouse' }); send('pointerup', 10, 10, { button: 2, pointerType: 'mouse' }); expect(log.splice(0)).toEqual(['order 10,10'])
+  send('pointerdown', 20, 20); vi.advanceTimersByTime(400); send('pointermove', 60, 50); send('pointerup', 60, 50); expect(log.splice(0)).toEqual(['hold 20,20', 'move 20,20', 'move 60,50', 'drop 60,50'])
+  // A quick tap, and a drag that starts at once, are what they always were.
+  send('pointerdown', 20, 20); send('pointerup', 20, 20); vi.advanceTimersByTime(400); send('pointerdown', 20, 20); send('pointermove', 60, 20); vi.advanceTimersByTime(400); send('pointermove', 70, 20); send('pointerup', 70, 20); expect(log).toEqual(['tap', 'pan'])
+  dispose(); vi.useRealTimers()
 })

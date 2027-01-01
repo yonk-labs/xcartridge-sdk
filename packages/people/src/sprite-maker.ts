@@ -25,7 +25,13 @@ export type SheetOptions = {
   style?: PeopleStyle
   noir?: PeopleNoir | null
 }
-export type Sheets = { images: Record<string, HTMLCanvasElement>; data: SpriteData; /** Pictures that did not fit. Always empty, or something is wrong. */ cut: string[] }
+export type Sheets = {
+  images: Record<string, HTMLCanvasElement>; data: SpriteData
+  /** Pictures that did not fit. Always empty, or something is wrong. */
+  cut: string[]
+  /** `move/direction` whose pictures are on more than one image. The players cope. A list for another engine must load every image. */
+  split: string[]
+}
 const makers = new WeakMap<object, any>(), of = (people: People) => { let m = makers.get(people); if (!m) makers.set(people, m = maker(people.kit)); return m }
 
 /** Draws somebody from every side. The moves must be in the art folder: `people-art` copies the ones you name. */
@@ -35,3 +41,4 @@ export async function makeSheets(people: People, want: Want | Who, { style, noir
 }
 /** One zip: the images, `sprites.json`, lists for Phaser and PixiJS, and how to use them. `more` adds files, as text or bytes. */
 export const zipSheets = (people: People, sheets: Sheets, more: Record<string, Uint8Array> = {}): Promise<Blob> => of(people).pack(sheets, more)
+export { packPictures, photoBooth, type Area, type Packed, type Picture } from './booth.js'

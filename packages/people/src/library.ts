@@ -780,26 +780,45 @@ var library = (() => {
     if (ink && !/^#[0-9a-f]{6}$/i.test(ink)) throw new Error("accent must be a colour like #9a70ff");
     return { palette, ...palette === "custom" && { accent: ink }, dots: !!dots, grain: !!grain, ink };
   }
+  function startWorker(slot) {
+    const worker = new Worker(new URL(__given.art + "flat.js", document.baseURI), { type: "module" });
+    const jobs = /* @__PURE__ */ new Map();
+    const stop = () => {
+      if (crew[slot]?.worker !== worker) return;
+      crew[slot] = null;
+      worker.terminate();
+      for (const done of jobs.values()) done({ error: "no worker" });
+      jobs.clear();
+    };
+    worker.onmessage = ({ data }) => {
+      const done = jobs.get(data.id);
+      jobs.delete(data.id);
+      done?.(data);
+    };
+    worker.onerror = worker.onmessageerror = stop;
+    return { worker, jobs, stop };
+  }
   async function redraw(art, im, how) {
     const here = () => (art === "comic" ? comic : toon)(im, how);
-    let to;
+    const id = last++, slot = id % Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+    let team, copy2;
     try {
-      const n = last % Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
-      to = crew[n] ??= Object.assign(new Worker(new URL(__given.art + "flat.js", document.baseURI), { type: "module" }), { onmessage: ({ data }) => {
-        jobs.get(data.id)(data);
-        jobs.delete(data.id);
-      }, onerror: () => {
-        for (const f of jobs.values()) f({ error: "no worker" });
-        jobs.clear();
-      } });
+      team = crew[slot] ??= startWorker(slot);
+      copy2 = await createImageBitmap(im, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      if (crew[slot] !== team) {
+        copy2.close();
+        return here();
+      }
+      const got = await new Promise((done) => {
+        team.jobs.set(id, done);
+        team.worker.postMessage({ id, art: art === "comic" ? art : "toon", im: copy2, how }, [copy2]);
+      });
+      if (!got.error) return got;
     } catch {
-      return here();
+      team?.jobs.delete(id);
+      copy2?.close();
     }
-    const id = ++last, copy2 = await createImageBitmap(im, { premultiplyAlpha: "none", colorSpaceConversion: "none" }), got = await new Promise((done) => {
-      jobs.set(id, done);
-      to.postMessage({ id, art: art === "comic" ? art : "toon", im: copy2, how }, [copy2]);
-    });
-    return got.error ? here() : got;
+    return here();
   }
   function flatten(tex, holes, art = "comic", face2 = null) {
     const im = tex?.image;
@@ -1154,7 +1173,41 @@ var library = (() => {
     if (b) b.geometry = geometry;
     m.geometry = geometry;
   }
-  var T, ARTS, line, LOOK, NOIR, PRINT, TOOLS, FLAT, simplify, drawings, crew, jobs, busy, last, drawn, made, was, remember, LIGHT, FAR, wide, styled, twins, twice, one, two, skins, TOON;
+  async function releaseAssets(entries) {
+    const settled = await Promise.allSettled(entries);
+    disposeAssets(settled.map((result) => result.value));
+  }
+  function disposeAssets(assets) {
+    const seen = /* @__PURE__ */ new Set();
+    function release(resource) {
+      if (!resource || seen.has(resource)) return;
+      seen.add(resource);
+      if (resource.isMaterial) {
+        for (const value of Object.values(resource)) if (value?.isTexture) release(value);
+      } else if (resource.isTexture) {
+        const image2 = resource.image;
+        if (image2?.close && !seen.has(image2)) {
+          seen.add(image2);
+          image2.close();
+        }
+      }
+      resource.dispose();
+    }
+    function mesh(m) {
+      release(m.geometry);
+      release(m.skeleton);
+      if (Array.isArray(m.material)) m.material.forEach(release);
+      else release(m.material);
+    }
+    for (const asset of assets) {
+      if (!asset) continue;
+      const root = asset.scene || asset.wrap || asset;
+      if (root.isObject3D) root.traverse(mesh);
+      else release(root);
+      if (asset.gear) mesh(asset.gear);
+    }
+  }
+  var T, ARTS, line, LOOK, NOIR, PRINT, TOOLS, FLAT, simplify, drawings, crew, busy, last, drawn, made, was, remember, LIGHT, FAR, wide, styled, twins, twice, one, two, skins, TOON;
   var init_art = __esm({
     "art.js"() {
       T = __toESM(require_three());
@@ -1210,7 +1263,6 @@ var library = (() => {
       };
       drawings = { comic: /* @__PURE__ */ new WeakMap(), toon: /* @__PURE__ */ new WeakMap(), mainstreet: /* @__PURE__ */ new WeakMap() };
       crew = [];
-      jobs = /* @__PURE__ */ new Map();
       busy = /* @__PURE__ */ new WeakMap();
       last = 0;
       drawn = (object) => {
@@ -1222,7 +1274,12 @@ var library = (() => {
       was = /* @__PURE__ */ new WeakMap();
       remember = (base, key2, make) => {
         let m = made.get(base);
-        if (!m) made.set(base, m = {});
+        if (!m) {
+          made.set(base, m = {});
+          base.addEventListener("dispose", () => {
+            for (const style of Object.values(m)) style.dispose();
+          });
+        }
         return m[key2] ??= make();
       };
       LIGHT = `{ vec3 sunWay = normalize(vec3(-.4, .7, .6)), paint = vivid(diffuseColor.rgb); float sun = 0., sky = bright(ambientLightColor), bare = max(bright(diffuseColor.rgb), .004);
@@ -1245,7 +1302,7 @@ var library = (() => {
 `;
       FAR = { [T.FrontSide]: T.BackSide, [T.BackSide]: T.FrontSide, [T.DoubleSide]: T.DoubleSide };
       wide = (art) => LOOK[art]?.wide || 1;
-      styled = (base, art, face2, own, noir, flesh) => remember(base, art + JSON.stringify(noir), () => {
+      styled = (base, art, face2, own, noir, flesh) => remember(base, JSON.stringify([art, noir, own, flesh]), () => {
         const m = base.clone(), L = LOOK[art], c = new T.Color(noir ? 0 : L.ink), four = new T.Color(noir?.ink || 0), hsl = four.getHSL({}, T.SRGBColorSpace), ours = /^skin/.test(base.name);
         m.toneMapped = false;
         m.envMapIntensity = 1;
@@ -1329,6 +1386,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       brows: girl ? r("brows", 0.5, 0.8) : r("brows", 0.9, 1.7),
       tilt: r("tilt", -0.16, 0.2)
     } : { tall: r("tall", 1.12, 1.42), jaw: r("jaw", 0.74, 1.04), cheeks: r("cheeks", 0.84, 1.02), brow: r("brow", 0.92, 1.1), top: r("top", 0.86, 1.12), chin: r("chin", 0, 0.3), nose: one2("nose", ["small", "button", "small", "long", "bulb"]), noseSize: r("noseSize", 0.7, 1), eyes: r("eyes", 0.86, 1.06), lids: chance("sleepy") < 0.35 ? r("lids", 0.35, 0.6) : 1, bags: chance("bags") < 0.75, mouth: one2("mouth", ["wavy", "wavy", "flat", "teeth", "frown"]), lines: old || chance("lines") < 0.3, brows: girl ? r("brows", 0.5, 0.9) : r("brows", 0.9, 1.6), tilt: r("tilt", -0.22, 0.22), oneBrow: !girl && chance("oneBrow") < 0.3 };
+    if (t.mouth !== void 0 && !["teeth", "flat", "smile", "frown", "smirk", "wavy"].includes(t.mouth)) throw new Error("mouth must be teeth, flat, smile, frown, smirk or wavy");
     for (const k of Object.keys(t)) if (!(k in all) && !["face", "girl", "oneBrow"].includes(k)) throw new Error(`A toon face has no "${k}". It has ${Object.keys(all).join(", ")}`);
     if (t.nose && !NOSES[t.nose]) throw new Error(`nose must be one of ${Object.keys(NOSES).join(", ")}`);
     return { girl, ...all, ...t };
@@ -1625,7 +1683,6 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       under3 = m - 0.5;
     } else {
       const K_ = { flat: [0, 0, 0, 0, 0], smile: [0.13, 0.01, -0.05, 0.01, 0.13], frown: [-0.12, 0.02, 0.06, 0.02, -0.12], smirk: [-0.04, -0.03, -0.01, 0.05, 0.16], wavy: [0.02, -0.09, 0.06, -0.07, 0.07] }[t.mouth], l = K_.map((y, i) => [mix(-wideM, wideM, i / 4), m + y]);
-      if (!l) throw 0;
       if (low && !wild) {
         patch([[-wideM * 0.92, l[0][1]], [-wideM * 0.4, m + 0.15], [0, m + 0.09], [wideM * 0.4, m + 0.15], [wideM * 0.92, l[4][1]], [wideM * 0.45, m - 0.19], [0, m - 0.23], [-wideM * 0.45, m - 0.19]], [0.5, 0.09, 0.1], 0.036);
         under3 = m - 0.46;
@@ -2435,8 +2492,11 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       arms.forEach((b, i) => b.quaternion.copy(from[i].slerp(b.quaternion, on)));
     });
   }
-  function string(bow, w) {
-    const M7 = bits(), part = (g, c) => {
+  function bowParts() {
+    return { string: tube(2e-3), shaft: tube(4e-3), tip: tube(9e-3, 0, 5e-4), feather: new T5.PlaneGeometry(0.022, 0.09).translate(0.013, 0.075, 0), ...Object.fromEntries([["pale", 14209728], ["wood", 11897429], ["steel", 7633021], ["white", 15262938]].map(([k, color]) => [k, new T5.MeshStandardMaterial({ color, roughness: 0.8, side: k === "white" ? T5.DoubleSide : T5.FrontSide })])) };
+  }
+  function string(bow, w, M7 = bowParts()) {
+    const part = (g, c) => {
       const m = new T5.Mesh(g, c);
       m.castShadow = true;
       return m;
@@ -2453,7 +2513,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     bow.add(u.a, u.b, u.arrow);
   }
   function strung(person, w, { draw: [nock, , loose] = [9, 9, 9] } = {}) {
-    const bow = person.held, { a, b, arrow, ends } = bow.userData.bow, t = person.now?.time ?? 0, on = t >= nock && t < loose, [gx, gy] = handle(bow, w).at;
+    const bow = person.held, { a, b, arrow, ends } = bow.userData.bow, t = person.actionTime, on = t >= nock && t < loose, [gx, gy] = handle(bow, w).at;
     let mid = ends[0].clone().lerp(ends[1], (gy + REST - ends[0].y) / (ends[1].y - ends[0].y));
     if (on) {
       person.root.updateMatrixWorld(true);
@@ -2464,7 +2524,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     arrow.visible = on;
     if (on) span(arrow, mid, V3(gx, gy + REST, 0));
   }
-  var T5, V3, Q3, M3, at, rot, face, aim, frame, SPAN, FAR2, flat, under, turn_, ARMS, ease, REST, fingers, tube, UP, span, made2, bits;
+  var T5, V3, Q3, M3, at, rot, face, aim, frame, SPAN, FAR2, flat, under, turn_, ARMS, ease, REST, fingers, tube, UP, span;
   var init_hands = __esm({
     "hands.js"() {
       T5 = __toESM(require_three());
@@ -2536,7 +2596,6 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         o.quaternion.setFromUnitVectors(UP, d.divideScalar(l || 1));
         if (o.isMesh) o.scale.set(1, l, 1);
       };
-      bits = () => made2 ??= { string: tube(2e-3), shaft: tube(4e-3), tip: tube(9e-3, 0, 5e-4), feather: new T5.PlaneGeometry(0.022, 0.09).translate(0.013, 0.075, 0), ...Object.fromEntries([["pale", 14209728], ["wood", 11897429], ["steel", 7633021], ["white", 15262938]].map(([k, color]) => [k, new T5.MeshStandardMaterial({ color, roughness: 0.8, side: k === "white" ? T5.DoubleSide : T5.FrontSide })])) };
     }
   });
 
@@ -2624,7 +2683,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         P.setXYZ(i, v.x + f * (L[n].x + (L[n + 1].x - L[n].x) * t - v.x), v.y, v.z + f * (L[n].z + (L[n + 1].z - L[n].z) * t - v.z));
       }
     }
-    const turn2 = src.pelvis.q, back = turn2.clone().invert(), made4 = [], strips = [];
+    const turn2 = src.pelvis.q, back = turn2.clone().invert(), made3 = [], strips = [];
     for (let k = 0; k < N; k++) {
       const an = k / N * Math.PI * 2, o = V4(Math.sin(an), 0, Math.cos(an)), r = mid(far[k], top - 0.04 * H, 0.085 * H), A = hip.clone().setY(top).addScaledVector(o, Math.min(r, 0.1 * H)), B = hip.clone().setY(cut).addScaledVector(o, mid(far[k], cut, r));
       const w = [A, B].map((q) => M4().compose(q, turn2, V4(1, 1, 1)));
@@ -2637,7 +2696,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         n.position.copy(i ? B.clone().sub(A) : A.clone().sub(hip)).applyQuaternion(back);
         up2.add(n);
         up2 = n;
-        made4.push(n);
+        made3.push(n);
         at2.push(w[i].invert());
       }
       strips.push(at2);
@@ -2660,7 +2719,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         }
       }
     });
-    return { made: made4, inverse, ...hung(rest, bones, src) };
+    return { made: made3, inverse, ...hung(rest, bones, src) };
   }
   function drape(clip, bones, info, loop) {
     const { strips, H, down } = info, track = (k) => clip.tracks.find((t) => t.name === `${bones[k].name}.quaternion`), n = Math.max(1, Math.ceil(clip.duration * 30)), times = Array.from({ length: n + 1 }, (_, i) => i / n * clip.duration), read2 = (k) => {
@@ -3317,37 +3376,43 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       if (!r.ok) throw new Error(`Missing file: ${from}`);
       data = await r.arrayBuffer();
     }
-    const base = file ? "" : from.replace(/[^/]*$/, ""), beside = new Map(pictures.map((f) => [f.name.toLowerCase(), URL.createObjectURL(f)]));
+    const base = file ? "" : from.replace(/[^/]*$/, "");
     if (ext === "glb" || ext === "gltf") {
       const { GLTFLoader: GLTFLoader2 } = await Promise.resolve().then(() => __toESM(require_GLTFLoader())), g = await new GLTFLoader2().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, base);
       return { scene: g.scene, animations: g.animations };
     }
     if (ext !== "fbx") throw new Error(`Use a .glb or .fbx file, not .${ext}`);
-    const { FBXLoader } = await Promise.resolve().then(() => __toESM(require_FBXLoader())), m = new T8.LoadingManager();
-    let busy2 = 0, idle = () => {
-    };
-    m.itemStart = /* @__PURE__ */ ((f) => (u) => {
-      busy2++;
-      f(u);
-    })(m.itemStart);
-    m.itemEnd = /* @__PURE__ */ ((f) => (u) => {
-      busy2--;
-      f(u);
-      if (!busy2) idle();
-    })(m.itemEnd);
-    m.setURLModifier((u) => u.startsWith("blob:") || u.startsWith("data:") ? u : beside.get(u.split(/[\\/]/).pop().toLowerCase()) || base + u.split(/[\\/]/).pop());
-    const scene = new FBXLoader(m).parse(data, "");
-    if (busy2) await new Promise((r) => idle = r);
-    const pic = async (re, not) => {
-      const f = pictures.find((f2) => /^image/.test(f2.type) && re.test(f2.name) && !(not && not.test(f2.name)));
-      return f && new T8.TextureLoader().loadAsync(beside.get(f.name.toLowerCase()));
-    }, OTHER = /normal|rough|metal|specular|height|occlusion|_ao|emiss/i, extra = { map: await pic(/./, OTHER), normalMap: await pic(/normal/i), roughnessMap: await pic(/rough/i), metalnessMap: await pic(/metal/i) };
-    if (extra.map) extra.map.colorSpace = T8.SRGBColorSpace;
-    const have = (t) => t?.image ? t : null, modern = (o) => new T8.MeshStandardMaterial({ name: o.name, color: have(o.map) || extra.map ? 16777215 : o.color, map: have(o.map) || extra.map || null, normalMap: have(o.normalMap) || extra.normalMap || null, roughnessMap: extra.roughnessMap || null, metalnessMap: extra.metalnessMap || null, metalness: extra.metalnessMap ? 1 : 0, roughness: extra.roughnessMap ? 1 : 0.8, transparent: o.transparent, opacity: o.opacity, side: o.side, vertexColors: o.vertexColors });
-    scene.traverse((o) => {
-      if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(modern) : modern(o.material);
-    });
-    return { scene, animations: scene.animations || [] };
+    const urls = pictures.map((f) => URL.createObjectURL(f));
+    const beside = new Map(pictures.map((f, i) => [f.name.toLowerCase(), urls[i]]));
+    try {
+      const { FBXLoader } = await Promise.resolve().then(() => __toESM(require_FBXLoader())), m = new T8.LoadingManager();
+      let busy2 = 0, idle = () => {
+      };
+      m.itemStart = /* @__PURE__ */ ((f) => (u) => {
+        busy2++;
+        f(u);
+      })(m.itemStart);
+      m.itemEnd = /* @__PURE__ */ ((f) => (u) => {
+        busy2--;
+        f(u);
+        if (!busy2) idle();
+      })(m.itemEnd);
+      m.setURLModifier((u) => u.startsWith("blob:") || u.startsWith("data:") ? u : beside.get(u.split(/[\\/]/).pop().toLowerCase()) || base + u.split(/[\\/]/).pop());
+      const scene = new FBXLoader(m).parse(data, "");
+      if (busy2) await new Promise((r) => idle = r);
+      const pic = async (re, not) => {
+        const f = pictures.find((f2) => /^image/.test(f2.type) && re.test(f2.name) && !(not && not.test(f2.name)));
+        return f && new T8.TextureLoader().loadAsync(beside.get(f.name.toLowerCase()));
+      }, OTHER = /normal|rough|metal|specular|height|occlusion|_ao|emiss/i, extra = { map: await pic(/./, OTHER), normalMap: await pic(/normal/i), roughnessMap: await pic(/rough/i), metalnessMap: await pic(/metal/i) };
+      if (extra.map) extra.map.colorSpace = T8.SRGBColorSpace;
+      const have = (t) => t?.image ? t : null, modern = (o) => new T8.MeshStandardMaterial({ name: o.name, color: have(o.map) || extra.map ? 16777215 : o.color, map: have(o.map) || extra.map || null, normalMap: have(o.normalMap) || extra.normalMap || null, roughnessMap: extra.roughnessMap || null, metalnessMap: extra.metalnessMap || null, metalness: extra.metalnessMap ? 1 : 0, roughness: extra.roughnessMap ? 1 : 0.8, transparent: o.transparent, opacity: o.opacity, side: o.side, vertexColors: o.vertexColors });
+      scene.traverse((o) => {
+        if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(modern) : modern(o.material);
+      });
+      return { scene, animations: scene.animations || [] };
+    } finally {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    }
   }
   function findBones(scene) {
     const got = {}, spine = [];
@@ -3599,7 +3664,6 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       }
     }
     t = await t;
-    t.users++;
     const { wrap, bones } = kept ? copy(t) : t, root = new T8.Group();
     root.add(wrap);
     root.updateMatrixWorld(true);
@@ -3614,11 +3678,18 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     grips(Object.assign(root.userData, u), people.bones);
     root.updateMatrixWorld(true);
     const p = Object.assign(new Model(people, root, { model: o.id || o.name || (from.name ?? from), name: o.name, weapon: null, gear: [], quality: o.quality || "mid10", art: "regular", ...o.weaponFit && { weaponFit: o.weaponFit }, ...o.gearFit && { gearFit: o.gearFit }, ...o.noir && { noir: o.noir } }), { from: t, tris: t.tris, joints: t.joints, twist: t.twist, skirt: t.skirt, rigged: t.rigged, own: t.animations, clips: o.clips, only: o.only, ways: o.moves });
-    p.art(o.art || "regular");
-    await drawn(p);
-    await p.hold(o.weapon || null);
-    for (const g of o.gear || []) await p.wear(g);
-    return p;
+    p.ownsSource = !kept && !from.isObject3D;
+    t.users++;
+    try {
+      p.art(o.art || "regular");
+      await drawn(p);
+      await p.hold(o.weapon || null);
+      for (const g of o.gear || []) await p.wear(g);
+      return p;
+    } catch (error) {
+      p.dispose();
+      throw error;
+    }
   }
   function borrow({ scene, animations }, people, { clip, inPlace = true } = {}) {
     const a = clip ? animations.find((c) => c.name === clip) : [...animations].sort((x, y) => y.duration - x.duration)[0];
@@ -3762,31 +3833,57 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     return out;
   }
+  function exportTree(figure, swap) {
+    const copies = /* @__PURE__ */ new Map();
+    function copy2(node) {
+      const source = Object.create(node);
+      source.userData = {};
+      const saved = source.clone(false);
+      if (node !== figure.root && !node.userData.bow) saved.userData = node.userData;
+      copies.set(node, saved);
+      if (!node.matrixAutoUpdate) node.matrix.decompose(saved.position, saved.quaternion, saved.scale);
+      if (node === figure.held) saved.visible = true;
+      for (const child of node.children) {
+        if (node === figure.root && swap.length && child.isSkinnedMesh) continue;
+        saved.add(copy2(child));
+      }
+      return saved;
+    }
+    const root = copy2(figure.root);
+    for (const mesh of swap) root.add(copy2(mesh));
+    for (const [node, saved] of copies) if (node.isSkinnedMesh) {
+      saved.skeleton = node.skeleton.clone();
+      saved.skeleton.bones = node.skeleton.bones.map((b) => copies.get(b));
+    }
+    return root;
+  }
   async function toGLB(figure, moves = []) {
-    const { GLTFExporter } = await Promise.resolve().then(() => __toESM(require_GLTFExporter())), clips = [];
+    const { GLTFExporter } = await Promise.resolve().then(() => __toESM(require_GLTFExporter()));
+    const clips = [];
     for (const m of moves) {
       const c = (await figure.fitted(figure.suit(m))).clone();
       c.name = m;
       clips.push(c);
     }
-    figure.features();
-    paint(figure.root);
-    const shown = figure.root.children.filter((m) => m.isSkinnedMesh && m.visible), ours = !(figure instanceof Model), swap = ours ? plain(figure) : [];
-    if (ours) {
-      shown.forEach((m) => m.visible = false);
-      figure.root.add(...swap);
-    }
+    let swap = [], root;
     try {
-      return new Blob([await new GLTFExporter().parseAsync(figure.root, { binary: true, animations: clips, onlyVisible: true })], { type: "model/gltf-binary" });
+      try {
+        figure.features();
+        paint(figure.root);
+        if (figure.config.look) swap = plain(figure);
+        root = exportTree(figure, swap);
+      } finally {
+        figure.art();
+      }
+      const file = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: true });
+      return new Blob([file], { type: "model/gltf-binary" });
     } finally {
-      swap.forEach((m) => {
-        m.removeFromParent();
+      for (const m of swap) {
+        m.geometry.dispose();
         m.material.map?.dispose();
         m.material.normalMap?.dispose();
         m.material.dispose();
-      });
-      shown.forEach((m) => m.visible = true);
-      figure.art();
+      }
     }
   }
   var T8, V6, Q5, M5, DEG2, clamp5, WORDS, NEED, Model, pixels;
@@ -3886,12 +3983,16 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         }
         // its shape and pictures belong to everybody who looks the same: the last one out gives them back. They stay in ordinary memory, so the next one appears at once
         dispose() {
+          if (this.gone) return;
           super.dispose();
           for (const m of [this.held, ...this.worn]) m?.removeFromParent();
-          if (!--this.from.users) this.from.wrap.traverse((m) => {
+          if (--this.from.users) return;
+          if (this.ownsSource) return disposeAssets([this.from.wrap]);
+          this.from.wrap.traverse((m) => {
             if (!m.isMesh) return;
             m.geometry.dispose();
-            for (const x of [m.material].flat()) for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"]) x[k]?.dispose();
+            for (const x of [m.material].flat())
+              for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"]) x[k]?.dispose();
           });
         }
       };
@@ -3935,9 +4036,14 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     Object.assign(root.userData, { bones, drawn: "comic" });
     const p = Object.assign(new Beast(people, root, { model: o.id || o.name || file, name: o.name, weapon: null, gear: [], quality: o.quality, art: "regular", ...o.noir && { noir: o.noir } }), { from, tris: from.tris, beast: o.beast, clips: o.clips, only: o.only || [], tall: o.height, mouth: bones.mouth_tip || bones.mouth_upper_tip });
     if (o.height < 1.2) root.userData.pen = Math.max(0.25, o.height / 1.3);
-    p.art(o.art || "regular");
-    await drawn(p);
-    return p;
+    try {
+      p.art(o.art || "regular");
+      await drawn(p);
+      return p;
+    } catch (error) {
+      p.dispose();
+      throw error;
+    }
   }
   var T9, MAPS, HEAD2, Beast;
   var init_beasts = __esm({
@@ -3987,6 +4093,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         }
         // its shape and pictures belong to every animal like it: the last one out gives them back
         dispose() {
+          if (this.gone) return;
           const m = [];
           this.root.traverse((o) => o.isMesh && m.push(o));
           super.dispose();
@@ -4207,7 +4314,11 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         x.drawImage(s, i % across * cell, (i / across | 0) * cell, cell, cell, 0, 0, size, size);
         return x.getImageData(0, 0, size, size).data;
       });
-      for (let y = 0; y < size; y++) for (let k = 0; k < size; k++) pick(out, (i * size * size + (size - 1 - y) * size + k) * 4, d, (y * size + k) * 4);
+      for (let y = 0; y < size; y++) {
+        const dst = (i * size + size - 1 - y) * size * 4, src = y * size * 4;
+        if (!pick) out.set(d[0].subarray(src, src + size * 4), dst);
+        else for (let k = 0; k < size * 4; k += 4) pick(out, dst + k, d, src + k);
+      }
     }
     const t = new T10.DataArrayTexture(out, size, size, count);
     t.wrapS = t.wrapT = T10.RepeatWrapping;
@@ -4302,6 +4413,32 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     root.userData = grips({ bones, hip: pose.pelvis.p.y / src.pelvis.p.y, rest, pose, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, src);
     return { root, skeleton: new T10.Skeleton(list, inverse) };
   }
+  async function jsonFile(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(url + " returned HTTP " + r.status);
+    return r.json();
+  }
+  function cached(cache, key2, load) {
+    if (!cache.has(key2)) {
+      const promise = load();
+      cache.set(key2, promise);
+      promise.catch(() => {
+        if (cache.get(key2) === promise) cache.delete(key2);
+      });
+    }
+    return cache.get(key2);
+  }
+  async function equip(person, options) {
+    try {
+      person.art(options.art);
+      await person.hold(options.weapon);
+      for (const g of options.gear) await person.wear(g);
+      return person;
+    } catch (error) {
+      person.dispose();
+      throw error;
+    }
+  }
   function brim(p, [w, h, d, cy, cz]) {
     const x = p[0] / w, z = (p[2] - cz) / d, r = Math.hypot(x, z), k = r > 1.1 ? (1.1 + (r - 1.1) * 0.55) / r : 1;
     return [x * k * w, p[1], z * k * d + cz];
@@ -4318,7 +4455,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     return new T10.Box3().setFromPoints(P.filter((_, i) => n[i] > far - long * 0.03)).getCenter(V7()).toArray();
   }
   function goods(g, tint = "#6a4a30") {
-    if (!made3.has(g)) {
+    if (!made2.has(g)) {
       const p = [], c = [], k = new T10.Color();
       for (const f of g.f) {
         let col = f[0];
@@ -4334,13 +4471,13 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
       G.setAttribute("position", new T10.Float32BufferAttribute(p, 3));
       G.setAttribute("color", new T10.Float32BufferAttribute(c, 3));
       G.computeVertexNormals();
-      made3.set(g, G);
+      made2.set(g, G);
     }
-    const m = new T10.Mesh(made3.get(g), steel);
+    const m = new T10.Mesh(made2.get(g), steel);
     m.castShadow = true;
     return m;
   }
-  var T10, import_GLTFLoader, import_shots, cartoon, import_mainstreet, import_mainstreet_monsters, V7, Q6, M6, clamp6, rgb, DYED, dyed, HAIR, LEVELS, detailed, finest, random, hash, best, NORMAL, SHEET, HEM, bump, ramp, image, NEXT, PARENT, frame2, key, real, KINDS, APART, People, Person, steel, made3;
+  var T10, import_GLTFLoader, import_shots, cartoon, import_mainstreet, import_mainstreet_monsters, V7, Q6, M6, clamp6, rgb, DYED, dyed, HAIR, LEVELS, detailed, finest, random, hash, best, NORMAL, SHEET, HEM, bump, ramp, image, NEXT, PARENT, frame2, key, real, KINDS, APART, People, Person, steel, made2;
   var init_people = __esm({
     "people.js"() {
       T10 = __toESM(require_three());
@@ -4429,9 +4566,48 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
       KINDS = ["weapons", "gear", "looks", "outfits", "models", "moves", "kits"];
       APART = ["heroes", "monsters", "mainstreet"];
       People = class _People {
-        static async load(renderer, base = "./", { texture = 512 } = {}) {
+        _building = 0;
+        _users = 0;
+        _equipment = /* @__PURE__ */ new Set();
+        _goods = /* @__PURE__ */ new Map();
+        _open() {
+          if (this._closing) throw new Error("People library disposed. Load a new library before creating characters.");
+        }
+        // Final shutdown, after the characters, loose equipment and shots using
+        // this library have left the scene. Other People instances stay usable.
+        async dispose() {
+          if (this._closing) return this._closing;
+          if (this._users || this._building) throw new Error("Finish spawning and dispose all characters before disposing People");
+          this._closing = this._release();
+          return this._closing;
+        }
+        async _release() {
+          await this.loadingOutfits?.catch(() => {
+          });
+          const assets = [...Object.values(this.richly || {}), this.weave, this.bits, this.stubble, ...this._goods.values(), ...Object.values(this._bow || {})];
+          for (const cache of [this.files, this.skins, this.kept, ...this._equipment]) {
+            assets.push(...cache.values());
+            cache.clear();
+          }
+          this.clips.clear();
+          this._equipment.clear();
+          for (const weapon of this._goods.keys()) made2.delete(weapon);
+          this._goods.clear();
+          this.rich = this.richly = this.weave = this.bits = this.stubble = this.loadingOutfits = this._bow = this._steel = null;
+          await releaseAssets(assets);
+        }
+        async _build(make) {
+          this._open();
+          this._building++;
+          try {
+            return await make();
+          } finally {
+            this._building--;
+          }
+        }
+        static async load(renderer, base = "./", { texture = 512, lazyTextures = false } = {}) {
           base = new URL(base.replace(/[^/]$/, "$&/"), document.baseURI).href;
-          const p = new _People(), json = async (f) => (await fetch(base + f)).json();
+          const p = new _People(), json = (f) => jsonFile(base + f);
           p.base = base;
           p.files = /* @__PURE__ */ new Map();
           p.kept = /* @__PURE__ */ new Map();
@@ -4442,6 +4618,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           let parts, cloth, rest, lib;
           [p.looks, p.weapons, parts, cloth, rest, lib] = await Promise.all([json("people/people.json"), json("weapons.json"), json("skin/parts.json"), json("cloth/sheet.json"), json("moves/rest.json"), json("moves/moves.json")]);
           Object.assign(p, { moves: lib.moves, holds: lib.holds, gear: {}, kits: {}, models: {}, plugins: [] });
+          p.full = cloth.full !== false;
           p.parts = parts.parts;
           p.cloth = cloth.cloth;
           Object.values(p.cloth).forEach((k, i) => k.layer = i);
@@ -4451,34 +4628,21 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           p.matt = Object.values(p.cloth).map((k) => k.matt ?? k.rough);
           p.bones = {};
           for (const [n, [a, b]] of Object.entries(rest)) if (NEXT[n] || /^(root|head|ball_[lr]|.*_03_[lr])$/.test(n)) p.bones[n] = { p: V7().fromArray(a), q: Q6().fromArray(b) };
-          p.full = cloth.full !== false;
-          p.paint = async (size, end) => {
-            const [a, b, c, stub] = await Promise.all(["cloth/cloth", "cloth/cloth_n", "skin/parts", "skin/stubble"].map((f) => image(base + f + end)));
-            const weave = cells([a, b], cloth.across, laid + detail.length, size, (o, i, [s, n], j) => {
-              o[i] = s[j];
-              o[i + 1] = s[j + 1];
-              o[i + 2] = n[j];
-              o[i + 3] = n[j + 1];
-            }), bits2 = cells([c], parts.across, Object.keys(p.parts).length, size, (o, i, [s], j) => {
-              o[i] = s[j];
-              o[i + 1] = s[j + 1];
-              o[i + 2] = s[j + 2];
-              o[i + 3] = s[j + 3];
-            });
-            const stubble = p.picture(stub);
-            stubble.colorSpace = T10.NoColorSpace;
-            return { weave, bits: bits2, stubble };
-          };
-          Object.assign(p, await p.paint(256, ".half.webp"));
+          p.atlas = { texture, clothAcross: cloth.across, layers: laid + detail.length, partsAcross: parts.across, parts: Object.keys(p.parts).length };
+          p.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+          if (!lazyTextures) await p.outfits();
           return p;
         }
-        picture(im) {
-          const t = new T10.Texture(im);
-          t.flipY = false;
-          t.colorSpace = T10.SRGBColorSpace;
-          t.anisotropy = 8;
-          t.needsUpdate = true;
-          return t;
+        // Models and animals do not use the shared outfit textures. Main Street does.
+        outfits() {
+          this._open();
+          return this.loadingOutfits ??= this.prepareOutfits().catch((error) => {
+            this.loadingOutfits = null;
+            throw error;
+          });
+        }
+        async prepareOutfits() {
+          Object.assign(this, await this.paint(256, ".half.webp"));
         }
         fine() {
           return this.rich ??= this.paint(512, ".webp").then((r) => this.richly = r, (e) => {
@@ -4486,15 +4650,49 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             throw e;
           });
         }
+        async paint(texture, end) {
+          this._open();
+          const { clothAcross, layers, partsAcross, parts } = this.atlas;
+          const images = await Promise.allSettled(["cloth/cloth", "cloth/cloth_n", "skin/parts", "skin/stubble"].map((f) => image(this.base + f + end)));
+          const [a, b, c, stub] = images.map((r) => r.value);
+          try {
+            const failed = images.find((r) => r.status === "rejected");
+            if (failed) throw failed.reason;
+            const weave = cells([a, b], clothAcross, layers, texture, (o, i, [s, n], j) => {
+              o[i] = s[j];
+              o[i + 1] = s[j + 1];
+              o[i + 2] = n[j];
+              o[i + 3] = n[j + 1];
+            });
+            const bits = cells([c], partsAcross, parts, texture);
+            weave.anisotropy = bits.anisotropy = this.anisotropy;
+            const stubble = this.picture(stub);
+            stubble.colorSpace = T10.NoColorSpace;
+            return { weave, bits, stubble };
+          } finally {
+            a?.close();
+            b?.close();
+            c?.close();
+            if (images.some((r) => r.status === "rejected")) stub?.close();
+          }
+        }
+        picture(im) {
+          const t = new T10.Texture(im);
+          t.flipY = false;
+          t.colorSpace = T10.SRGBColorSpace;
+          t.anisotropy = this.anisotropy;
+          t.needsUpdate = true;
+          return t;
+        }
         skin(name, full) {
-          const own = name + (full ? " full" : "");
-          if (!this.skins.has(own)) this.skins.set(own, Promise.all([image(`${this.base}skin/${name}${full ? "" : ".half"}.webp`), full ? this.fine() : this]).then(([im, from]) => {
-            const map = this.picture(im), [weave, bits2, tone, stub] = [from.weave, from.bits, map, from.stubble].map((value) => ({ value }));
-            return dressed(new T10.MeshStandardMaterial({ name: "skin:" + name, side: T10.DoubleSide, bumpMap: map, bumpScale: 0.6, alphaTest: 0.4, alphaToCoverage: true, blending: T10.CustomBlending, blendSrc: T10.OneFactor, blendDst: T10.ZeroFactor, blendSrcAlpha: T10.OneFactor, blendDstAlpha: T10.OneFactor }), { weave, bits: bits2, tone, stub, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
+          this._open();
+          return cached(this.skins, name + (full ? " full" : ""), () => Promise.all([image(`${this.base}skin/${name}${full ? "" : ".half"}.webp`), full ? this.fine() : this]).then(([im, from]) => {
+            const map = this.picture(im), [weave, bits, tone, stub] = [from.weave, from.bits, map, from.stubble].map((value) => ({ value }));
+            return dressed(new T10.MeshStandardMaterial({ name: "skin:" + name, side: T10.DoubleSide, bumpMap: map, bumpScale: 0.6, alphaTest: 0.4, alphaToCoverage: true, blending: T10.CustomBlending, blendSrc: T10.OneFactor, blendDst: T10.ZeroFactor, blendSrcAlpha: T10.OneFactor, blendDstAlpha: T10.OneFactor }), { weave, bits, tone, stub, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
           }));
-          return this.skins.get(own);
         }
         drawn(k, draw2, quality) {
+          this._open();
           const size = { high: 1024, mid10: 768, mid: 512, low: 384 }[quality];
           k = size + k;
           let m = this.skins.get(k);
@@ -4516,28 +4714,28 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         }
         // drawn once for everybody who looks the same, and thrown away when the last of them leaves
         file(url) {
+          this._open();
           url = real(this.base, url);
-          if (!this.files.has(url)) this.files.set(url, this.gltf.loadAsync(url));
-          return this.files.get(url);
+          return cached(this.files, url, () => this.gltf.loadAsync(url));
         }
         piece(id, l, quality) {
           return this.file(`${l.base || ""}people/${l.from || id}.${quality}.glb`);
         }
         async clip(name) {
+          this._open();
           const m = this.moves[name];
           if (!m) throw new Error(`No move called ${name}`);
-          if (!this.clips.has(name)) this.clips.set(name, (async () => {
+          return cached(this.clips, name, async () => {
             const url = real(this.base, m.file);
             let c;
-            if (m.file.endsWith(".json")) c = T10.AnimationClip.parse(await (await fetch(url)).json());
+            if (m.file.endsWith(".json")) c = T10.AnimationClip.parse(await jsonFile(url));
             else if (m.foreign) {
               const I = await Promise.resolve().then(() => (init_import(), import_exports));
               c = I.borrow(await I.read(url), this, m);
             } else c = (await this.gltf.loadAsync(url)).animations[0];
             c.name = name;
             return c;
-          })());
-          return this.clips.get(name);
+          });
         }
         suit(move, hold2, weapon) {
           const h = this.holds[hold2] || this.holds.none;
@@ -4555,6 +4753,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         }
         // what flies off when this move is made with this weapon. Null: a blow
         async plugin(from) {
+          this._open();
           const base = typeof from === "string" ? real(this.base, from).replace(/\/?(plugin\.json)?$/, "/") : real(this.base, from.base || ""), P = typeof from === "string" ? await fetch(base + "plugin.json").then((r) => {
             if (!r.ok) throw new Error(`No plugin at ${base}plugin.json`);
             return r.json();
@@ -4562,56 +4761,63 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             throw new Error(`Plugin ${P.name || base}: ${k} "${id}" ${why}`);
           };
           for (const k of Object.keys(P)) if (!KINDS.includes(k) && !["name", "author", "licence", "about", "base"].includes(k)) throw new Error(`Plugin ${P.name || base}: "${k}" is not something a plugin can add. Use ${KINDS.join(", ")}`);
-          const looks = P.looks ? typeof P.looks === "string" ? await (await fetch(base + P.looks)).json() : P.looks : {}, added = {}, put3 = (k, into, id, v) => {
+          const looks = P.looks ? typeof P.looks === "string" ? await jsonFile(base + P.looks) : P.looks : {}, added = {}, put3 = (k, into, id, v) => {
             into[id] = { ...v, plugin: P.name || base };
             (added[k] ??= []).push(id);
           };
+          this._open();
+          const fields = ["gear", "weapons", "moves", "looks", "models", "kits"];
+          const next = Object.fromEntries(fields.map((k) => [k, { ...this[k] }]));
           for (const [id, w] of Object.entries(P.weapons || {})) {
             if (!w.v && !/\.(glb|gltf|fbx)$/i.test(w.file || "")) bad("weapon", id, 'needs a "file" ending in .glb or .fbx');
             if (!this.holds[w.hold]) bad("weapon", id, `needs "hold": one of ${Object.keys(this.holds).filter((h) => h !== "none").join(", ")}`);
-            put3("weapons", this.weapons, id, { ...w, file: w.file && real(base, w.file) });
+            put3("weapons", next.weapons, id, { ...w, file: w.file && real(base, w.file) });
           }
           for (const [id, g] of Object.entries(P.gear || {})) {
             if (!/\.(glb|gltf|fbx)$/i.test(g.file || "")) bad("gear", id, 'needs a "file" ending in .glb or .fbx');
             if (g.on ? !PLACES[g.on] : !this.bones[g.bone]) bad("gear", id, `needs "on", one of ${Object.keys(PLACES).join(", ")}, or "bone": for example head, spine_03, pelvis, lowerarm_l`);
-            put3("gear", this.gear, id, { ...g, file: real(base, g.file) });
+            put3("gear", next.gear, id, { ...g, file: real(base, g.file) });
           }
           for (const [id, m] of Object.entries(P.moves || {})) {
             if (!/\.(glb|gltf|fbx|json)$/i.test(m.file || "")) bad("move", id, 'needs a "file" ending in .fbx, .glb or .json');
-            put3("moves", this.moves, id, { label: id, foreign: !m.file.endsWith(".json"), ...m, file: real(base, m.file) });
-            this.clips.delete(id);
+            put3("moves", next.moves, id, { label: id, foreign: !m.file.endsWith(".json"), ...m, file: real(base, m.file) });
           }
           for (const [id, m] of Object.entries(P.models || {})) {
             if (!/\.(glb|gltf|fbx)$/i.test(m.file || "")) bad("model", id, 'needs a "file" ending in .glb or .fbx');
-            put3("models", this.models, id, { name: id, ...m, file: real(base, m.file), ...m.clips && { clips: { ...m.clips, file: real(base, m.clips.file) } } });
+            put3("models", next.models, id, { name: id, ...m, file: real(base, m.file), ...m.clips && { clips: { ...m.clips, file: real(base, m.clips.file) } } });
           }
-          for (const [id, l] of Object.entries(looks)) put3("looks", this.looks, id, { ...l, base });
+          for (const [id, l] of Object.entries(looks)) put3("looks", next.looks, id, { ...l, base });
           for (const [id, o] of Object.entries(P.outfits || {})) {
-            const l = this.looks[o.from];
+            const l = next.looks[o.from];
             if (!l) bad("outfit", id, `needs "from": the name of an existing look`);
-            put3("outfits", this.looks, id, { ...l, ...o, from: l.from || o.from, base: l.base, colours: { ...l.colours, ...o.colours } });
+            put3("outfits", next.looks, id, { ...l, ...o, from: l.from || o.from, base: l.base, colours: { ...l.colours, ...o.colours } });
           }
           for (const [id, w] of Object.entries(P.weapons || {})) {
-            const odd = w.attacks?.find?.((a) => !this.moves[a]);
+            const odd = w.attacks?.find?.((a) => !next.moves[a]);
             if (w.attacks && (!w.attacks.length || odd)) bad("weapon", id, odd ? `has an attack called "${odd}", and there is no such move` : 'needs at least one move in "attacks"');
             if (w.shot?.look && !import_shots.LOOKS.includes(w.shot.look)) bad("weapon", id, `needs "look" in its "shot" to be one of ${import_shots.LOOKS.join(", ")}`);
           }
           for (const [id, k] of Object.entries(P.kits || {})) {
-            for (const [s, from2] of Object.entries({ body: { ...this.models, ...this.looks }, hat: this.gear, addon: this.gear, weapon: this.weapons })) {
+            for (const [s, from2] of Object.entries({ body: { ...next.models, ...next.looks }, hat: next.gear, addon: next.gear, weapon: next.weapons })) {
               const odd = k[s]?.find?.((i) => !from2[i]);
               if (!k[s]?.length || odd) bad("kit", id, odd ? `lists the ${s} "${odd}", and there is no such thing` : `needs a list called "${s}"`);
             }
-            put3("kits", this.kits, id, k);
+            put3("kits", next.kits, id, k);
           }
           for (const [id, m] of Object.entries(P.models || {})) {
-            const odd = [m.moves?.attack || []].flat().find((a) => !this.moves[a] && !m.clips?.list?.[a]);
+            const odd = [m.moves?.attack || []].flat().find((a) => !next.moves[a] && !m.clips?.list?.[a]);
             if (odd) bad("model", id, `has an attack called "${odd}", and there is no such move`);
           }
+          for (const k of fields) Object.assign(this[k], next[k]);
+          for (const id of added.moves || []) this.clips.delete(id);
           const done = { name: P.name || base, author: P.author, licence: P.licence, added };
           this.plugins.push(done);
           return done;
         }
-        async model(file, o = {}) {
+        model(file, o = {}) {
+          return this._build(() => this._model(file, o));
+        }
+        async _model(file, o) {
           const m = this.models[file], quality = finest(m, o.quality || "mid10");
           if (!LEVELS.includes(quality)) throw new Error(`quality must be one of ${LEVELS.join(", ")}`);
           const from = m ? m.file.replace("{detail}", quality) : file, all = { ...m, ...o, quality, id: file };
@@ -4629,12 +4835,71 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           const who = deal("body", body);
           return { ...this.models[who] ? { model: who } : { look: who }, gear: [deal("hat", hat), deal("addon", addon)].filter(Boolean), weapon: deal("weapon", weapon), seed, ...rest };
         }
+        // A fresh, serializable view of the current catalog, including plugins.
+        // "art" is the default style, not every style a character can be drawn in.
+        list({ kind = "character", query = "", tag, era, role, sex, art, group, hold: hold2, on } = {}) {
+          this._open();
+          const sources = { look: this.looks, model: this.models, animal: this.models, weapon: this.weapons, gear: this.gear, move: this.moves, kit: this.kits };
+          const characters = ["look", "model", "animal"];
+          const kinds = kind === "character" ? characters : kind === "all" ? Object.keys(sources) : [kind];
+          const words = query.toLowerCase().split(/[\s_-]+/).filter(Boolean);
+          const result = [];
+          for (const type of kinds) {
+            if (!Object.hasOwn(sources, type)) throw new Error("Unknown catalog kind: " + type);
+            for (const [id, item] of Object.entries(sources[type])) {
+              if (type === "model" && item.beast || type === "animal" && !item.beast) continue;
+              const row = { kind: type, id, name: item.name || item.label || id, tags: [item.tags ?? []].flat() };
+              for (const key2 of ["era", "role", "sex", "group", "hold", "on", "plugin", "beast"])
+                if (typeof item[key2] === "string") row[key2] = item[key2];
+              if (characters.includes(type)) {
+                row.art = item.art || "regular";
+                row.config = type === "look" ? { look: id } : { model: id };
+                if (type === "model" && item.weapon) row.config.weapon = item.weapon;
+              }
+              if (tag && !row.tags.includes(tag)) continue;
+              if (era && row.era !== era || role && row.role !== role || sex && row.sex !== sex || art && row.art !== art || group && row.group !== group || hold2 && row.hold !== hold2 || on && row.on !== on) continue;
+              if (words.length) {
+                const text = [id, row.name, row.kind, row.era, row.role, row.group, row.hold, row.on, row.art, row.beast, ...row.tags].join(" ").toLowerCase();
+                if (!words.every((word) => text.includes(word))) continue;
+              }
+              result.push(row);
+            }
+          }
+          return result;
+        }
+        // Shared clips without a target. With one, also fit its exact moves in
+        // sequence because fitting temporarily poses bones on that character.
+        async preload(moves, target) {
+          this._open();
+          if (!Array.isArray(moves) || moves.some((m) => typeof m !== "string" || !m || m in Object.prototype))
+            throw new Error("Expected an array of move names");
+          if (target && (target.people !== this || target.gone)) throw new Error("Expected a live character from this library");
+          const names = /* @__PURE__ */ new Set();
+          for (const move of moves) {
+            const name = target ? target.suit(move) : this.suit(move, "none", null);
+            const own = target?.clips?.list[move] || target?.clips?.as?.[move] || target?.habits[move];
+            if (!name || !(target ? target.about(name) : this.moves[name]) || target?.only && !own && !target.only.includes(move))
+              throw new Error("Unavailable move: " + move);
+            names.add(name);
+          }
+          if (!target) await Promise.all([...names].map((name) => this.clip(name)));
+          else {
+            const weapon = target.config.weapon;
+            for (const name of names) {
+              if (target.gone || target.config.weapon !== weapon) throw new Error("Character changed during preload");
+              if (!await target.fitted(name)) throw new Error("Missing clip: " + name);
+            }
+            if (target.gone || target.config.weapon !== weapon) throw new Error("Character changed during preload");
+          }
+          return [...names];
+        }
         spawn(want = {}) {
           return want.model ? this.model(want.model, want) : this.person(want);
         }
         // one call for either kind
         // Fills in whatever you leave out. The same words and seed give the same person, unless an outfit added later wins them. To keep somebody for good, in a saved game for example, save person.config and spawn that
         choose({ look, era, role, sex, seed = 1, ...rest } = {}) {
+          for (const key2 of Object.keys(rest)) if (rest[key2] === void 0) delete rest[key2];
           if (rest.art === "mainstreet" && !look) era ??= "mainstreet";
           const r = (k) => hash(`${seed} ${k}`);
           let ids = look ? [look] : Object.keys(this.looks).filter((i) => {
@@ -4673,13 +4938,17 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           return l.era === "monsters" ? void 0 : traits(l, (k) => hash(`${seed} ${look} face ${k}`), want);
         }
         // a monster keeps the one it has
-        async person(want = {}) {
+        person(want = {}) {
+          return this._build(() => this._person(want));
+        }
+        async _person(want) {
           const o = this.choose(want), l = this.looks[o.look], h = this.looks[o.head];
           if (!l || !h) throw new Error(`No such look: ${o.look} / ${o.head}`);
           if (!LEVELS.includes(o.quality)) throw new Error(`quality must be one of ${LEVELS.join(", ")}`);
           const cartoonish = o.art === "mainstreet";
           if (!cartoonish) o.quality = finest(h, finest(l, o.quality));
           const full = this.full && detailed(o.quality);
+          if (!this.weave) await this.outfits();
           if (cartoonish) {
             if (full) await this.fine();
             return this.cartoon(o, l);
@@ -4708,8 +4977,8 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             const n = m2.material.name;
             piles[n === "skin" ? "skin" : n.startsWith("part:") ? "parts" : "cloth"].push(m2);
           }
-          const eyes = {}, made4 = Object.entries(piles).filter(([, list]) => list.length).map(([k, list]) => [k, this.join(k, list, { ...o, wide: wide2, names, l, h, S, face: eyes, hats: (m2) => top(m2) === "hat", loose: own ? null : (m2) => top(m2) === "hat" })]), of = (k) => made4.filter((q) => q[0] === k).map((q) => q[1]);
-          const u = root.userData, skirt = dress(of("cloth"), u.rest, u.bones, this.bones, sk.bones.map((b) => b.name), of("skin")), g = mergeGeometries(made4.map((q) => q[1])), m = new T10.SkinnedMesh(g, skin);
+          const eyes = {}, made3 = Object.entries(piles).filter(([, list]) => list.length).map(([k, list]) => [k, this.join(k, list, { ...o, wide: wide2, names, l, h, S, face: eyes, hats: (m2) => top(m2) === "hat", loose: own ? null : (m2) => top(m2) === "hat" })]), of = (k) => made3.filter((q) => q[0] === k).map((q) => q[1]);
+          const u = root.userData, skirt = dress(of("cloth"), u.rest, u.bones, this.bones, sk.bones.map((b) => b.name), of("skin")), g = mergeGeometries(made3.map((q) => q[1])), m = new T10.SkinnedMesh(g, skin);
           if (!own) g.userData.join = u.rest.neck_01.p.y;
           m.name = "body";
           m.castShadow = m.receiveShadow = true;
@@ -4730,13 +4999,11 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
           root.scale.setScalar(o.tall);
           const p = Object.assign(new Person(this, root, o), { tris: g.index.count / 3, skirt, cloths: [...new Set(piles.cloth.map((m2) => m2.material.name))] });
-          p.art(o.art);
-          await p.hold(o.weapon);
-          for (const g2 of o.gear) await p.wear(g2);
-          return p;
+          return equip(p, o);
         }
         async cartoon(o, l) {
-          const t = { ...o.toon, dye: o.toon.dye || cartoon.DYE[o.haircol] || "#" + o.haircol, fat: o.build }, hat = !!o.hat, made4 = (0, import_mainstreet.townsfolk)(this.bones, { ...PARENT, pelvis: "root" }, t, o.look, { quality: o.quality, hat }), { rest } = made4, root = new T10.Group(), bones = {}, order = Object.keys(this.bones);
+          this._open();
+          const t = { ...o.toon, dye: o.toon.dye || cartoon.DYE[o.haircol] || "#" + o.haircol, fat: o.build }, hat = !!o.hat, made3 = (0, import_mainstreet.townsfolk)(this.bones, { ...PARENT, pelvis: "root" }, t, o.look, { quality: o.quality, hat }), { rest } = made3, root = new T10.Group(), bones = {}, order = Object.keys(this.bones);
           const list = order.map((n) => {
             const b = bones[n] = new T10.Bone();
             b.name = n;
@@ -4750,13 +5017,13 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
           const far = (r, a, b) => r[a].p.distanceTo(r[b].p), arm = ["upperarm_r", "lowerarm_r", "hand_r"], size = arm.slice(1).reduce((s, k, i) => s + far(rest, arm[i], k) / far(this.bones, arm[i], k) / 2, 0);
           root.userData = grips({ cartoon: true, size: clamp6((size + cartoon.HAND) / 2, 0.6, 1), palm: cartoon.HAND, bones, hip: rest.pelvis.p.y / this.bones.pelvis.p.y, rest, pose: rest, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, rest);
-          const m = new T10.SkinnedMesh(made4.geometry, this.drawn(o.look + hat + JSON.stringify(t), made4.draw, o.quality));
+          const m = new T10.SkinnedMesh(made3.geometry, this.drawn(o.look + hat + JSON.stringify(t), made3.draw, o.quality));
           m.name = "body";
           m.castShadow = m.receiveShadow = true;
           m.frustumCulled = false;
           root.add(m);
-          if (made4.glass) {
-            const { at: at2, r } = made4.glass, g = new T10.Mesh(cartoon.BOWL, cartoon.GLASS);
+          if (made3.glass) {
+            const { at: at2, r } = made3.glass, g = new T10.Mesh(cartoon.BOWL, cartoon.GLASS);
             g.scale.setScalar(r * cartoon.SIZE);
             g.name = "glass";
             g.position.set(0, at2 * cartoon.SIZE, 0).add(rest.head.p).applyMatrix4(bones.head.userData.w.clone().invert());
@@ -4765,11 +5032,8 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
           m.bind(new T10.Skeleton(list, order.map((n) => bones[n].userData.w.clone().invert())), M6());
           root.scale.setScalar(o.tall * cartoon.TALL);
-          const p = Object.assign(new Person(this, root, o), { tris: made4.geometry.index.count / 3, skirt: null, cloths: [] });
-          p.art(o.art);
-          await p.hold(o.weapon);
-          for (const g of o.gear) await p.wear(g);
-          return p;
+          const p = Object.assign(new Person(this, root, o), { tris: made3.geometry.index.count / 3, skirt: null, cloths: [] });
+          return equip(p, o);
         }
         join(kind, list, o) {
           const n = list.reduce((s, m) => s + m.geometry.attributes.position.count, 0), G = new T10.BufferGeometry(), F = (k, T_ = Float32Array) => new T_(n * k), pos = F(3), nor = F(3), uv = F(2), si = F(4, Uint8Array), sw = F(4), c1 = F(3), c2 = F(3), kd = F(4), ed = new Int16Array(n * 4).map((_, i) => i % 4 === 0 || i % 4 === 3 ? 32767 : 0), li = new Int16Array(n * 4), soft = [], ends = [], index = [];
@@ -4867,23 +5131,24 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         // a borrowed head sits on this neck
         async thing(id, w, detail = "mid10") {
           detail = finest(w, detail);
-          if (w.v) return goods(w);
-          if (w.on) {
-            const f2 = w.file.replace("{detail}", detail);
-            w.made ??= {};
-            w.made[f2] ??= Promise.resolve().then(() => (init_import(), import_exports)).then(async (I) => {
-              const o = (await I.read(f2)).scene;
-              o.traverse((m) => {
-                if (m.isMesh) m.castShadow = true;
-              });
-              return o;
-            });
-            return (await w.made[f2]).clone();
+          this._open();
+          if (w.v) {
+            if (!this._goods.has(w)) {
+              const mesh = goods(w);
+              mesh.material = this._steel ??= steel.clone();
+              this._goods.set(w, mesh);
+            }
+            return this._goods.get(w).clone();
           }
+          this._equipment.add(w.made ??= /* @__PURE__ */ new Map());
           const f = w.file.replace("{detail}", detail);
-          w.made ??= {};
-          w.made[f] ??= (async () => {
-            const I = await Promise.resolve().then(() => (init_import(), import_exports)), o = (await I.read(f)).scene, g = new T10.Group(), box = new T10.Box3(), size = V7();
+          const model2 = await cached(w.made, f, async () => {
+            const I = await Promise.resolve().then(() => (init_import(), import_exports)), o = (await I.read(f)).scene;
+            o.traverse((m) => {
+              if (m.isMesh) m.castShadow = true;
+            });
+            if (w.on) return o;
+            const g = new T10.Group(), box = new T10.Box3(), size = V7();
             g.add(o);
             o.updateMatrixWorld(true);
             box.setFromObject(o).getSize(size);
@@ -4898,14 +5163,11 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             c.z += w.grip?.[2] || 0;
             if (w.hold) o.position.sub(V7().set(c.x, gun ? c.y : box.min.y, c.z).divideScalar(k));
             else o.position.sub(c.divideScalar(k));
-            o.traverse((m) => {
-              if (m.isMesh) m.castShadow = true;
-            });
             const out = new T10.Group();
             out.add(g);
             return out;
-          })();
-          return (await w.made[f]).clone();
+          });
+          return model2.clone();
         }
       };
       Person = class extends T10.Group {
@@ -4919,6 +5181,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this.mixer = new T10.AnimationMixer(root);
           this.fits = {};
           this.worn = [];
+          this.wearTickets = /* @__PURE__ */ new Map();
           this.stand = stand(root);
           this.clock = 0;
           this.lift = 0;
@@ -4926,6 +5189,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this.mixer.addEventListener("finished", (e) => {
             if (e.action === this.now && this.then) this.play(this.then);
           });
+          people._users++;
         }
         get weaponFit() {
           const f = this.config.weaponFit || {}, w = f.weapons?.[this.config.weapon] || f.weapons?.[this.kind] || {};
@@ -4967,7 +5231,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         // play('walk'), play('punch', { then: 'idle' }). 'idle', 'walk', 'run' and 'attack' suit whatever is in the hand
         async play(want, { fade = 0.2, loop, speed = 1, then = null } = {}) {
           const ticket = this.ticket = {}, name = this.suit(want), c = await this.fitted(name);
-          if (this.ticket !== ticket) return this;
+          if (this.gone || this.ticket !== ticket) return this;
           loop ??= this.about(name)?.loop ?? true;
           this.asked = [want, { fade, loop, speed, then }];
           this.then = then;
@@ -4980,23 +5244,31 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this.move = name;
           return this;
         }
+        preload(moves) {
+          return this.people.preload(moves, this);
+        }
         async fitted(name) {
           const kind = this.kind, gun = this.config.weapon, id = `${name}/${gun}`;
-          if (!this.fits[id]) {
-            let c = await this.people.clip(name);
+          if (this.fits[id]) return this.fits[id];
+          let c = await this.people.clip(name);
+          if (this.fits[id]) return this.fits[id];
+          const y = this.root.position.y;
+          try {
             this.root.position.y = this.base;
             c = this.fit(c);
             if (this.root.userData.cartoon) c = steady(this, c);
             c = tail(this, sprawl(this, land(this, c)));
-            if (this.skirt) c = drape(c, this.bones, this.skirt, this.people.moves[name].loop ?? true);
-            if (kind !== "none" && this.people.moves[name].both === kind) c = (kind === "bow" ? draw : brace)(this, c, this.people.weapons[gun], this.people.moves[name]);
-            else if (gun && kind !== "bow" && this.people.moves[name].how !== "throw") c = (this.people.keep ?? clear)(this, c, this.people.weapons[gun], this.people.moves[name].loop ?? true, name);
+            const move = this.people.moves[name];
+            if (this.skirt) c = drape(c, this.bones, this.skirt, move.loop ?? true);
+            if (kind !== "none" && move.both === kind) c = (kind === "bow" ? draw : brace)(this, c, this.people.weapons[gun], move);
+            else if (gun && kind !== "bow" && move.how !== "throw") c = (this.people.keep ?? clear)(this, c, this.people.weapons[gun], move.loop ?? true, name);
             if (gun) c = this.grasp(c, this.people.weapons[gun], this.people.holds[kind].side || "r", name);
-            this.fits[id] = c;
+            return this.fits[id] = c;
+          } finally {
+            this.root.position.y = y;
+            this.root.updateMatrixWorld(true);
           }
-          return this.fits[id];
         }
-        // hands stay closed on what they hold
         grasp(c, w, s, move) {
           const got = !this.root.userData.cartoon && close(this, s, w);
           if (!got) return c;
@@ -5034,7 +5306,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         features(t) {
           const u = this.root.userData, m = u.own?.mesh || this.root.children.find((c) => c.isSkinnedMesh && c.name === "body" && c.geometry.attributes.kind);
           if (!m || u.cartoon || !u.eyes?.nose) return;
-          u.own ??= { mesh: m, geometry: m.geometry.isInstancedBufferGeometry ? this.root.userData.first : m.geometry, eyes: u.eyes };
+          u.own ??= { mesh: m, geometry: m.geometry, eyes: u.eyes };
           const o = u.own;
           if (!t) {
             if (o.made) {
@@ -5065,31 +5337,158 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           return this.art();
         }
         // over any style: 'classic', 'steel', 'neon', 'pulp', { palette: 'custom', accent: '#9a70ff', dots: true, grain: false }, or null for none. A ready-made model also takes 'mainstreet', on the body it has
-        update(dt) {
-          const a = this.now, t = a?.time;
-          this.mixer.update(dt);
-          this.strings();
-          this.worn.length && this.stir(dt);
-          if (a) {
-            for (const s of [this.about(this.move)?.strike].flat()) if (a.time < t ? s > t || s <= a.time : s > t && s <= a.time) this.dispatchEvent(this.strike());
+        // The locomotion mixer keeps running. Sample only tracks under the first
+        // spine joint and restore the mixer's values before it runs again.
+        get actionMove() {
+          return this.upper?.move ?? this.move;
+        }
+        get actionTime() {
+          return this.upper?.time ?? this.now?.time ?? 0;
+        }
+        async playUpper(want, { loop, speed = 1, weight = 1, fade = 0.12 } = {}) {
+          if (this.gone || this.beast) throw new Error("Upper-body playback requires a live humanoid");
+          if (!Number.isFinite(speed) || !Number.isFinite(weight) || weight <= 0 || weight > 1 || !Number.isFinite(fade) || fade < 0)
+            throw new Error("Use finite speed, 0 < weight <= 1 and a nonnegative fade");
+          const ticket = this.upperTicket = {}, move = this.suit(want);
+          if (!this.about(move) || this.only && !this.only.includes(want) && !this.clips?.list[want] && !this.clips?.as?.[want])
+            throw new Error("Unavailable upper-body move: " + want);
+          const clip = await this.fitted(move);
+          if (this.gone || ticket !== this.upperTicket) return this;
+          const bones = /* @__PURE__ */ new Map(), tracks = [];
+          const spine = this.bones.spine_01 || this.bones.spine_02 || this.bones.spine_03;
+          spine?.traverse((o) => {
+            if (o.isBone) bones.set(o.name, o);
+          });
+          for (const track of clip.tracks) {
+            const { nodeName, propertyName } = T10.PropertyBinding.parseTrackName(track.name);
+            const bone = bones.get(nodeName);
+            if (!bone || !["position", "quaternion"].includes(propertyName)) continue;
+            const property = bone[propertyName];
+            tracks.push({ property, base: property.clone(), value: property.clone(), read: track.createInterpolant() });
           }
+          if (!tracks.length || !Number.isFinite(clip.duration) || clip.duration <= 0) throw new Error("No upper-body tracks for " + move);
+          this._restoreUpper();
+          const strikes = [this.about(move).strike].flat().filter((t) => t >= 0 && t <= clip.duration && Number.isFinite(t)).sort((a, b) => a - b);
+          this.upper = {
+            move,
+            first: true,
+            strikes,
+            time: speed < 0 ? clip.duration : 0,
+            duration: clip.duration,
+            loop: loop ?? this.about(move).loop ?? true,
+            speed,
+            weight,
+            fade,
+            mix: fade ? 0 : weight,
+            tracks
+          };
+          this._applyUpper();
+          this.strings();
+          return this;
+        }
+        stopUpper(fade = 0) {
+          if (!Number.isFinite(fade) || fade < 0) throw new Error("Expected a nonnegative fade");
+          this.upperTicket = null;
+          const layer = this.upper;
+          if (!layer) return this;
+          if (fade && layer.mix > 0) layer.out = layer.mix / fade;
+          else {
+            this._restoreUpper();
+            this.upper = null;
+            this.strings();
+          }
+          return this;
+        }
+        _restoreUpper() {
+          if (!this.upper?.applied) return;
+          for (const t of this.upper.tracks) t.property.copy(t.base);
+          this.upper.applied = false;
+        }
+        _applyUpper() {
+          const u = this.upper;
+          if (!u || u.applied) return;
+          for (const { property, base, value, read: read2 } of u.tracks) {
+            base.copy(property);
+            value.fromArray(read2.evaluate(u.time));
+            if (property.isQuaternion) property.slerp(value, u.mix);
+            else property.lerp(value, u.mix);
+          }
+          u.applied = true;
+        }
+        _advanceUpper(u, dt) {
+          if (u.out) {
+            u.mix = Math.max(0, u.mix - Math.abs(dt) * u.out);
+            if (u.mix < 1e-10) {
+              this.upper = null;
+              return;
+            }
+          } else {
+            if (u.fade) u.mix = Math.min(u.weight, u.mix + Math.abs(dt) * u.weight / u.fade);
+            const end = u.time + dt * u.speed;
+            u.epsilon = 8 * Number.EPSILON * Math.max(1, Math.abs(end));
+            u.loops = u.loop ? Math.floor((end + u.epsilon) / u.duration) : 0;
+            if (!Number.isSafeInteger(u.loops) || !Number.isFinite(end)) throw new RangeError("Invalid upper-body time step");
+            u.time = clamp6(end - u.loops * u.duration, 0, u.duration);
+          }
+          this._applyUpper();
+        }
+        update(dt) {
+          const a = this.now, u = this.upper, t = u?.time ?? a?.time;
+          if (u) this._restoreUpper();
+          this.mixer.update(dt);
+          if (u && this.upper === u) this._advanceUpper(u, dt * this.mixer.timeScale);
+          this.strings();
+          if (this.worn.length) this.stir(dt);
+          if (u) {
+            if (u !== this.upper || u.out) return;
+            const step3 = dt * this.mixer.timeScale * u.speed, end = t + step3;
+            if (step3 > 0 && u.strikes.length) {
+              const first = u.first;
+              u.first = false;
+              for (let cycle = 0; cycle <= u.loops; cycle++) {
+                for (const s of u.strikes) {
+                  if (!cycle && s <= t + u.epsilon && !(first && t === 0 && s === 0)) continue;
+                  if (cycle * u.duration + s > end + u.epsilon) break;
+                  this.dispatchEvent(this.strike());
+                  if (this.upper !== u || u.out) return;
+                }
+              }
+            }
+            if (!u.loop && (step3 > 0 && end >= u.duration - u.epsilon || step3 < 0 && end <= u.epsilon)) {
+              if (u.fade && u.mix) u.out = u.mix / u.fade;
+              else {
+                this._restoreUpper();
+                this.upper = null;
+                this.strings();
+              }
+              this.dispatchEvent({ type: "upperfinished", move: u.move });
+            }
+            return;
+          }
+          if (!a || dt * this.mixer.timeScale * a.getEffectiveTimeScale() <= 0) return;
+          const strikes = this.about(this.move)?.strike;
+          if (strikes == null) return;
+          const crossed = (s) => a.time < t ? s > t || s <= a.time : s > t && s <= a.time;
+          if (Array.isArray(strikes)) {
+            for (const s of strikes) if (crossed(s)) this.dispatchEvent(this.strike());
+          } else if (crossed(strikes)) this.dispatchEvent(this.strike());
         }
         strings() {
           const h = this.held;
           if (!h) return;
-          if (h.userData.bow) strung(this, this.people.weapons[this.config.weapon], this.people.moves[this.move]);
-          const m = this.about(this.move);
-          h.visible = !(m?.how === "throw" && this.now.time >= m.strike && this.people.shot(this.move, this.config.weapon).look === "self");
+          if (h.userData.bow) strung(this, this.people.weapons[this.config.weapon], this.people.moves[this.actionMove]);
+          const m = this.about(this.actionMove);
+          h.visible = !(m?.how === "throw" && this.actionTime >= m.strike && this.people.shot(this.actionMove, this.config.weapon).look === "self");
         }
         // what was thrown is no longer in the hand
         strike() {
           this.updateWorldMatrix(true, true);
-          const m = this.about(this.move) || {}, w = this.people.weapons[this.config.weapon], how = m.how || "melee", dir = V7().set(0, 0, 1).transformDirection(this.matrixWorld), at2 = V7();
+          const m = this.about(this.actionMove) || {}, w = this.people.weapons[this.config.weapon], how = m.how || "melee", shot = this.people.shot(this.actionMove, this.config.weapon), dir = V7().set(0, 0, 1).transformDirection(this.matrixWorld), at2 = V7();
           if (this.kind === "bow" && how === "shoot") this.bones.hand_l.getWorldPosition(at2);
-          else if (this.held && !(how === "melee" && /kick|punch/.test(this.move))) at2.fromArray(w.tip ??= tip(this.held, w)).applyMatrix4(this.held.matrixWorld);
+          else if (this.held && !(how === "melee" && /kick|punch/.test(this.actionMove))) at2.fromArray(w.tip ??= tip(this.held, w)).applyMatrix4(this.held.matrixWorld);
           else {
             let far = -Infinity;
-            for (const k of how === "melee" ? ["hand_r", "hand_l", "foot_r", "foot_l"] : ["hand_r"]) {
+            for (const k of how !== "melee" ? ["hand_r"] : this.upper ? ["hand_r", "hand_l"] : ["hand_r", "hand_l", "foot_r", "foot_l"]) {
               const p = this.bones[k]?.getWorldPosition(V7()), d = p?.dot(dir);
               if (d > far) {
                 far = d;
@@ -5097,15 +5496,18 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
               }
             }
           }
-          return { type: "strike", person: this, move: this.move, how, weapon: this.config.weapon || null, at: at2, dir, shot: this.people.shot(this.move, this.config.weapon) };
+          return { type: "strike", person: this, move: this.actionMove, how, weapon: this.config.weapon || null, at: at2, dir, shot, ...shot?.turn && { seek: this.target ?? null } };
         }
+        // person.target = jet: what a Stinger goes after. Without it, it flies straight on
         pose(t) {
+          this._restoreUpper();
           const a = this.now;
           if (a) {
             this.mixer.stopAllAction();
             a.reset().play();
           }
           this.mixer.setTime(t);
+          this._applyUpper();
           this.updateMatrixWorld(true);
           this.strings();
           if (this.worn.length) {
@@ -5119,7 +5521,10 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         async hold(name) {
           const w = name && this.people.weapons[name];
           if (name && !w) throw new Error(`No weapon called ${name}`);
+          const ticket = this.holdTicket = {};
           const m = w && await this.people.thing(name, w, this.config.quality);
+          if (this.gone || ticket !== this.holdTicket) return this;
+          this.stopUpper();
           this.held?.removeFromParent();
           this.held = null;
           const was2 = this.config.weapon;
@@ -5133,7 +5538,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
               g.add(m);
               this.held = m;
               if (w.string) {
-                string(m, w);
+                string(m, w, this.people._bow ??= bowParts());
                 this.strings();
               }
               if (this.config.art !== "regular" || this.config.noir) {
@@ -5142,13 +5547,22 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
               }
             }
           }
-          if (this.asked && was2 !== this.config.weapon) await this.play(...this.asked);
+          if (this.gone || ticket !== this.holdTicket) return this;
+          if (was2 !== this.config.weapon) {
+            this.dispatchEvent({ type: "weapon", weapon: this.config.weapon });
+            if (this.asked) await this.play(...this.asked);
+          }
           return this;
         }
         async wear(name, on = true) {
           const g = this.people.gear[name];
           if (!g) throw new Error(`No gear called ${name}`);
-          const m = on && await this.people.thing(name, g, this.config.quality), off = (h) => h.userData.gear === name || on && g.on && h.userData.on === g.on, gone = new Set(this.worn.filter(off).map((h) => h.userData.gear));
+          const slot = g.on || name, ticket = { name };
+          if (on || this.wearTickets.get(slot)?.name === name) this.wearTickets.set(slot, ticket);
+          const m = on && await this.people.thing(name, g, this.config.quality);
+          if (this.gone || on && this.wearTickets.get(slot) !== ticket) return this;
+          if (!on && !this.config.gear?.includes(name)) return this;
+          const off = (h) => h.userData.gear === name || on && g.on && h.userData.on === g.on, gone = new Set(this.worn.filter(off).map((h) => h.userData.gear));
           for (const h of this.worn) if (off(h)) h.removeFromParent();
           this.worn = this.worn.filter((h) => !off(h));
           this.config.gear = [...(this.config.gear || []).filter((n) => n !== name && !gone.has(n)), ...on ? [name] : []];
@@ -5192,6 +5606,11 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         }
         // on wheels they stand higher, but not once they are lying down
         dispose() {
+          if (this.gone) return;
+          this.stopUpper();
+          this.gone = true;
+          this.people._users--;
+          this.dispatchEvent({ type: "dispose" });
           this.mixer.stopAllAction();
           this.removeFromParent();
           this.features();
@@ -5200,10 +5619,9 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             if (m.isSkinnedMesh) {
               this.free(m);
               m.skeleton.dispose();
-              if (!this.gone) m.material.userData.leave?.();
+              m.material.userData.leave?.();
             }
           });
-          this.gone = true;
         }
         // gives back what they held on the graphics chip
         free(m) {
@@ -5211,7 +5629,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         }
       };
       steel = new T10.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25, side: T10.DoubleSide });
-      made3 = /* @__PURE__ */ new WeakMap();
+      made2 = /* @__PURE__ */ new WeakMap();
     }
   });
 

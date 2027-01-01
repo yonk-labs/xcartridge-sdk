@@ -55,13 +55,28 @@ var fire = (() => {
   var T = __toESM(require_three());
   var MAX = 600;
   var NOISE = `float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float cloud(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(dice(i), dice(i + vec2(1, 0)), f.x), mix(dice(i + vec2(0, 1)), dice(i + vec2(1)), f.x), f.y); }`;
+  function dirty(attribute, next, count) {
+    for (const range of attribute.updateRanges) count += range.count / 4;
+    const size = attribute.count;
+    attribute.clearUpdateRanges();
+    if (count >= size) attribute.addUpdateRange(0, size * 4);
+    else {
+      const first = (next + 1 - count + size) % size;
+      const tail = Math.min(count, size - first);
+      attribute.addUpdateRange(first * 4, tail * 4);
+      if (tail < count) attribute.addUpdateRange(0, (count - tail) * 4);
+    }
+    attribute.needsUpdate = true;
+  }
   var Fire = class extends T.Mesh {
-    constructor({ ground = 0, colour = "#ff7a1c", flat = false, ink = "#1c0e08", colours, rise = 1.6, glow = true } = {}) {
+    constructor({ ground = 0, colour = "#ff7a1c", flat = false, ink = "#1c0e08", colours, rise = 1.6, glow = true, most = MAX } = {}) {
       const g = new T.InstancedBufferGeometry(), hsl = new T.Color(colour).getHSL({}), shade = (h, l) => new T.Color().setHSL((hsl.h + h + 1) % 1, hsl.s, l);
       g.setAttribute("position", new T.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
       g.setIndex([0, 1, 2, 0, 2, 3]);
-      for (const k of ["born", "go", "look"]) g.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(MAX * 4).fill(k === "born" ? -1e3 : 1), 4).setUsage(T.DynamicDrawUsage));
-      g.instanceCount = MAX;
+      for (const k of ["born", "go", "look"]) g.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(most * 4).fill(k === "born" ? -1e3 : 1), 4).setUsage(T.DynamicDrawUsage).onUpload(function() {
+        this.clearUpdateRanges();
+      }));
+      g.instanceCount = most;
       const [hot, mid, cool] = colours ? colours.map((c) => new T.Color(c)) : [shade(0.075, 0.8), shade(0.012, Math.max(0.5, hsl.l)), shade(-0.035, 0.3)];
       super(g, new T.ShaderMaterial({
         transparent: !flat,
@@ -104,17 +119,19 @@ var fire = (() => {
       this.end = -1;
       this.visible = false;
       this.name = "fire";
+      this.most = most;
     }
     blow(from, dir, dt, { speed = 11, size = 1, life = 0.8, rate = 170, wide = 0.13, dark = 0 } = {}) {
       const { born, go, look } = this.geometry.attributes, r = () => Math.random() - 0.5;
       this.owed += rate * dt;
+      const count = Math.floor(this.owed);
       for (; this.owed >= 1; this.owed--) {
-        const i = this.next = (this.next + 1) % MAX, late = Math.random() * dt, lies = this.glow && i % 9 === 0, v = speed * (0.8 + 0.4 * Math.random());
+        const i = this.next = (this.next + 1) % this.most, late = Math.random() * dt, lies = this.glow && i % 9 === 0 && from.y < this.material.uniforms.ground.value + 15, v = speed * (0.8 + 0.4 * Math.random());
         born.setXYZW(i, from.x, from.y, from.z, this.now - late);
         go.setXYZW(i, (dir.x + r() * 2 * wide) * v, (dir.y + r() * 2 * wide) * v, (dir.z + r() * 2 * wide) * v, life * (0.65 + 0.55 * Math.random()));
         look.setXYZW(i, size * (lies ? 3.2 : 0.7 + 0.6 * Math.random()), Math.random(), lies ? 1 : 0, dark * (0.7 + 0.3 * Math.random()));
       }
-      for (const a of [born, go, look]) a.needsUpdate = true;
+      if (count > 0) for (const a of [born, go, look]) dirty(a, this.next, count);
       this.end = this.now + life * 1.2;
       this.visible = true;
       return this;
@@ -130,7 +147,7 @@ var fire = (() => {
     }
     clear() {
       this.geometry.attributes.born.array.fill(-1e3);
-      this.geometry.attributes.born.needsUpdate = true;
+      dirty(this.geometry.attributes.born, this.next, this.most);
       this.end = -1;
       this.visible = false;
       return this;

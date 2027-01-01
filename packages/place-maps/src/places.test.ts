@@ -4,7 +4,7 @@ import { createState, explore, makeWorld, step, trace, walkField, walkStep, bear
 import { readFileSync } from 'node:fs'
 import { interior } from './interior.js'
 import { T } from './town.js'
-import { PLACE_ARTS, TURN_YAW, beltOf, buildAt, buildSize, builtAt, canBuildAt, canPlaceAt, destroyAt, updateAt, vehicleAt, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, walkable, withPlace, type RegionOptions, type Spot, groundAt, vault, waterAt } from './places.js'
+import { PLACE_ARTS, TURN_YAW, beltOf, buildAt, buildSize, builtAt, canBuildAt, canPlaceAt, destroyAt, updateAt, vehicleAt, ERAS, FACTORY_ERAS, PERSON, PLACE_LIGHTS, PLACE_LOOKS, TILE, TOWN_SHAPES, canSee, checkRegion, doorOf, enterPlace, floorAt, makeRegion, makeRound, mapAt, placeAt, playerStarts, reachable, roundAt, safeSpot, shooterMap, spread, takeExit, textMap, thingsIn, walkWay, eventsUsed, interact, journey, readPlace, restoreEvents, type PlaceAsk, walkable, withPlace, type RegionOptions, type Spot, groundAt, vault, waterAt, shapeAt } from './places.js'
 
 const gun = { pop: { damage: 10, wait: 20 } }
 const shooter = (map: Parameters<typeof shooterMap>[0], at: { x: number; y: number }) => makeWorld({ map: shooterMap(map, [{ kind: 'start', x: at.x, y: at.y }]), guns: gun, foes: {}, items: {}, player: { ...PERSON, guns: ['pop'] } })
@@ -602,6 +602,18 @@ describe('maps that are out', () => {
       return [name, createHash('sha256').update(JSON.stringify([r.map.tiles, r.doors.map(d => [d.id, d.name]), r.start])).digest('hex').slice(0, 8)] }))
     expect(now).toEqual(PRINTS)
   })
+  it('keeps every room as released, unless a game asks for fitted markers', () => {
+    // A game names what it has claimed by the square of a marker. This is the fingerprint of the rooms in 0.6.33.
+    const print = (markers?: 'fitted') => { const hash = createHash('sha256')
+      for (const era of ['medieval', 'west', 'modern', 'future'] as const) { const region = makeRegion({ seed: 40, era, size: 'small', under: [] })
+        for (const kind of ['home', 'hotel', 'prison', 'dungeon', 'sewer', 'cave'] as const) for (let seed = 1; seed <= 6; seed++) {
+          const r = withPlace(region, { id: 'x', name: 'X', place: { kind, size: 'medium', seed, markers } })
+          for (let level = 0; level < placeAt(r, 'x').levels; level++) { const m = placeAt(r, 'x', level); hash.update(JSON.stringify([m.tiles, m.spots, m.players, m.props])) }
+        } }
+      return hash.digest('hex').slice(0, 8) }
+    expect(print()).toBe('712c681e')
+    expect(print('fitted')).not.toBe('712c681e')
+  })
   it('get their police car at a paved street only when a game asks for it', () => {
     let moved = 0
     for (let seed = 1; seed <= 12; seed++) { const ask = { seed, era: 'nineties', setting: 'downtown', size: 'small', civic: ['police', 'fire'] } as RegionOptions, r = makeRegion({ ...ask, stations: 'kerb' }); expect(checkRegion(r)).toEqual([]); if (JSON.stringify(r.map.tiles) !== JSON.stringify(makeRegion(ask).map.tiles)) moved++ }
@@ -620,6 +632,15 @@ describe('open land', () => {
       expect(checkRegion(r)).toEqual([])
     }
     expect([makeRegion({ setting: 'openland', size: 'vast' }).map].map(m => [m.width, m.height])).toEqual([[408, 294]])
+  })
+  it('moves the ground of open land, and says which squares changed', () => {
+    const r = makeRegion({ seed: 11, setting: 'openland', size: 'small', terrain: 'desert' }), at = (x: number, y: number) => groundAt(r.map, x, y), far = at(60, 60)
+    const level = [[40, 30], [42, 30], [40, 32], [42, 32]].map(([x, y]) => [x!, y!, 1.5] as [number, number, number])
+    expect(shapeAt(r, level)).toHaveLength(9) // the square itself and the eight round it
+    expect([at(40.5, 30.5), at(41, 31), at(41.5, 31.5)].map(v => +v.toFixed(3))).toEqual([1.5, 1.5, 1.5])
+    expect(at(60, 60)).toBe(far)
+    expect(shapeAt(r, [[1e6, 2, 1], [40, 30, NaN]])).toEqual([])
+    expect(shapeAt(makeRegion({ seed: 1 }), level)).toEqual([]) // a town has no ground to move
   })
   it('keeps its own sizes and its alien ground to itself', () => {
     expect(() => makeRegion({ setting: 'town', size: 'giant' })).toThrow('Unknown size: giant. Pick one of small')
@@ -730,10 +751,11 @@ describe('destroying things', () => {
   })
   it('keeps the size of every kind, because a save repeats the calls', () => {
     expect(Object.fromEntries(TOWN_SHAPES.buildable.map(k => [k, buildSize(k).join('x')]))).toEqual({ barracks: '14x8', tent: '6x8', command: '12x10', motorpool: '16x16', factory: '16x12', refinery: '18x14', lab: '12x12', power: '14x12',
-      turret: '4x4', tower: '6x6', keep: '14x14', gate: '8x2', wall: '2x2', fence: '2x2', sandbags: '2x2' })
+      turret: '4x4', tower: '6x6', keep: '14x14', gate: '8x2', wall: '2x2', fence: '2x2', sandbags: '2x2', road: '2x2', bridge: '2x2' })
     const flat = () => { const r = makeRegion({ setting: 'openland', size: 'small', seed: 1 }); for (const rows of [r.town.tiles, r.map.tiles]) for (const row of rows) row.fill(TILE.GRASS); for (const row of r.town.openland!.heights) row.fill(0); return r }
-    const doors = Object.fromEntries(TOWN_SHAPES.buildable.map(k => { const r = flat(); buildAt(r, 20, 20, k); const b = builtAt(r, 20, 20)!; return [k, b.exit ? [b.exit.x - 20, b.exit.y - 20].join() : '-'] }))
-    expect(doors).toEqual({ barracks: '7,9', tent: '3,9', command: '5,11', motorpool: '7,7', factory: '11,13', refinery: '3,15', lab: '5,13', power: '9,13', turret: '-', tower: '-', keep: '7,15', gate: '-', wall: '-', fence: '-', sandbags: '-' })
+    const doors = Object.fromEntries(TOWN_SHAPES.buildable.filter(k => k !== 'bridge').map(k => { // a bridge needs water
+      const r = flat(); buildAt(r, 20, 20, k); const b = builtAt(r, 20, 20)!; return [k, b.exit ? [b.exit.x - 20, b.exit.y - 20].join() : '-'] }))
+    expect(doors).toEqual({ barracks: '7,9', tent: '3,9', command: '5,11', motorpool: '7,7', factory: '11,13', refinery: '3,15', lab: '5,13', power: '9,13', turret: '-', tower: '-', keep: '7,15', gate: '-', wall: '-', fence: '-', sandbags: '-', road: '-' })
   })
   it('asks what fits quickly, because a computer player asks thousands of times', () => {
     const r = makeRegion({ setting: 'openland', size: 'vast', seed: 3 }), t = performance.now()
@@ -754,5 +776,110 @@ describe('destroying things', () => {
     expect([destroyAt(r, -5, 2), destroyAt(r, NaN, NaN), destroyAt(r, 1e6, 1e6)]).toEqual([[], [], []])
     const mine = r.doors.find(d => d.hatch)!
     expect(canBuildAt(r, mine.spot.x - 1, mine.spot.y - 1, 2, 2), 'on the way down').toBe(false)
+  })
+})
+
+describe('a dungeon with locks, secrets and traps', () => {
+  const home = makeRegion({ seed: 40, era: 'modern', size: 'small', under: [] })
+  const ask: PlaceAsk = { kind: 'dungeon', size: 'small', seed: 7, floors: 3, rooms: 5, enemies: 9, locks: 2, traps: 4, secret: true }
+  const make = () => withPlace(home, { id: 'x', name: 'Vault', place: ask })
+  const at = (x: number, y: number, level = 0) => ({ door: 'x', level, x: x + 0.5, y: y + 0.5 })
+  const beside = (map: ReturnType<typeof placeAt>, e: { x: number; y: number }) => [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b]) => ({ x: e.x + a + 0.5, y: e.y + b + 0.5 })).filter(p => walkable(map, p.x, p.y))
+  it('has what was asked for on every floor, and keeps it behind closed doors', () => {
+    const r = make()
+    expect(checkRegion(r)).toEqual([])
+    for (let level = 0; level < 3; level++) {
+      const map = placeAt(r, 'x', level)
+      expect([map.levels, map.spots.filter(s => s.type === 'enemy').length]).toEqual([3, 9])
+      expect(map.events!.filter(e => e.type === 'lock').length).toBe(2)
+      expect(map.events!.filter(e => e.type === 'trap').length).toBe(4)
+      expect(map.rooms.filter(room => room.secret).length).toBe(1)
+    }
+  })
+  it('stops you at a locked door until the key is taken', () => {
+    const r = make(), map = placeAt(r, 'x'), lock = map.events!.find(e => e.type === 'lock')!, key = map.events!.find(e => e.type === 'key')!
+    const things = thingsIn(r, { door: 'x', level: 0 }), spots = spread(map, map.start, 9)
+    expect(walkable(map, lock.x, lock.y)).toBe(false)
+    expect(journey(r, at(...map.players[0]), at(lock.x, lock.y))).toEqual([])
+    expect(textMap(map, { x: lock.x, y: lock.y, w: 1, h: 1 })).toEqual(['#'])
+    expect(interact(map, at(key.x, key.y))).toBe(key)
+    expect(walkable(map, lock.x, lock.y)).toBe(true)
+    expect(walkWay(map, map.start, at(lock.x, lock.y)).length).toBeGreaterThan(0)
+    expect([thingsIn(r, { door: 'x', level: 0 }), spread(map, map.start, 9)]).toEqual([things, spots]) // nothing moves when a door opens
+  })
+  it('hides a room until somebody searches beside its wall', () => {
+    const r = make(), map = placeAt(r, 'x')
+    interact(map, at(map.events!.find(e => e.type === 'key')!.x, map.events!.find(e => e.type === 'key')!.y))
+    const [door, from] = map.events!.filter(e => e.type === 'secret').flatMap(e => beside(map, e).map(p => [e, p] as const))[0]
+    expect(walkable(map, door.x, door.y)).toBe(false)
+    expect(interact(map, from)).toBeNull() // walking past finds nothing
+    expect(interact(map, from, true)).toBe(door)
+    expect(walkable(map, door.x, door.y)).toBe(true)
+  })
+  it('springs a trap once', () => {
+    const map = placeAt(make(), 'x'), trap = map.events!.find(e => e.type === 'trap')!
+    expect(interact(map, at(trap.x, trap.y))).toBe(trap)
+    expect(interact(map, at(trap.x, trap.y))).toBeNull()
+  })
+  it('walks a route over three floors by the stairs', () => {
+    const r = make(), ends = [0, 2].map(level => { const map = placeAt(r, 'x', level), key = map.events!.find(e => e.type === 'key')!; interact(map, at(key.x, key.y, level)); return at(...map.players[0], level) })
+    interact(placeAt(r, 'x', 1), at(placeAt(r, 'x', 1).events!.find(e => e.type === 'key')!.x, placeAt(r, 'x', 1).events!.find(e => e.type === 'key')!.y, 1))
+    const way = journey(r, ends[0], ends[1])
+    expect([way[0].level, way[way.length - 1].level]).toEqual([0, 2])
+    way.slice(1).forEach((step, i) => {
+      const last = way[i]
+      if (step.level === last.level) expect(Math.abs(step.x - last.x) + Math.abs(step.y - last.y)).toBe(1)
+      else expect(takeExit(r, { ...last, turn: 0 }, step.level)).toMatchObject({ level: step.level, x: step.x, y: step.y })
+    })
+  })
+  it('comes back from a save as it was left', () => {
+    const r = make(), map = placeAt(r, 'x', 1), key = map.events!.find(e => e.type === 'key')!, trap = map.events!.find(e => e.type === 'trap')!
+    interact(map, at(key.x, key.y, 1)); interact(map, at(trap.x, trap.y, 1))
+    const save = JSON.parse(JSON.stringify(eventsUsed(r))), again = make()
+    expect(save.length).toBe(4) // the key, its two locks and the trap
+    expect(eventsUsed(again)).toEqual([])
+    restoreEvents(again, save)
+    expect(eventsUsed(again)).toEqual(save)
+    expect(placeAt(again, 'x', 1)).toEqual(map)
+    expect(placeAt(withPlace(again, { id: 'y', name: 'Y', place: { kind: 'shop', size: 'small', seed: 1 } }), 'x', 1)).toBe(placeAt(again, 'x', 1))
+    expect(() => restoreEvents(again, ['x/1/door/1/1'])).toThrow('Not a list')
+    expect(() => restoreEvents(again, 'x')).toThrow('Not a list')
+  })
+  it('is read from an edited file, and a broken file is refused', () => {
+    const r = make(), floors = [0, 1, 2].map(level => ({ ...placeAt(r, 'x', level), surface: 'ice' }))
+    const file = JSON.stringify({ format: 'indoors', version: 1, floors })
+    const read = withPlace(home, { id: 'f', name: 'From a file', floors: readPlace(file) })
+    expect([placeAt(read, 'f', 2).tiles, placeAt(read, 'f').look]).toEqual([placeAt(r, 'x', 2).tiles, 'ice'])
+    expect(checkRegion(read)).toEqual([])
+    expect(() => placeAt(read, 'f', 3)).toThrow('has no floor 3')
+    expect(() => readPlace('{')).toThrow()
+    expect(() => readPlace('{"floors":[]}')).toThrow('Unsupported file version')
+    expect(() => readPlace(file.replace('"version":1', '"version":2'))).toThrow('Unsupported file version')
+    expect(() => readPlace(JSON.stringify({ ...floors[0], tiles: [[1]] }))).toThrow('Invalid')
+    const upper = readPlace(JSON.stringify(floors[2])) // one upper floor reads, but cannot be played alone
+    expect(upper[0].level).toBe(2)
+    expect(() => withPlace(home, { id: 'f', name: 'F', floors: upper })).toThrow('all its floors')
+  })
+  it('says what is wrong with an ask', () => {
+    for (const [more, says] of [[{ kind: 'shop', locks: 1 }, 'Only a dungeon'], [{ floors: 6 }, 'from 1 to 5'], [{ rooms: 8 }, 'from 5 to 7'], [{ entrance: 'N' }, 'no entrance'], [{ markers: 'x' }, 'Unknown markers']] as [object, string][])
+      expect(() => withPlace(home, { id: 'x', name: 'X', place: { ...ask, secret: undefined, ...more } as PlaceAsk })).toThrow(says)
+  })
+})
+
+describe('a route up to the catwalk', () => {
+  it('is 59 moves to the first guard, on either lane of the stairs, however the building is turned', () => {
+    const home = makeRegion({ seed: 40, era: 'modern', size: 'small', under: [] })
+    for (const entrance of [undefined, 'W', 'N', 'E'] as const) {
+      const r = withPlace(home, { id: 'x', name: 'Plant', place: { kind: 'factory', size: 'medium', seed: 7, entrance } }), map = placeAt(r, 'x'), deck = map.deck!
+      const from = { door: 'x', level: 0, x: map.players[0][0] + 0.5, y: map.players[0][1] + 0.5 }, guard = deck.spots.find(s => s.type === 'guard')!
+      const up = { door: 'x', level: 0, x: guard.x + 0.5, y: guard.y + 0.5, z: deck.height }
+      expect(journey(r, from, up).length - 1).toBe(59)
+      expect(journey(r, up, from).length - 1).toBe(59)
+      const flight = deck.stairs[0], [dx, dy] = flight.turn % 2 ? [0, 1] : [1, 0]
+      for (const lane of [0, 1]) {
+        const foot = { ...from, x: flight.foot.x + dx * lane + 0.5, y: flight.foot.y + dy * lane + 0.5 }, head = { ...up, x: flight.head.x + dx * lane + 0.5, y: flight.head.y + dy * lane + 0.5 }
+        for (const [a, b] of [[foot, head], [head, foot]]) expect(journey(r, a, b).length).toBe(2)
+      }
+    }
   })
 })

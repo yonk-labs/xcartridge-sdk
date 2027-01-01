@@ -780,14 +780,110 @@ var sheets = (() => {
   var GAP = 2;
   var WIDTH = 2048;
   var TALL = 4096;
-  async function sheets(renderer, figure, { moves = ["idle", "walk", "attack"], directions = 8, height = 96, tilt = 30, toward = 0, mirror = false, fps = 12, most = 24, shadow = true, sharp = 3, layout = "packed", type = "png" } = {}) {
-    if (!FACING[directions]) throw new Error("directions must be 8, 4, 2 or 1");
+  function vehicleMoves(v) {
+    const s = v.spec, actions = { idle: { label: "Idle", duration: 1, still: true, loop: true } };
+    if (s.air) actions.fly = { label: "Fly", duration: 1, loop: true };
+    else {
+      if (s.speed && (v.gear?.userData.gear?.wheels.length || s.hover))
+        actions.drive = { label: "Drive", duration: 1, loop: true };
+      if (s.kick) actions.fire = { label: "Fire", duration: Math.max(0.25, s.run ? s.run + 0.2 : Math.min(1, s.reload)), loop: false, strike: 0.05 };
+      if (v.folds?.length) {
+        actions.deploy = { label: "Deploy", duration: s.fold.time, loop: false };
+        actions.pack = { label: "Pack", duration: s.fold.time, loop: false };
+      }
+    }
+    actions.wreck = { label: "Wreck", duration: 1, still: true, loop: true };
+    return actions;
+  }
+  function vehiclePose(v, move, t, duration) {
+    const phase = t / duration, angle = phase * 2 * Math.PI, s = v.spec;
+    v.whole.visible = move !== "wreck";
+    if (v.broken) v.broken.visible = !v.whole.visible;
+    if (!v.whole.visible) return;
+    if (s.air) {
+      const flying = move === "fly";
+      const tilt = flying ? 0 : -(s.sit || 0) * Math.PI / 180, foot = s.foot || 0;
+      v.body.rotation.x = tilt;
+      v.body.position.set(0, Math.sin(tilt) * foot, foot * (1 - Math.cos(tilt)));
+      for (const p of v.spins) {
+        p.o.rotation[p.axis] = flying ? angle * (p.axis === "z" ? -1 : 1) : 0;
+        p.d.visible = false;
+      }
+      for (const leg of v.legs) leg.o.visible = !flying;
+      for (const m of v.flames) {
+        m.visible = flying;
+        m.scale.z = 2 + 0.35 * Math.sin(3 * angle);
+      }
+      return;
+    }
+    const drive = move === "drive", gear = v.gear?.userData.gear;
+    v.since = move === "fire" && t >= 0.05 ? t - 0.05 : 1e3;
+    v.kicked = s.kick;
+    v.time = drive ? angle / 1.7 : 0;
+    v.rolled = v.whole.position.z = 0;
+    v.run.left = v.run.right = drive && gear ? angle * (s.cog || gear.wheels[0].r) : 0;
+    if (v.folds?.length) {
+      v.set = drive ? 0 : move === "deploy" ? phase : move === "pack" ? 1 - phase : 1;
+      v.pose();
+    }
+    if (gear) v.roll(gear);
+    v.update(0);
+    if (s.hover) v.whole.position.y = s.hover.high + (drive ? 0.06 * Math.sin(angle) : 0);
+  }
+  async function sheets(renderer, figure, options = {}) {
+    if (!figure.isVehicle) return bake(renderer, figure, options);
+    const { moves = ["idle"] } = options;
+    const copy = await figure.constructor.load(figure.kind, {
+      ...figure.config,
+      base: figure.assetBase,
+      wreck: moves.includes("wreck")
+    });
+    try {
+      copy.blast.visible = false;
+      return await bake(renderer, copy, { height: 48, sharp: 2, shadow: false, ...options, moves });
+    } finally {
+      copy.dispose();
+    }
+  }
+  async function bake(renderer, figure, { moves = ["idle", "walk", "attack"], directions = 8, height = 96, tilt = 30, toward = 0, mirror = false, fps = 12, most = 24, shadow = true, sharp = 3, layout = "packed", type = "png" } = {}) {
+    if (!Object.hasOwn(FACING, directions)) throw new Error("directions must be 8, 4, 2 or 1");
     if (!["packed", "grid"].includes(layout)) throw new Error("layout must be 'packed' or 'grid'");
     if (!(height >= 16 && height <= 512)) throw new Error("height must be from 16 to 512 pixels");
     if (!moves.length) throw new Error("Name at least one move");
     if (!renderer.getContextAttributes().alpha) throw new Error("Make the renderer with { alpha: true }, or the background cannot be see-through");
     const all = FACING[directions], faces = mirror ? all.filter((f) => !OTHER[f]) : all, angle = (f) => (TURN[f] - (f === "right" ? toward : f === "left" ? -toward : 0)) * Math.PI / 180, slope = tilt * Math.PI / 180, ppm = height / (ADULT * Math.cos(slope));
-    const home = figure.parent, was = { p: figure.position.clone(), q: figure.quaternion.clone(), asked: figure.asked }, scene = new T.Scene(), spin = new T.Group();
+    if (!Number.isInteger(most) || most < 1 || !Number.isFinite(fps) || fps <= 0 || !Number.isFinite(sharp) || sharp <= 0 || !Number.isFinite(tilt) || Math.abs(tilt) >= 90) throw new Error("Use positive fps, sharp and whole frame counts, and a tilt between -90 and 90 degrees");
+    const vehicle = figure.isVehicle && vehicleMoves(figure);
+    const mixer = vehicle ? null : new T.AnimationMixer(figure.root), scene = new T.Scene(), spin = new T.Group();
+    const clips = [];
+    for (const m of new Set(moves)) {
+      if (vehicle) {
+        if (!Object.hasOwn(vehicle, m)) throw new Error("Unavailable vehicle move " + m + " for " + figure.kind);
+        clips.push({ m, move: m, c: vehicle[m] });
+        continue;
+      }
+      const move = figure.suit(m), c = await figure.fitted(move);
+      if (!(c.duration >= 1e-3)) throw new Error("No playable duration for " + m);
+      clips.push({ m, move, c, a: mixer.clipAction(c) });
+    }
+    await (0, import_art.drawn)(figure);
+    const home = figure.parent, was = {
+      p: figure.position.clone(),
+      q: figure.quaternion.clone(),
+      mixer: figure.mixer,
+      now: figure.now,
+      move: figure.move,
+      clock: figure.clock,
+      y: figure.root?.position.y,
+      upper: figure.upper,
+      visible: figure.held?.visible,
+      gear: (figure.worn || []).map((h) => [h, h.userData.angle, h.children[0].rotation.clone()])
+    };
+    if (was.upper) {
+      figure._restoreUpper();
+      figure.upper = null;
+    }
+    if (!vehicle) figure.mixer = mixer;
     spin.add(figure);
     scene.add(spin);
     figure.position.set(0, 0, 0);
@@ -806,45 +902,55 @@ var sheets = (() => {
     const dir = new T.Vector3(0, Math.sin(slope), Math.cos(slope)), up = new T.Vector3(0, dir.z, -dir.y), v = new T.Vector3(), plan = [];
     const old = { size: renderer.getSize(new T.Vector2()), ratio: renderer.getPixelRatio(), alpha: renderer.getClearAlpha(), colour: renderer.getClearColor(new T.Color()), shadows: renderer.shadowMap.enabled }, ink = [import_art.line.share.value, import_art.line.most.value];
     try {
-      for (const m of moves) {
-        await figure.play(m, { fade: 0 });
-        const a = figure.now, c = a.getClip(), about = figure.about(figure.move) || {}, loop = !!about.loop, n = Math.max(Math.min(8, most), Math.min(most, Math.round(c.duration * fps)));
-        plan.push({ m, a, c, loop, n, move: figure.move, label: about.label || m, box: new T.Box2(), times: Array.from({ length: n }, (_, i2) => loop || n < 2 ? i2 / n * c.duration : i2 / (n - 1) * c.duration * 0.9999) });
+      for (const { m, move, c, a } of clips) {
+        const about = vehicle ? c : figure.about(move) || {}, loop = about.loop ?? true;
+        const n = about.still ? 1 : Math.min(most, Math.max(8, Math.round(c.duration * fps)));
+        const times = Array.from({ length: n }, (_, i2) => loop || n < 2 ? i2 / n * c.duration : i2 / (n - 1) * c.duration * 0.9999);
+        plan.push({ m, move, c, a, loop, n, strike: about.strike, label: about.label || m, box: new T.Box2(), times });
       }
-      await (0, import_art.drawn)(figure);
+      let current;
       const pose = (p) => {
-        figure.mixer.stopAllAction();
-        p.a.reset().setLoop(T.LoopRepeat).setEffectiveWeight(1).play();
+        if (vehicle) {
+          current = p;
+          return;
+        }
+        figure.now = p.a.setLoop(T.LoopRepeat);
         figure.move = p.move;
-      }, each = (fn) => {
+      };
+      const sample = (t) => {
+        if (vehicle) vehiclePose(figure, current.move, t, current.c.duration);
+        else figure.pose(t);
+        scene.updateMatrixWorld(true);
+      };
+      const each = (fn) => {
         for (const p of plan) {
           pose(p);
           for (const f of faces) {
             spin.rotation.y = angle(f);
             for (let i2 = 0; i2 < p.n; i2++) {
-              figure.mixer.setTime(p.times[i2]);
-              figure.strings?.();
-              scene.updateMatrixWorld(true);
+              sample(p.times[i2]);
               fn(p, f, i2);
             }
           }
         }
       };
-      const solid = [];
-      figure.traverse((o) => {
-        if (o.isMesh && o.visible) solid.push(o);
-      });
+      const solid = [], collect = (o) => {
+        if (o.isMesh) solid.push(o);
+      };
+      if (!vehicle) figure.traverse(collect);
       const facing = faces.map((f) => [Math.sin(angle(f)), Math.cos(angle(f))]), at = new T.Vector2();
       spin.rotation.y = 0;
       for (const p of plan) {
         pose(p);
         for (const t of p.times) {
-          figure.mixer.setTime(t);
-          figure.strings?.();
-          scene.updateMatrixWorld(true);
+          sample(t);
+          if (vehicle) {
+            solid.length = 0;
+            figure.traverseVisible(collect);
+          }
           for (const o of solid) {
             if (o.isSkinnedMesh) o.skeleton.update();
-            const n = o.geometry.attributes.position.count, step = Math.max(1, Math.floor(n / 2500));
+            const n = o.geometry.attributes.position.count, step = vehicle ? 1 : Math.max(1, Math.floor(n / 2500));
             for (let j = 0; j < n; j += step) {
               o.getVertexPosition(j, v).applyMatrix4(o.matrixWorld);
               for (const [s, c] of facing) p.box.expandByPoint(at.set((v.x * c + v.z * s) * ppm, -(v.y * up.y + (v.z * c - v.x * s) * up.z) * ppm));
@@ -860,33 +966,45 @@ var sheets = (() => {
         box.max.ceil();
         whole.union(box);
       }
-      const W = whole.max.x - whole.min.x, H = whole.max.y - whole.min.y, cam = new T.OrthographicCamera(whole.min.x / ppm, whole.max.x / ppm, -whole.min.y / ppm, -whole.max.y / ppm, 0.1, 60);
-      cam.position.copy(dir).multiplyScalar(30);
+      if (whole.isEmpty() || ![whole.min.x, whole.max.x, whole.min.y, whole.max.y].every(Number.isFinite))
+        throw new Error("No finite visible geometry for sprite export");
+      const distance = vehicle ? 100 : 30;
+      const W = whole.max.x - whole.min.x, H = whole.max.y - whole.min.y, cam = new T.OrthographicCamera(whole.min.x / ppm, whole.max.x / ppm, -whole.min.y / ppm, -whole.max.y / ppm, 0.1, distance * 2);
+      cam.position.copy(dir).multiplyScalar(distance);
       cam.lookAt(0, 0, 0);
       cam.updateMatrixWorld(true);
+      const max = renderer.capabilities.maxTextureSize;
+      if (Math.max(W, H) * sharp > max) throw new Error("Sprite render exceeds " + max + " pixels. Reduce height or sharp.");
       renderer.setPixelRatio(1);
       renderer.setSize(W * sharp, H * sharp, false);
       renderer.setClearColor(0, 0);
       renderer.shadowMap.enabled = false;
       import_art.line.share.value = 9;
       import_art.line.most.value = Math.max(ink[1], 1 / ppm / (0, import_art.wide)(figure.config?.noir && figure.config.art === "regular" ? "comic" : figure.config?.art));
-      const sheet = () => {
-        const c = document.createElement("canvas");
-        c.width = WIDTH;
-        c.height = TALL;
-        return c;
-      }, shot = Object.assign(document.createElement("canvas"), { width: W, height: H }), x2 = shot.getContext("2d", { willReadFrequently: true }), pages = [], cut = [], images = {}, notes = {};
+      const canvas = (w, h) => {
+        if (w > max || h > max || w * h > 67108864) throw new Error("Sprite page " + w + " \xD7 " + h + " is too large. Reduce height or frames, or use packed layout.");
+        return Object.assign(document.createElement("canvas"), { width: w, height: h });
+      };
+      let pageWidth = Math.max(Math.min(max, WIDTH), W);
+      const pageHeight = Math.max(Math.min(max, TALL), H);
+      for (const p of plan) {
+        const w = p.box.max.x - p.box.min.x + GAP, h = p.box.max.y - p.box.min.y + GAP;
+        const rows = Math.max(1, Math.floor((pageHeight + GAP) / h));
+        const want = Math.ceil(p.n / rows) * w - GAP;
+        if (want <= Math.min(max, 4096)) pageWidth = Math.max(pageWidth, want);
+      }
+      const shot = canvas(W, H), x2 = shot.getContext("2d", { willReadFrequently: true }), pages = [], cut = [], images = {}, notes = {};
       x2.imageSmoothingQuality = "high";
-      let X = 0, Y = 0, row = 0, wideest = 0, pen;
+      let X = 0, Y = 0, row = 0, pen;
       const page = () => {
-        pages.push(sheet());
+        pages.push(canvas(pageWidth, pageHeight));
         pen = pages.at(-1).getContext("2d");
         X = Y = row = 0;
       };
       for (const p of plan) {
         const w = p.box.max.x - p.box.min.x, h = p.box.max.y - p.box.min.y;
-        notes[p.m] = { label: p.label, ...figure.about(p.move)?.strike && { strike: figure.about(p.move).strike }, seconds: +p.c.duration.toFixed(3), fps: +(p.n / p.c.duration).toFixed(2), loop: p.loop, ...layout === "grid" && { cell: [w, h], feet: [-p.box.min.x, -p.box.min.y] }, frames: Object.fromEntries(faces.map((f) => [f, []])) };
-        if (layout === "grid") pages.push(Object.assign(document.createElement("canvas"), { width: w * p.n, height: h * faces.length }));
+        notes[p.m] = { label: p.label, ...p.strike != null && { strike: p.strike }, seconds: +p.c.duration.toFixed(3), fps: +(p.n / p.c.duration).toFixed(2), loop: p.loop, ...layout === "grid" && { cell: [w, h], feet: [-p.box.min.x, -p.box.min.y] }, frames: Object.fromEntries(faces.map((f) => [f, []])) };
+        if (layout === "grid") pages.push(canvas(w * p.n, h * faces.length));
       }
       each((p, f, i2) => {
         const id = `${p.m} ${f} ${i2}`, sx = p.box.min.x - whole.min.x, sy = p.box.min.y - whole.min.y, ex = p.box.max.x - whole.min.x - 1, ey = p.box.max.y - whole.min.y - 1;
@@ -919,12 +1037,20 @@ var sheets = (() => {
         }
         const w = r - l + 1, h = b - t + 1;
         if (!pages.length) page();
-        if (X + w > WIDTH) {
+        if (i2 === 0 && pages.at(-1).used) {
+          const fw = ex - sx + 1, fh = ey - sy + 1;
+          const cols = Math.floor((pageWidth + GAP) / (fw + GAP));
+          const rows = Math.ceil(p.n / cols);
+          const here = Math.floor((pageWidth - X + GAP) / (fw + GAP));
+          const bottom = Y + Math.max(row, fh) + Math.ceil(Math.max(0, p.n - here) / cols) * (fh + GAP);
+          if (bottom > pageHeight && rows * (fh + GAP) - GAP <= pageHeight) page();
+        }
+        if (X + w > pageWidth) {
           X = 0;
           Y += row + GAP;
           row = 0;
         }
-        if (Y + h > TALL) page();
+        if (Y + h > pageHeight) page();
         pen.drawImage(shot, l, t, w, h, X, Y, w, h);
         notes[p.m].frames[f].push([pages.length - 1, X, Y, w, h, l + whole.min.x, t + whole.min.y]);
         X += w + GAP;
@@ -941,7 +1067,11 @@ var sheets = (() => {
         images[n] = out;
         return n;
       });
-      return { images, cut, data: { about: "moves.<move>.frames.<direction> lists the pictures: [image, x, y, width, height, left, top]. left and top are where its corner goes, in pixels from the feet.", height, pixelsPerMetre: +ppm.toFixed(3), tilt, directions: all, ...mirror && { mirror: Object.fromEntries(all.filter((f) => OTHER[f]).map((f) => [f, OTHER[f]])) }, layout, images: names, moves: notes, person: figure.config } };
+      const split = [];
+      for (const [move, note] of Object.entries(notes)) for (const [f, frames] of Object.entries(note.frames)) {
+        if (frames[0][0] !== frames.at(-1)[0]) split.push(move + "/" + f);
+      }
+      return { images, cut, split, data: { about: "moves.<move>.frames.<direction> lists the pictures: [image, x, y, width, height, left, top]. left and top are where its corner goes, in pixels from the feet.", height, pixelsPerMetre: +ppm.toFixed(3), tilt, directions: all, ...mirror && { mirror: Object.fromEntries(all.filter((f) => OTHER[f]).map((f) => [f, OTHER[f]])) }, layout, images: names, moves: notes, ...vehicle ? { vehicle: { kind: figure.kind, ...structuredClone(figure.config) } } : { person: structuredClone(figure.config) } } };
     } finally {
       [import_art.line.share.value, import_art.line.most.value] = ink;
       renderer.setPixelRatio(old.ratio);
@@ -954,9 +1084,26 @@ var sheets = (() => {
       figure.position.copy(was.p);
       figure.quaternion.copy(was.q);
       home?.add(figure);
-      figure.mixer.stopAllAction();
-      figure.now = null;
-      if (was.asked) await figure.play(...was.asked);
+      if (!vehicle) {
+        mixer.stopAllAction();
+        figure.mixer = was.mixer;
+        figure.now = was.now;
+        figure.move = was.move;
+        figure.clock = was.clock;
+        figure.root.position.y = was.y;
+        for (const [h, angle2, rotation] of was.gear) {
+          h.userData.angle = angle2;
+          h.children[0].rotation.copy(rotation);
+        }
+        if (was.gear.length) figure.stir(0);
+        if (was.upper) {
+          figure.upper = was.upper;
+          figure._applyUpper();
+        }
+        figure.strings();
+        if (figure.held) figure.held.visible = was.visible;
+        figure.updateWorldMatrix(true, true);
+      }
     }
   }
   function atlas(data, page, size) {
@@ -988,6 +1135,23 @@ ${d.layout === "grid" ? `
 Phaser 3, one image a move:
 ${Object.entries(d.moves).map(([k, q]) => `  this.load.spritesheet('${k}', '${d.images[Object.values(q.frames)[0][0][0]]}', { frameWidth: ${q.cell[0]}, frameHeight: ${q.cell[1]} });   // feet at ${q.feet.join(", ")}`).join("\n")}
   Rows, from the top: ${Object.keys(a.frames).join(", ")}. Pictures in a row: ${Object.entries(d.moves).map(([k, q]) => `${k} ${Object.values(q.frames)[0].length}`).join(", ")}.
+` : d.images.length > 1 ? `
+Phaser 3 and PixiJS with multiple pages
+Load all of the following atlases, in order.
+${d.images.map((n) => n.replace(/\.\w+$/, ".json")).join("\n")}
+
+Read sprites.json for animations that cross pages. For example, for ${m}/${f},
+the first number of each frame is the zero-based atlas index.
+  const frames = data.moves['${m}'].frames['${f}'].map(([page], i) => ({
+    key: 'page-' + page, frame: '${m}/${f}/' + i
+  }));
+Use these frames with Phaser after loading the atlases with keys page-0, page-1 and so on.
+In PixiJS, with the loaded sheets in the same order, use
+  const textures = frames.map(({key, frame}) => sheets[Number(key.slice(5))].textures[frame]);
+  const sprite = new AnimatedSprite(textures);
+  sprite.updateAnchor = true;
+  sprite.animationSpeed = ${(a.fps / 60).toFixed(3)};
+  sprite.play();
 ` : `
 Phaser 3:
   this.load.atlas('person', '${one}', '${one.replace(/\.\w+$/, ".json")}');
@@ -1003,7 +1167,8 @@ Left-hand directions are not drawn: flip the right-hand ones (${Object.entries(d
   async function pack(s, extra = {}) {
     const text = (o) => strToU8(typeof o === "string" ? o : JSON.stringify(o)), files = {}, data = { ...s.data, images: [...s.data.images] };
     for (const [k, n] of s.data.images.entries()) {
-      const c = s.images[n], b = await new Promise((r) => c.toBlob(r, n.endsWith("webp") ? "image/webp" : "image/png", 0.92)), name = data.images[k] = b.type === "image/png" ? n.replace(/\.webp$/, ".png") : n;
+      const c = s.images[n], b = await new Promise((r) => c.toBlob(r, n.endsWith("webp") ? "image/webp" : "image/png", 0.92)), name = data.images[k] = b?.type === "image/png" ? n.replace(/\.webp$/, ".png") : n;
+      if (!b) throw new Error("Could not encode " + n + ". Try smaller sheets.");
       files[name] = [new Uint8Array(await b.arrayBuffer()), { level: 0 }];
     }
     if (data.layout === "packed") data.images.forEach((n, k) => {

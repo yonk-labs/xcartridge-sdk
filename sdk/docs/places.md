@@ -407,6 +407,44 @@ console.log(map.name, foes.length)                       // => Lost Vein 6
 - `art` draws one place, in any era: `comic`, `cel` or `toon`.
 - The way out leads to `spot`, or to where the region starts if you leave it out.
 
+## Keys, secret doors, traps and more floors
+
+A place can be laid out to order. A dungeon takes `floors`, `rooms`, `locks`, `secret`, `traps` and `enemies`. A building takes
+`entrance: 'W'`, `'N'` or `'E'`, which turns it round. The whole ask still goes in your save as a seed and a few numbers.
+
+```js
+import { makeRegion, withPlace, placeAt, journey, interact, walkable, eventsUsed, restoreEvents, safeSpot } from '@xcartridge/places'
+
+const home = makeRegion({ seed: 40, era: 'modern', size: 'small' })
+const vault = { id: 'vault', name: 'The Vault', place: { kind: 'dungeon', size: 'small', seed: 7, floors: 3, rooms: 5, locks: 2, traps: 4, enemies: 9, secret: true } }
+const region = withPlace(home, vault)
+const map = placeAt(region, 'vault'), key = map.events.find(e => e.type === 'key'), lock = map.events.find(e => e.type === 'lock')
+const square = (x, y, level = 0) => ({ door: 'vault', level, x: x + 0.5, y: y + 0.5 })
+
+console.log(walkable(map, lock.x, lock.y))                   // => false
+const way = journey(region, square(...map.players[0]), square(key.x, key.y))
+console.log(way.length > 1)                                  // => true
+interact(map, way.at(-1))                                    // somebody got there: the key opens every lock on this floor
+console.log(walkable(map, lock.x, lock.y))                   // => true
+
+const save = eventsUsed(region)                              // a few short strings
+const again = withPlace(makeRegion({ seed: 40, era: 'modern', size: 'small' }), vault)
+restoreEvents(again, save)                                   // before `safeSpot`, or a player behind an open door is moved
+console.log(walkable(placeAt(again, 'vault'), lock.x, lock.y)) // => true
+```
+
+- **Call `interact` once when somebody steps onto a square.** A key opens the locks of its floor. A trap springs once. It returns what
+  changed, or null. Damage, inventory, sound and words are yours. To search for a secret door, call `interact(map, at, true)` beside it.
+- **`journey`** finds a way inside one place, across floors and up to a catwalk. Each step has `level`, `x`, `y` and the floor height `z`.
+  Call `takeExit` where the level changes. On the street, and on one floor, `walkWay` cuts corners and `journey` goes square by square.
+- **`walkable`, `walkWay`, `floorAt`, `shooterMap` and `textMap`** treat a locked or unfound door as closed. Build a shooter's map again
+  after `interact`. `thingsIn` and `spread` give the same answer whatever is open.
+- **An ask that does not fit throws** and says why. `withPlace` builds every floor at once, so you hear of it before anybody goes in.
+- **`markers: 'fitted'`** puts each bed and chest marker on its furniture, and never two people or prizes on one square. It moves markers,
+  so use it in a new game. A place made with any option above has them fitted. Such a chest also has a `loot` marker: give one prize.
+- **A level somebody edited** in the interior builder's editor is read with `readPlace(json)`, which checks the whole file and throws
+  when something is wrong. `withPlace(region, { id, name, floors: readPlace(json) })` puts it behind a door. It needs all its floors.
+
 ## A board of contracts
 
 `makeJobs` turns that into a guild, a pager or a sheriff's board: each job makes a level nobody has seen before. You list the kinds of
