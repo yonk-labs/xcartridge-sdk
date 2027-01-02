@@ -56,11 +56,14 @@ export default async function ({ page, url, width, height = width === 390 ? 844 
   assert.match(await panel(), /Press Build and put up a power plant/); done.push('start')
 
   // ---- The bar at the top with the numbers of a long war, also on the smallest phone ----
-  for (const w of width === 390 ? [360, 390] : [width]) {
-    await page.setViewportSize({ width: w, height }); await page.waitForTimeout(150)
+  // Once in the font of this machine, and once in a wide one, as a phone without a narrow font shows it.
+  for (const w of width === 390 ? [360, 390] : [width]) for (const wide of [false, true]) {
+    await page.setViewportSize({ width: w, height }); await page.evaluate(on => document.documentElement.style.setProperty('--narrow', on ? '"DejaVu Sans",Verdana,sans-serif' : ''), wide); await page.waitForTimeout(150)
     assert.deepEqual(await page.evaluate(async () => { const { goods } = await import('./screens.js'), b = structuredClone(supplyLine.view().battle), me = b.sides[0]; me.wood = 9999; me.ore = 88888; me.fuel = 9999; const box = document.querySelector('#goods'), was = box.innerHTML; box.innerHTML = goods(b).replace(/>(\d+\/\d+)</g, '>120/140<')
-      const bad = [...document.querySelectorAll('#bar button')].filter(e => e.offsetParent).filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map(e => e.id); if (box.scrollWidth > box.clientWidth + 1) bad.push('goods'); box.innerHTML = was; return bad }), [], `the bar at ${w} wide`)
+      const bad = [...document.querySelectorAll('#bar button')].filter(e => e.offsetParent).filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map(e => e.id); if (box.scrollWidth > box.clientWidth + 1) bad.push('goods'); box.innerHTML = was; return bad }), [], `the bar at ${w} wide${wide ? ', in a wide font' : ''}`)
+    if (wide && w < 400) await shot('03-wide-font')
   }
+  await page.evaluate(() => document.documentElement.style.removeProperty('--narrow'))
 
   // ---- Everything with keys alone: Tab walks the buttons, N picks idle engineers ----
   const onKey = () => page.evaluate(() => document.activeElement?.closest('button')?.dataset.do ?? '')

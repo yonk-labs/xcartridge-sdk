@@ -3,7 +3,7 @@ import { people as library, peoplefire, peoplemainstreet, spritemaker, sprites }
 import * as THREE from './three.js'
 
 const $ = id => document.getElementById(id), coarse = matchMedia('(pointer: coarse)').matches
-const title = text => (text[0].toUpperCase() + text.slice(1)).replaceAll('-', ' '), WORDS = { wwii: 'Second World War', mainstreet: 'Main Street', fifties: '1950s', seventies: '1970s', nineties: '1990s', '': 'Anybody', ready: 'Ready-made', animals: 'Animals' }
+const title = text => (text[0].toUpperCase() + text.slice(1)).replaceAll('-', ' '), WORDS = { wwii: 'Second World War', mainstreet: 'Main Street', fifties: '1950s', seventies: '1970s', nineties: '1990s', muhi: 'Hungary 1241', waterloo: 'Waterloo 1815', '': 'Anybody', ready: 'Ready-made', animals: 'Animals and mechs' }
 const say = text => { $('said').textContent = text }
 
 // ---- The stage ----
@@ -15,24 +15,28 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#8a8478', 1.8), sun, floor); $('
 /** The level this page starts at. It is not copied into the code, because the reader did not choose it. */
 const START = coarse ? 'low' : 'medium'
 const folk = await library.loadPeople({ THREE, GLTFLoader: THREE.GLTFLoader, renderer, art: './art/', unit: 1, quality: START, mainstreet: peoplemainstreet.mainstreet })
-const [ready, weapons, wears, animals, { moves }, { models }] = [await folk.readyMade(), await folk.weapons(), await folk.wears(), await folk.animals(), ...await Promise.all(['moves/moves', 'library/plugin'].map(f => fetch(`./art/${f}.json`).then(r => r.json())))]
+const [ready, weapons, wears, animals, modules, { moves }, { models }] = [await folk.readyMade(), await folk.weapons(), await folk.wears(), await folk.animals(), await folk.modules(), ...await Promise.all(['moves/moves', 'library/plugin'].map(f => fetch(`./art/${f}.json`).then(r => r.json())))]
 
 // ---- What is asked for. It lives in the address, so a link shows somebody else the same person. ----
-const asked = { era: 'west', role: '', look: '', weapon: '', hat: '', extra: '', style: '', face: '', noir: '', quality: START, seed: 5, crowd: '', move: 'stand', turn: 20, height: '96', directions: '8', tilt: '30' }
+const asked = { era: 'west', role: '', look: '', hardpoint: '0', weapon: '', mounts: '', hat: '', extra: '', style: '', face: '', noir: '', quality: START, seed: 5, crowd: '', move: 'stand', turn: 20, height: '96', directions: '8', tilt: '30' }
 const worn = head => Object.keys(wears).filter(n => head === (wears[n].on === 'head'))
 const eras = [...folk.eras(), 'ready', 'animals'], beast = () => asked.era === 'animals', byName = () => beast() || asked.era === 'ready', tags = [...new Set(ready.flatMap(id => models[id].tags))].sort()
-const looksOf = () => beast() ? Object.keys(animals) : asked.era === 'ready' ? ready.filter(id => !asked.role || models[id].tags.includes(asked.role)) : folk.looks({ era: asked.era, ...asked.role && { role: asked.role } })
-const BASIC = ['stand', 'talk', 'walk', 'run', 'aim', 'attack', 'hit', 'fall', 'sit', 'kneel'], basic = () => beast() ? BASIC.filter(m => !/aim|sit|kneel/.test(m)) : BASIC, acts = () => beast() ? animals[asked.look].moves : moves, handy = list => () => beast() ? [''] : ['', ...list]
+const looksOf = () => beast() ? Object.keys(animals).filter(id => !asked.role || animals[id].kind === asked.role) : asked.era === 'ready' ? ready.filter(id => !asked.role || models[id].tags.includes(asked.role)) : folk.looks({ era: asked.era, ...asked.role && { role: asked.role } })
+const BASIC = ['stand', 'talk', 'walk', 'run', 'aim', 'attack', 'hit', 'fall', 'sit', 'kneel'], basic = () => beast() ? BASIC.filter(m => !/aim|sit|kneel/.test(m)) : BASIC, acts = () => rider() ? ridden() : beast() ? animals[asked.look].moves : moves, handy = list => () => beast() ? [''] : ['', ...list]
+// A rider keeps their own weapon until another is chosen. A mech has one for each hardpoint: `mounts` lists them once one of them changed.
+const rider = () => beast() && animals[asked.look]?.kind === 'rider', mech = () => beast() && animals[asked.look]?.hardpoints, mounts = () => { const own = asked.mounts.split(','); return mech().map((h, i) => own[i] === 'none' ? null : own[i] || h.weapon) }
+/** What a rider can do with any weapon, and with the one they came with. */
+const ridden = () => Object.fromEntries(Object.entries(animals[asked.look].moves).filter(([m]) => !asked.weapon || (asked.weapon === 'none' ? !/slash|thrust|fire|shoot|attack/.test(m) : !/^(slash|thrust|fire|shoot)$/.test(m))))
 const LISTS = {
-  era: () => eras, role: () => beast() ? [''] : asked.era === 'ready' ? ['', ...tags] : ['', ...folk.roles(asked.era), ...folk.looks({ era: asked.era, role: 'monster' }).length && asked.era !== 'monsters' ? ['monster'] : []].filter((r, i, all) => all.indexOf(r) === i),
-  look: () => byName() ? looksOf() : ['', ...looksOf()], weapon: handy(weapons), hat: handy(worn(true)), extra: handy(worn(false)), noir: () => ['', 'classic', 'steel', 'neon', 'pulp'], style: () => ['', 'regular', 'comic', 'toon', 'mainstreet'], quality: () => ['low', 'medium', 'high', 'ultra'],
+  era: () => eras, role: () => beast() ? ['', 'animal', 'horse', 'rider', 'dinosaur', 'mech'] : asked.era === 'ready' ? ['', ...tags] : ['', ...folk.roles(asked.era), ...folk.looks({ era: asked.era, role: 'monster' }).length && asked.era !== 'monsters' ? ['monster'] : []].filter((r, i, all) => all.indexOf(r) === i),
+  look: () => byName() ? looksOf() : ['', ...looksOf()], hardpoint: () => mech() ? mech().map((_, i) => String(i)) : ['0'], weapon: () => mech() ? ['none', ...modules] : rider() ? ['', 'none', ...weapons] : handy(weapons)(), hat: handy(worn(true)), extra: handy(worn(false)), noir: () => ['', 'classic', 'steel', 'neon', 'pulp'], style: () => ['', 'regular', 'comic', 'toon', 'mainstreet'], quality: () => ['low', 'medium', 'high', 'ultra'],
   face: () => styleNow() === 'toon' && !byName() ? ['', 'sitcom', 'wacky'] : [''], // made-up faces are for our outfits, drawn as a toon
   move: () => [...basic(), ...Object.keys(acts()).filter(m => !basic().includes(m)).sort()], directions: () => ['8', '4', '2', '1'], height: () => ['32', '48', '64', '96', '128', '192', '256'], tilt: () => ['0', '15', '30', '45', '55'],
 }
 const names = () => Object.fromEntries(Object.entries(wears).map(([n, w]) => [n, w.name]))
-const SAID = { style: { '': 'As the era is drawn' }, weapon: { '': 'Empty hands' }, hat: { '': 'Their own', ...names() }, extra: { '': 'None', ...names() }, noir: { '': 'In colour' }, face: { '': 'Their own' }, look: { '': 'By seed' }, height: Object.fromEntries(LISTS.height().map(h => [h, h + ' pixels'])), tilt: { 0: 'From the side', 15: 'A little above', 30: 'From above', 45: 'High up', 55: 'Steep' } }
+const SAID = { style: { '': 'As the era is drawn' }, get role() { return beast() ? { '': 'All of them', animal: 'Dogs, cats and a dragon', horse: 'Horses', rider: 'Riders', dinosaur: 'Dinosaurs', mech: 'Mechs' } : {} }, get hardpoint() { return mech() ? mech().map(h => h.label) : ['None'] }, get weapon() { return rider() ? { '': 'Their own', none: 'Empty hands' } : mech() ? { none: 'Nothing' } : { '': 'Empty hands' } }, hat: { '': 'Their own', ...names() }, extra: { '': 'None', ...names() }, noir: { '': 'In colour' }, face: { '': 'Their own' }, get look() { return beast() ? Object.fromEntries(Object.entries(animals).map(([id, a]) => [id, a.name])) : { '': 'By seed' } }, height: Object.fromEntries(LISTS.height().map(h => [h, h + ' pixels'])), tilt: { 0: 'From the side', 15: 'A little above', 30: 'From above', 45: 'High up', 55: 'Steep' } }
 const NAMES = { look: 'Outfit', noir: 'Print', move: 'Move', directions: 'Sides', height: 'Grown-up height', tilt: 'Camera' }
-for (const [key, value] of new URLSearchParams(location.hash.slice(1))) if (key === 'seed' && /^\d{1,9}$/.test(value)) asked.seed = Number(value); else if (key === 'crowd') asked.crowd = ['1', 'mix'].includes(value) ? value : ''; else if (LISTS[key]?.().includes(value)) asked[key] = value
+for (const [key, value] of new URLSearchParams(location.hash.slice(1))) if (key === 'seed' && /^\d{1,9}$/.test(value)) asked.seed = Number(value); else if (key === 'crowd') asked.crowd = ['1', 'mix'].includes(value) ? value : ''; else if (key === 'mounts') asked.mounts = value.split(',').map(w => w === 'none' || modules.includes(w) ? w : '').join(); else if (LISTS[key]?.().includes(value)) asked[key] = value
 
 const boxes = new Map()
 function choice(key, where, change) {
@@ -41,19 +45,21 @@ function choice(key, where, change) {
   boxes.set(key, select); $(where).append(label)
 }
 function fill() {
+  if (!beast()) asked.mounts = ''
   for (const [key, select] of boxes) {
+    if (key === 'weapon' && mech()) asked.weapon = mounts()[asked.hardpoint] ?? 'none'
     const list = LISTS[key](); if (!list.includes(asked[key])) asked[key] = list[0]
     select.replaceChildren(...list.map(v => new Option(SAID[key]?.[v] ?? WORDS[v] ?? title(v), v))); select.value = asked[key]; select.disabled = list.length < 2 // nothing to choose for an animal
   }
   $('seed').value = asked.seed; $('one').setAttribute('aria-pressed', !asked.crowd); $('crowd').setAttribute('aria-pressed', asked.crowd === '1'); $('mix').setAttribute('aria-pressed', asked.crowd === 'mix')
-  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries(asked).filter(([k, v]) => v !== '' && k !== 'turn')))
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries(asked).filter(([k, v]) => v !== '' && k !== 'turn' && !(mech() ? k === 'weapon' : k === 'hardpoint'))))
 }
 
 // ---- Who is on the stage ----
 /** Who stands there and what they do. The two change together: whoever is still here has not learned the next move. */
 let cast = [], doing = { move: 'stand' }, fire = null, busy = Promise.resolve(), sheets = null, actor = null, began = 0
 const styleNow = () => asked.style || (byName() ? 'regular' : library.styleOf(asked.era)), own = () => basic().includes(asked.move) ? [] : [asked.move]
-const want = () => beast() ? { animal: asked.look } : ({ ...asked.era === 'ready' ? { ready: asked.look } : { era: asked.era, ...asked.role && { role: asked.role }, ...asked.look && { look: asked.look } }, seed: asked.seed, ...asked.face && { toon: asked.face }, ...asked.weapon && { weapon: asked.weapon }, ...wearing().length && { wears: wearing() } }), wearing = () => [asked.hat, asked.extra].filter(Boolean)
+const want = () => beast() ? { animal: asked.look, ...rider() && asked.weapon && { weapon: asked.weapon === 'none' ? null : asked.weapon }, ...mech() && asked.mounts && { loadout: mounts() } } : ({ ...asked.era === 'ready' ? { ready: asked.look } : { era: asked.era, ...asked.role && { role: asked.role }, ...asked.look && { look: asked.look } }, seed: asked.seed, ...asked.face && { toon: asked.face }, ...asked.weapon && { weapon: asked.weapon }, ...wearing().length && { wears: wearing() } }), wearing = () => [asked.hat, asked.extra].filter(Boolean)
 const change = work => busy = busy.then(work).catch(e => { console.error(e); say(e.message) })
 function show() {
   fill(); code()
@@ -68,7 +74,7 @@ function show() {
     cast.forEach(p => p.dispose()); cast = next; doing = soon; began = performance.now()
     if (fire) { fire.removeFromParent(); fire.dispose(); fire = null }
     if (doing.burns) scene.add(fire = new (peoplefire.flames(THREE))({ flat: styleNow() !== 'regular' || !!asked.noir, ...asked.noir && { colours: ['#ffffff', '#c8102e', '#5a0714'], ink: '#000000' } }))
-    cast.forEach((p, i) => { const n = cast.length > 1 ? 6 : 1; const row = Math.floor(i / n), at = (i + row * 2) % n + row * 0.5; p.root.position.set((at - (n - 0.5) / 2) * 0.95, 0, -row * 1.3); scene.add(p.root) })
+    cast.forEach((p, i) => { const n = cast.length > 1 ? 6 : 1; const row = Math.floor(i / n), at = (i + row * 2) % n + row * 0.5; p.root.position.set((at - (n > 1 ? 2.75 : 0)) * 0.95, 0, -row * 1.3); scene.add(p.root) })
     const names = [...new Set(cast.map(p => title((p.who.animal ?? p.who.ready ?? p.who.look).replace(asked.era + '-', ''))))]
     $('where').textContent = asked.crowd === 'mix' ? '12 random fighters' : names.length > 1 ? `${cast.length} people, ${names.length} outfits` : cast.length > 1 ? `${cast.length} × ${names[0]}` : names[0]
     fit()
@@ -85,6 +91,7 @@ function fit() {
     let top = 0, reach = 0
     p.root.scale.setScalar(1)
     for (let i = 0; i < 8; i++) { p.move(moment(i / 4)); p.root.updateMatrixWorld(true); p.root.traverse(b => { if (b.isBone) { at.setFromMatrixPosition(b.matrixWorld).sub(p.root.position); top = Math.max(top, at.y); reach = Math.max(reach, Math.hypot(at.x, at.z)) } }) }
+    if (p.who.animal) { const { height, kind } = animals[p.who.animal]; top = Math.max(top, height * 1.06); if (kind === 'mech') reach *= 1.5 } // armour and weapons go on past the last bone
     if (p.who.animal || cast.length === 1 && top > 2.1) p.root.scale.setScalar(Math.min(p.who.animal ? 2.5 : 1, 2 / top, room / reach))
   }
 }
@@ -138,7 +145,7 @@ function code() {
   if (asked.crowd === 'mix') return $('code').textContent = `// Name the people, hats, extras and weapons you want. The game deals from what is in the folder.\nnpx xcartridge people-art modern ./art/townspeople \\\n  goose,modern-hoodie,hat-pirate,addon-tesla,plunger\n\nconst people = await loadPeople({ THREE, GLTFLoader, renderer,\n  art: './art/townspeople/' })\nfor (const who of await people.fighters({ count: 12, seed: ${asked.seed} }))\n  scene.add(people.make(who).root)\n`
   // Somebody alone brings their own finer shape. A crowd needs it of everybody.
   const main = asked.era === 'mainstreet', level = asked.quality, finer = level === 'high' || level === 'ultra', alone = finer && !main && (!asked.crowd || byName()), fine = name => alone ? `${name}:${level}` : name
-  const extra = [...byName() || alone ? [fine(byName() ? asked.look : folk.whoIs(want()).look)] : [], ...asked.weapon ? [fine(asked.weapon)] : [], ...wearing().map(fine), ...beast() ? [] : own(), ...finer && !alone ? [level] : []], era = byName() ? 'modern' : asked.era, act = own()[0], json = o => JSON.stringify(o)
+  const extra = [...byName() || alone ? [fine(byName() ? asked.look : folk.whoIs(want()).look)] : [], ...mech() ? [...new Set(asked.mounts.split(','))].filter(w => w && w !== 'none' && !mech().some(h => h.weapon === w)) : asked.weapon && asked.weapon !== 'none' ? [fine(asked.weapon)] : [], ...wearing().map(fine), ...beast() ? [] : own(), ...finer && !alone ? [level] : []], era = byName() ? 'modern' : asked.era, act = own()[0], json = o => JSON.stringify(o)
   $('code').textContent = `npx xcartridge people-art ${era} ./art/townspeople${extra.length ? ' ' + extra.join() : ''}\n\n`
     + `import { loadPeople } from '@xcartridge/people'\n${main ? "import { mainstreet } from '@xcartridge/people-mainstreet'\n" : ''}\n`
     + `const people = await loadPeople({ THREE, GLTFLoader, renderer,\n  art: './art/townspeople/', style: '${styleNow()}'${asked.noir && `, noir: '${asked.noir}'`}${level === START || alone ? '' : `, quality: '${level}'`}${main ? ', mainstreet' : ''} })\n`
@@ -152,7 +159,13 @@ $('copy').onclick = async () => {
 }
 
 // ---- The panel ----
-for (const key of ['era', 'role', 'look', 'weapon', 'hat', 'extra', 'style', 'face', 'noir', 'quality']) choice(key, 'who', async k => { forget(); if (k === 'era') { asked.role = ''; asked.look = '' } if (k === 'role') asked.look = ''; if (k === 'quality') await change(() => folk.setQuality(asked.quality)); show() })
+for (const key of ['era', 'role', 'look', 'hardpoint', 'weapon', 'hat', 'extra', 'style', 'face', 'noir', 'quality']) choice(key, 'who', async k => {
+  forget(); if (k === 'era') { asked.role = ''; asked.look = '' } if (k === 'role') asked.look = ''
+  if (beast() && /era|role|look/.test(k)) { asked.mounts = asked.weapon = ''; asked.hardpoint = '0' }
+  if (k === 'weapon' && mech()) { const all = mech().map((_, i) => asked.mounts.split(',')[i] ?? ''); all[asked.hardpoint] = asked.weapon; asked.mounts = all.join() }
+   if (k === 'quality') await change(() => folk.setQuality(asked.quality))
+  show()
+})
 choice('move', 'doing', show)
 for (const key of ['directions', 'height', 'tilt']) choice(key, 'sheet', () => { forget(); fill() })
 $('moves').onchange = forget

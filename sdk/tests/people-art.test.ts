@@ -46,12 +46,23 @@ test('a weapon names only the attacks that came along, and the others once they 
 })
 test('an animal comes by name with its own moves, and no era brings one by itself', () => {
   const west = peopleFiles('sdk', 'west'), files = peopleFiles('sdk', 'west', 'german-shepherd'), names = files.map(([f]) => f), size = (l: typeof files) => l.reduce((n, [, data]) => n + data.length, 0)
-  expect(west.filter(([f]) => f.startsWith('beasts'))).toEqual([]); expect(size(west)).toBeLessThan(5.6e6); expect(size(files) - size(west)).toBeLessThan(6e5)
+  expect(west.filter(([f]) => f.startsWith('beasts'))).toEqual([]); expect(size(west)).toBeLessThan(5.9e6); expect(size(files) - size(west)).toBeLessThan(6e5)
   const { models } = json(files, 'beasts/plugin.json'); expect(Object.keys(models)).toEqual(['german-shepherd'])
   expect(names.filter(f => f.startsWith('beasts/')).sort()).toEqual(['beasts/plugin.json', `beasts/${models['german-shepherd'].clips.file}`, ...['low', 'mid'].map(q => `beasts/${models['german-shepherd'].file.replace('{detail}', q)}`)].sort())
   // The next run, for another era, keeps the dog.
   const dir = tmpTestDir('sdk-people-dog-'); writePeople('sdk', 'west', dir, 'german-shepherd'); writePeople('sdk', 'japan', dir, 'tabby-cat')
   expect(Object.keys(JSON.parse(readFileSync(join(dir, 'beasts/plugin.json'), 'utf8')).models).sort()).toEqual(['german-shepherd', 'tabby-cat'])
+})
+test('a rider brings the weapon in their hand without moves for somebody on foot, and a mech what is on its hardpoints', () => {
+  const files = peopleFiles('sdk', 'west', 'painted-mounted-outlaw,mounted-knight'), names = files.map(([f]) => f), west = peopleFiles('sdk', 'west').map(([f]) => f)
+  expect(Object.keys(json(files, 'weapons.json')).sort()).toEqual(['knight-lance', 'winchester'])
+  expect(names.filter(f => f.startsWith('moves/') && !west.includes(f))).toEqual([]); expect(names.filter(f => f === 'beasts/animals/horse.moves.glb').length).toBe(1)
+  const mech = peopleFiles('sdk', 'none', 'hound:ultra,mech-frost'), { models, weapons } = json(mech, 'beasts/plugin.json'), there = mech.map(([f]) => f)
+  expect(Object.keys(models)).toEqual(['hound']); expect(Object.keys(weapons).sort()).toEqual(['mech-frost', 'mech-railgun', 'mech-rocket-rack'])
+  for (const w of Object.values<any>(weapons)) { expect(Object.keys(w.tris)).toEqual(['low', 'mid', 'mid10', 'high']); for (const q of Object.keys(w.tris)) expect(there).toContain('beasts/' + w.file.replace('{detail}', q)) }
+  // The next run keeps the weapons of the mech as well.
+  const dir = tmpTestDir('sdk-people-mech-'); writePeople('sdk', 'none', dir, 'hound,mech-frost'); writePeople('sdk', 'west', dir)
+  expect(Object.keys(JSON.parse(readFileSync(join(dir, 'beasts/plugin.json'), 'utf8')).weapons).sort()).toEqual(['mech-frost', 'mech-railgun', 'mech-rocket-rack'])
 })
 test('a monster brings its own first blow, and names the others only once they are there', () => {
   const wolf = (wanted: string) => { const files = peopleFiles('sdk', 'west', wanted), { attack } = json(files, 'library/plugin.json').models['werewolf-alpha'].moves, there = json(files, 'moves/moves.json').moves; for (const m of attack) { expect(there[m]).toBeTruthy(); expect(files.map(([f]) => f)).toContain(there[m].file) } return attack }

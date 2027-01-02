@@ -324,7 +324,7 @@ var vehicles = (() => {
     return { data: out, width: W, height: H };
   }
   var PAINTS = 14;
-  function toon(im, { holes, face: face2, flipY }) {
+  function toon(im, { holes, face: face2, flipY, fineInk }) {
     const k = Math.min(1, 512 / Math.max(im.width, im.height)), W = Math.max(1, im.width * k | 0), H = Math.max(1, im.height * k | 0), N = W * H, x = new OffscreenCanvas(W, H).getContext("2d", { willReadFrequently: true });
     x.drawImage(im, 0, 0, W, H);
     const d = x.getImageData(0, 0, W, H).data, F = [0, 1, 2].map(() => new Float32Array(N)), Y = new Float32Array(N);
@@ -414,7 +414,7 @@ var vehicles = (() => {
         seen[j] = 1;
         q.push(j);
       }
-      if (q.length < 14) for (const j of q) line2[j] = 0;
+      if (q.length < (fineInk ? 3 : 14)) for (const j of q) line2[j] = 0;
     }
     const pen = blur2(line2, 1);
     const U = 2 * W, V7 = 2 * H, out = new Uint8Array(U * V7 * 4), kind = new Uint8Array(U * V7), paint2 = tint.map((t) => t.slice(0, 3).map((v) => v / (t[3] || 1)));
@@ -434,6 +434,12 @@ var vehicles = (() => {
       kind[y * U + x2] = best;
       for (let q = 0; q < 3; q++) out[o + q] = paint2[best][q];
       out[o + 3] = holes ? d[i * 4 + 3] : 255 * Math.min(1, Math.max(0, 0.5 - (mix(pen) - 0.42) * 1.4));
+    }
+    if (fineInk && !holes) {
+      for (let y = 0; y < V7; y++) for (let x2 = 0; x2 < U; x2++) {
+        const i = (y >> 1) * W + (x2 >> 1);
+        if (Y[i] < 46 && Y[i] < 0.59 * wide[i]) out[(y * U + x2) * 4 + 3] = 0;
+      }
     }
     if (face2) {
       const m = new OffscreenCanvas(U, V7).getContext("2d", { willReadFrequently: true });
@@ -616,7 +622,7 @@ var vehicles = (() => {
     if (!im?.width || tex.isCompressedTexture || typeof OffscreenCanvas === "undefined") return Promise.resolve(tex);
     const got = drawings[art].get(tex.source);
     if (got) return got;
-    const p = redraw(art, im, { holes, face: face2, flipY: tex.flipY }).then(({ data, width, height }) => {
+    const p = redraw(art, im, { holes, face: face2, flipY: tex.flipY, fineInk: tex.userData?.fineInk }).then(({ data, width, height }) => {
       const t = new T.DataTexture(data, width, height);
       for (const k of ["flipY", "wrapS", "wrapT", "channel", "colorSpace", "anisotropy"]) t[k] = tex[k];
       t.offset.copy(tex.offset);
@@ -2346,9 +2352,36 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
   var rocket = (size, boom, more) => ({ look: "rocket", speed: 130, drop: 0.3, size, range: 900, colour: "#6d7355", boom, smoke: 1.1, ...more });
   var spread = (a) => ({ time: 3, parts: { trailleft: ["y", a], trailright: ["y", -a] } });
   var towed = { speed: 0, back: 0, power: 1, brake: 1, bang: 1.7, burn: [[0, 0.6, 0.1, 0.7], [0, 0.5, -0.6, 0.5]] };
+  var waterloo = (name, side, front2, reload, size, shot, more) => ({
+    name,
+    side,
+    era: "Waterloo 1815",
+    ...towed,
+    steer: 18,
+    turn: 6,
+    lift: 7,
+    down: -6,
+    up: 24,
+    arc: 2,
+    lob: 19,
+    reload,
+    kick: 0,
+    rolls: 1.1,
+    powder: 1.25,
+    front: front2,
+    size,
+    hook: -2.36,
+    shot,
+    ...more
+  });
   var ARTILLERY = {
     bombard: { name: "Bombard", side: "medieval", era: OLD, ...towed, steer: 4, turn: 3, lift: 3, down: -2, up: 14, arc: 2, lob: 14, reload: 14, kick: 0.05, rolls: 0.35, powder: 2.2, front: 3, size: 1.5, shot: ball(0.38, 1.6), burn: [[0, 0.5, 0, 1]] },
     culverin: { name: "Field gun of the 1470s", side: "medieval", era: OLD, ...towed, steer: 18, turn: 6, lift: 6, down: -6, up: 22, arc: 2, lob: 18, reload: 9, kick: 0, rolls: 1.2, powder: 1.4, front: 1.63, size: 1, hook: -2.32, shot: ball(0.13, 1) },
+    fr6: waterloo("French 6-pounder", "french", 1.3, 7, 0.78, ball(0.1, 0.85)),
+    fr12: waterloo("French 12-pounder", "french", 1.75, 9, 1, ball(0.13, 1.2), { rolls: 1.35, powder: 1.6, hook: -2.61 }),
+    uk9: waterloo("British 9-pounder", "british", 1.475, 8, 0.9, ball(0.115, 1), { hook: -2.63 }),
+    ukhowitzer: waterloo("British 5\xBD-inch howitzer", "british", 0.75, 9, 0.95, shell(0.15, 1.2, { look: "ball", speed: 65, drop: 0.8 }), { up: 46, lob: 36, rolls: 0.85, hook: -2.63 }),
+    pr6: waterloo("Prussian 6-pounder", "prussian", 1.46, 7, 0.8, ball(0.1, 0.85)),
     napoleon: { name: "12-pounder Napoleon", side: "american", era: CIVIL, ...towed, steer: 18, turn: 6, lift: 6, down: -6, up: 24, arc: 2, lob: 20, reload: 8, kick: 0, rolls: 1.3, powder: 1.4, front: 1.28, size: 0.9, hook: -2.63, shot: shell(0.13, 1, { look: "ball", speed: 85, drop: 0.6 }) },
     parrott: { name: "10-pounder Parrott rifle", side: "american", era: CIVIL, ...towed, steer: 18, turn: 6, lift: 6, down: -6, up: 24, arc: 2, lob: 20, reload: 8, kick: 0, rolls: 1.2, powder: 1.1, front: 1.45, size: 0.75, hook: -2.63, shot: shell(0.3, 0.9, { speed: 100, drop: 0.4 }) },
     m2a1: { name: "M2A1 105 mm howitzer", side: "american", era: WAR, ...towed, steer: 14, turn: 12, lift: 14, down: -5, up: 66, arc: 23, lob: 46, reload: 5, kick: 1.05, run: 1.1, slide: "x", size: 1.1, fold: spread(27), hook: -3.85, shot: shell(0.5, 2) },
@@ -2532,7 +2565,13 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     return by.map((v) => clamp3(v, -0.3, 0.3));
   };
+  var fieldGun = (muzzle) => front([-0.5, muzzle + 0.28], [0.62, muzzle + 0.73], 1.35, { cord: 1.3 });
   var POSTS = {
+    fr6: fieldGun(1.04),
+    fr12: fieldGun(1.4),
+    uk9: fieldGun(1.18),
+    ukhowitzer: fieldGun(0.53),
+    pr6: fieldGun(1.17),
     bombard: front([-0.62, 2.5], [0.5, 2.75], 1.1),
     culverin: front([-0.5, 1.5], [0.62, 1.95], 1.35),
     napoleon: front([-0.5, 1.3], [0.62, 1.75], 1.35, { cord: 1.3 }),
@@ -2552,7 +2591,23 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
   };
   var G = (m) => ({ model: m });
   var L = (look, seed) => ({ look, seed });
-  var WHO = [[/Middle/, [L("castle-castle-guard", 3), G("man-at-arms"), L("castle-castle-guard", 8)]], [/Civil/, [L("west-cavalry-trooper", 2), L("west-cavalry-trooper", 7), L("west-cavalry-officer", 5)]], [/World.*german/, [G("german-gunner"), G("german-rifleman"), G("german-officer")]], [/World.*american/, [G("us-rifleman"), G("us-marine"), G("us-paratrooper")]], [/World.*british/, [G("british-rifleman"), G("british-paratrooper"), G("british-rifleman")]], [/World.*soviet/, [G("soviet-rifleman"), G("soviet-sniper"), G("soviet-rifleman")]], [/World/, [G("forties-soldier"), G("us-rifleman"), G("forties-soldier")]], [/Cold.*soviet/, [G("soviet-motor-rifleman-1975"), G("soviet-paratrooper-1984"), G("soviet-motor-rifleman-1975")]], [/Cold.*american/, [G("us-infantryman-1985"), G("us-infantryman-1968"), G("us-infantryman-1985")]], [/Cold/, [L("seventies-infantryman", 2), L("seventies-infantryman", 6), L("seventies-infantryman", 9)]], [/./, [L("modern-rifleman", 3), L("modern-rifleman", 6), L("modern-rifleman", 8)]]];
+  var WHO = [
+    ...["french", "british", "prussian"].map((side) => {
+      const look = "waterloo-" + side + "-gunner";
+      return [new RegExp("Waterloo 1815 " + side), [L(look, 2), { look, head: "waterloo-french-fusilier", haircol: "brown" }, { look, head: "waterloo-prussian-musketeer", haircol: "blond" }]];
+    }),
+    [/Middle/, [L("castle-castle-guard", 3), G("man-at-arms"), L("castle-castle-guard", 8)]],
+    [/Civil/, [L("west-cavalry-trooper", 2), L("west-cavalry-trooper", 7), L("west-cavalry-officer", 5)]],
+    [/World.*german/, [G("german-gunner"), G("german-rifleman"), G("german-officer")]],
+    [/World.*american/, [G("us-rifleman"), G("us-marine"), G("us-paratrooper")]],
+    [/World.*british/, [G("british-rifleman"), G("british-paratrooper"), G("british-rifleman")]],
+    [/World.*soviet/, [G("soviet-rifleman"), G("soviet-sniper"), G("soviet-rifleman")]],
+    [/World/, [G("forties-soldier"), G("us-rifleman"), G("forties-soldier")]],
+    [/Cold.*soviet/, [G("soviet-motor-rifleman-1975"), G("soviet-paratrooper-1984"), G("soviet-motor-rifleman-1975")]],
+    [/Cold.*american/, [G("us-infantryman-1985"), G("us-infantryman-1968"), G("us-infantryman-1985")]],
+    [/Cold/, [L("seventies-infantryman", 2), L("seventies-infantryman", 6), L("seventies-infantryman", 9)]],
+    [/./, [L("modern-rifleman", 3), L("modern-rifleman", 6), L("modern-rifleman", 8)]]
+  ];
   var MOVES = { aim: [], aid: [], load: ["shell-carry", "shell-load", "shell-take"], cord: ["lanyard-ready", "lanyard"], ball: ["shell-carry", "shell-load", "shell-take", "cover-ears"], ram: ["ram", "cover-ears"], wait: ["cover-ears"] };
   var JOBS = ["aim", "aid", "load", "ball", "ram", "cord", "wait"];
   function put(p, s, to, w = 1) {

@@ -58,7 +58,7 @@ button small{display:block;font:400 13px/1.25 system-ui,sans-serif}
 #play>*{pointer-events:auto}
 #bar{position:absolute;left:0;right:0;top:0;display:flex;gap:6px;align-items:center;padding:max(4px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) 4px max(6px,env(safe-area-inset-left));background:#1c2118e6;border-bottom:1px solid var(--edge)}
 #bar button{flex:none}
-#goods{flex:1;min-width:0;display:flex;justify-content:center;gap:clamp(7px,2vw,28px);font:600 16px/1.1 var(--narrow);font-variant-numeric:tabular-nums}
+#goods{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:1px clamp(7px,2vw,28px);font:600 16px/1.1 var(--narrow);font-variant-numeric:tabular-nums}
 #goods span{display:inline-flex;gap:4px;align-items:center}
 #goods .bad{color:#ff9f86}
 #goods .clock{display:none}
@@ -105,6 +105,6 @@ button small{display:block;font:400 13px/1.25 system-ui,sans-serif}
   .cover nav{grid-template-columns:1fr 1fr;max-width:640px}
 }
 @media(max-width:420px){#goods{font-size:15px}#goods svg{width:14px;height:14px}#speed{display:none}#bar button{padding:4px 7px}}
-@media(max-width:400px){#bar{gap:4px}#goods{font-size:14px;gap:5px}#goods span{gap:2px}#goods svg{width:12px;height:12px}#bar button{padding:4px 5px}}
-@media(max-width:340px){#goods{font-size:12px;gap:3px}}
+@media(max-width:400px){#bar{gap:4px}#goods{font-size:14px;gap:1px 5px}#goods span{gap:2px}#goods svg{width:12px;height:12px}#bar button{padding:4px 5px}}
+@media(max-width:340px){#goods{font-size:12px;gap:1px 3px}}
 @media(prefers-reduced-motion:no-preference){button:active:enabled{transform:translateY(1px)}}

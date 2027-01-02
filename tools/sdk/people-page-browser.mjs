@@ -43,11 +43,21 @@ async function visit(name, options) {
   // The ready-made people by what they are, and one of the new ones.
   await pick('weapon', ''); await pick('role', 'werewolf'); assert.equal(await page.evaluate(() => document.querySelector('[data-key=look]').options.length), 6, 'six werewolves'); await pick('look', 'werewolf-alpha'); await pick('move', 'attack'); await tools(false); await shot('werewolf')
   // The soldiers of the 1940s, and a made-up face, which only a toon has.
-  await tools(true); await pick('role', 'wwii'); assert.equal(await page.evaluate(() => document.querySelector('[data-key=look]').options.length), 10); await pick('look', 'us-rifleman'); await pick('weapon', 'm1-garand'); await pick('move', 'aim'); await tools(false); await shot('soldier'); await tools(true)
+  await tools(true); await pick('role', 'wwii'); assert.equal(await page.evaluate(() => document.querySelector('[data-key=look]').options.length), 16); await pick('look', 'us-rifleman'); await pick('weapon', 'm1-garand'); await pick('move', 'aim'); await tools(false); await shot('soldier'); await tools(true)
   const face = () => page.evaluate(() => document.querySelector('[data-key=face]').options.length); await pick('weapon', ''); await pick('era', 'west'); assert.equal(await face(), 1); await pick('style', 'toon'); assert.equal(await face(), 3); await pick('face', 'wacky'); await pick('move', 'talk'); assert.match(await code(), /"toon":"wacky"/); await tools(false); await shot('wacky'); await tools(true); await pick('style', '')
+  // Horses, riders, dinosaurs and mechs. A rider keeps their weapon until another is chosen, and a mech has one on each hardpoint.
+  await tools(true); await pick('era', 'animals'); await pick('move', 'stand'); const offered = key => page.evaluate(k => [...document.querySelector(`[data-key=${k}]`).options].map(o => o.value), key)
+  for (const [role, many, some] of [['horse', 12, ['painted-horse-pinto']], ['rider', 26, ['painted-mounted-sheriff', 'mounted-knight', 'mounted-waterloo-royal-scots-greys']], ['dinosaur', 9, ['tyrannosaurus', 'pteranodon']], ['mech', 8, ['bastion', 'siege-walker']]]) {
+    await pick('role', role); const all = await offered('look'); assert.equal(all.length, many, role)
+    for (const id of phone ? some.slice(0, 1) : some) { await pick('look', id); assert.ok(await drawn() > 60, id + ' stands there'); assert.match(await code(), new RegExp(`people-art modern \\./art/townspeople ${id}\\n[^]*"animal":"${id}"`)); await tools(false); await shot(id); await tools(true) }
+  }
+  await pick('role', 'rider'); await pick('look', 'painted-mounted-union'); await pick('weapon', 'cavalry-sabre'); await pick('move', 'attack'); assert.match(await code(), /townspeople painted-mounted-union,cavalry-sabre\n[^]*"weapon":"cavalry-sabre"/); await tools(false); await shot('charge'); await tools(true)
+  await pick('weapon', 'none'); assert.match(await code(), /"weapon":null/); assert.ok(!(await offered('move')).includes('gallop-attack')); await pick('weapon', ''); await pick('move', 'mount'); await pick('move', 'gallop-attack'); await pick('move', 'stand')
+  await pick('role', 'mech'); await pick('look', 'kestrel'); assert.equal((await offered('hardpoint')).length, 4); await pick('hardpoint', '2'); await pick('weapon', 'mech-siege-gun'); await pick('hardpoint', '1'); await pick('weapon', 'none')
+  assert.match(await code(), /townspeople kestrel,mech-siege-gun\n[^]*"loadout":\["mech-prism",null,"mech-siege-gun","mech-frost"\]/); await pick('move', 'volley'); await tools(false); await shot('mech'); await tools(true); await pick('move', 'stand')
   // Animals: every one of them, every move of the dragon with its fire, and nothing in their hands.
-  await tools(true); await pick('era', 'animals'); await pick('move', 'stand')
-  assert.deepEqual(await page.evaluate(() => ['role', 'weapon', 'hat', 'extra'].map(k => document.querySelector(`[data-key=${k}]`).options.length)), [1, 1, 1, 1])
+  await pick('role', 'animal')
+  assert.deepEqual(await page.evaluate(() => ['hardpoint', 'weapon', 'hat', 'extra'].map(k => document.querySelector(`[data-key=${k}]`).options.length)), [1, 1, 1, 1])
   const moves = () => page.evaluate(() => [...document.querySelector('[data-key=move]').options].map(o => o.value)), animals = await page.evaluate(() => [...document.querySelector('[data-key=look]').options].map(o => o.value)); assert.equal(animals.length, 5)
   for (const id of animals) { await pick('look', id); assert.ok(await drawn() > (phone ? 90 : 60), id + ' stands there'); assert.match(await code(), new RegExp(`people-art modern \\./art/townspeople ${id}\\n[^]*"animal":"${id}"`)); if (!phone || id === 'ember-dragon') { await tools(false); await shot(id); await tools(true) } }
   if (!phone) for (const m of await moves()) await pick('move', m)

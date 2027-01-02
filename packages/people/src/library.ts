@@ -520,17 +520,17 @@ var library = (() => {
       return o;
     }, across = cross(1), down = cross(W);
     for (let n = 0; n < 3; n++) {
-      const a = -Math.SQRT2 / (48 * u * Math.sqrt(3) * 2 ** (2 - n) / Math.sqrt(63)), V8 = new Float32Array(N2);
-      for (let i = 0; i < N2; i++) V8[i] = Math.exp(a * across[i]);
+      const a = -Math.SQRT2 / (48 * u * Math.sqrt(3) * 2 ** (2 - n) / Math.sqrt(63)), V9 = new Float32Array(N2);
+      for (let i = 0; i < N2; i++) V9[i] = Math.exp(a * across[i]);
       for (const c of C) for (let y = 0; y < H; y++) {
         const o = y * W;
-        for (let i = o + 1; i < o + W; i++) c[i] += V8[i] * (c[i - 1] - c[i]);
-        for (let i = o + W - 2; i >= o; i--) c[i] += V8[i + 1] * (c[i + 1] - c[i]);
+        for (let i = o + 1; i < o + W; i++) c[i] += V9[i] * (c[i - 1] - c[i]);
+        for (let i = o + W - 2; i >= o; i--) c[i] += V9[i + 1] * (c[i + 1] - c[i]);
       }
-      for (let i = 0; i < N2; i++) V8[i] = Math.exp(a * down[i]);
+      for (let i = 0; i < N2; i++) V9[i] = Math.exp(a * down[i]);
       for (const c of C) {
-        for (let i = W; i < N2; i++) c[i] += V8[i] * (c[i - W] - c[i]);
-        for (let i = N2 - W - 1; i >= 0; i--) c[i] += V8[i + W] * (c[i + W] - c[i]);
+        for (let i = W; i < N2; i++) c[i] += V9[i] * (c[i - W] - c[i]);
+        for (let i = N2 - W - 1; i >= 0; i--) c[i] += V9[i + W] * (c[i + W] - c[i]);
       }
     }
     const blur = (v, R) => {
@@ -580,7 +580,7 @@ var library = (() => {
     }
     return { data: out, width: W, height: H };
   }
-  function toon(im, { holes, face: face2, flipY }) {
+  function toon(im, { holes, face: face2, flipY, fineInk }) {
     const k = Math.min(1, 512 / Math.max(im.width, im.height)), W = Math.max(1, im.width * k | 0), H = Math.max(1, im.height * k | 0), N2 = W * H, x = new OffscreenCanvas(W, H).getContext("2d", { willReadFrequently: true });
     x.drawImage(im, 0, 0, W, H);
     const d = x.getImageData(0, 0, W, H).data, F = [0, 1, 2].map(() => new Float32Array(N2)), Y = new Float32Array(N2);
@@ -670,11 +670,11 @@ var library = (() => {
         seen[j] = 1;
         q.push(j);
       }
-      if (q.length < 14) for (const j of q) line2[j] = 0;
+      if (q.length < (fineInk ? 3 : 14)) for (const j of q) line2[j] = 0;
     }
     const pen = blur(line2, 1);
-    const U = 2 * W, V8 = 2 * H, out = new Uint8Array(U * V8 * 4), kind = new Uint8Array(U * V8), paint2 = tint.map((t) => t.slice(0, 3).map((v) => v / (t[3] || 1)));
-    for (let y = 0; y < V8; y++) for (let x2 = 0; x2 < U; x2++) {
+    const U = 2 * W, V9 = 2 * H, out = new Uint8Array(U * V9 * 4), kind = new Uint8Array(U * V9), paint2 = tint.map((t) => t.slice(0, 3).map((v) => v / (t[3] || 1)));
+    for (let y = 0; y < V9; y++) for (let x2 = 0; x2 < U; x2++) {
       const a = Math.min(W - 1, Math.max(0, x2 - 1) >> 1), b = Math.min(H - 1, Math.max(0, y - 1) >> 1), a1 = Math.min(W - 1, a + 1), b1 = Math.min(H - 1, b + 1), u = x2 & 1 ? 0.25 : 0.75, v = y & 1 ? 0.25 : 0.75, i = b * W + a, j = b * W + a1, m = b1 * W + a, n = b1 * W + a1, mix2 = (z) => (z[i] * (1 - u) + z[j] * u) * (1 - v) + (z[m] * (1 - u) + z[n] * u) * v;
       let best2 = 0, top = -1;
       for (let c = 0; c < P.length; c++) {
@@ -691,20 +691,26 @@ var library = (() => {
       for (let q = 0; q < 3; q++) out[o + q] = paint2[best2][q];
       out[o + 3] = holes ? d[i * 4 + 3] : 255 * Math.min(1, Math.max(0, 0.5 - (mix2(pen) - 0.42) * 1.4));
     }
+    if (fineInk && !holes) {
+      for (let y = 0; y < V9; y++) for (let x2 = 0; x2 < U; x2++) {
+        const i = (y >> 1) * W + (x2 >> 1);
+        if (Y[i] < 46 && Y[i] < 0.59 * wide2[i]) out[(y * U + x2) * 4 + 3] = 0;
+      }
+    }
     if (face2) {
-      const m = new OffscreenCanvas(U, V8).getContext("2d", { willReadFrequently: true });
+      const m = new OffscreenCanvas(U, V9).getContext("2d", { willReadFrequently: true });
       for (const [a, b, c, mouth] of face2) {
         m.fillStyle = m.strokeStyle = mouth ? "#ff0" : "#f00";
         m.beginPath();
-        for (const [q, w] of [a, b, c]) m.lineTo(q * U, (flipY ? 1 - w : w) * V8);
+        for (const [q, w] of [a, b, c]) m.lineTo(q * U, (flipY ? 1 - w : w) * V9);
         m.closePath();
         m.fill();
         m.stroke();
       }
-      const M7 = m.getImageData(0, 0, U, V8).data;
-      let x0 = U, x1 = 0, y0 = V8, y1 = 0;
+      const M7 = m.getImageData(0, 0, U, V9).data;
+      let x0 = U, x1 = 0, y0 = V9, y1 = 0;
       const votes = P.map(() => 0);
-      for (let y = 0; y < V8; y++) for (let x2 = 0; x2 < U; x2++) if (M7[(y * U + x2) * 4] > 99) {
+      for (let y = 0; y < V9; y++) for (let x2 = 0; x2 < U; x2++) if (M7[(y * U + x2) * 4] > 99) {
         x0 = Math.min(x0, x2);
         x1 = Math.max(x1, x2);
         y0 = Math.min(y0, y);
@@ -721,11 +727,11 @@ var library = (() => {
       const some = lit.slice(lit.length * 0.6 | 0, lit.length * 0.9 | 0);
       if (some.length > 20) {
         paint2[skin] = [0, 1, 2].map((q) => some.reduce((s, [, i]) => s + d[i * 4 + q], 0) / some.length);
-        for (let i = 0; i < U * V8; i++) if (kind[i] === skin) for (let q = 0; q < 3; q++) out[i * 4 + q] = paint2[skin][q];
+        for (let i = 0; i < U * V9; i++) if (kind[i] === skin) for (let q = 0; q < 3; q++) out[i * 4 + q] = paint2[skin][q];
       }
       if (x1 > x0) {
         const w = x1 - x0 + 1, h = y1 - y0 + 1, c = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
-        c.drawImage(im, x0 / U * im.width, y0 / V8 * im.height, w / U * im.width, h / V8 * im.height, 0, 0, w, h);
+        c.drawImage(im, x0 / U * im.width, y0 / V9 * im.height, w / U * im.width, h / V9 * im.height, 0, 0, w, h);
         const e = c.getImageData(0, 0, w, h).data, L = new Float32Array(w * h);
         for (let i = 0; i < w * h; i++) L[i] = 0.3 * e[i * 4] + 0.59 * e[i * 4 + 1] + 0.11 * e[i * 4 + 2];
         const all = Math.min(26, Math.max(9, Math.round(0.5 * (face2.per || 0.02) * U))), hop = Math.max(2, all / 6 | 0), mean = (x2, y, R, f2) => {
@@ -753,7 +759,7 @@ var library = (() => {
         }
       }
     }
-    return { data: out, width: U, height: V8 };
+    return { data: out, width: U, height: V9 };
   }
   var PAINTS;
   var init_flat = __esm({
@@ -825,7 +831,7 @@ var library = (() => {
     if (!im?.width || tex.isCompressedTexture || typeof OffscreenCanvas === "undefined") return Promise.resolve(tex);
     const got = drawings[art].get(tex.source);
     if (got) return got;
-    const p = redraw(art, im, { holes, face: face2, flipY: tex.flipY }).then(({ data, width, height }) => {
+    const p = redraw(art, im, { holes, face: face2, flipY: tex.flipY, fineInk: tex.userData?.fineInk }).then(({ data, width, height }) => {
       const t = new T.DataTexture(data, width, height);
       for (const k of ["flipY", "wrapS", "wrapT", "channel", "colorSpace", "anisotropy"]) t[k] = tex[k];
       t.offset.copy(tex.offset);
@@ -1502,7 +1508,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       const f = facing(X2, Y), z = deep(X2, Y);
       return [[X2 * w + f[0] * lift * w, Y0 + Y * w + f[1] * lift * w, z + f[2] * lift * w], f];
     };
-    const smooth = (l, k = 3 + detail) => {
+    const smooth2 = (l, k = 3 + detail) => {
       if (l.length < 3) return l;
       const o = [];
       for (let i = 0; i < l.length - 1; i++) {
@@ -1516,7 +1522,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       return o;
     };
     const stroke = (l, wide2, c = INK, place = on, lift = 0.045) => {
-      l = smooth(l);
+      l = smooth2(l);
       let old;
       l.forEach((q, i) => {
         const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s = i / (l.length - 1), W = (Array.isArray(wide2) ? along(wide2, s) : wide2 * (0.35 + 0.65 * Math.sin(Math.PI * clamp(s, 0.06, 0.94)))) / 2, x = -(b[1] - a[1]) / d * W, y = (b[0] - a[0]) / d * W, now = [put3(...place(q[0] + x, q[1] + y, lift), c), put3(...place(q[0] - x, q[1] - y, lift), c)];
@@ -1525,7 +1531,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       });
     };
     const patch = (l, c, lift = 0.035, place = on) => {
-      l = smooth([...l, l[0]]).slice(0, -1);
+      l = smooth2([...l, l[0]]).slice(0, -1);
       const m2 = [0, 1].map((j) => l.reduce((s, q) => s + q[j], 0) / l.length), mid_ = put3(...place(...m2, lift), c);
       let old;
       for (const k of [0.4, 0.75, 1]) {
@@ -2272,7 +2278,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       if (pts.length > 3 && back > 0.12 * root.userData.pose.pelvis.p.y) found.push([b, pts.filter((_, i) => i % Math.ceil(pts.length / 90) === 0)]);
     }
     for (const [b, pts] of found) {
-      const now = b.quaternion.clone(), still = root.userData.still?.get(b) || now, moves = clip.tracks.some((q) => q.name === b.name + ".quaternion");
+      const now = b.quaternion.clone(), still = root.userData.still?.get(b) || now, moves2 = clip.tracks.some((q) => q.name === b.name + ".quaternion");
       b.quaternion.copy(still);
       const T_ = [], need = [], side = V3(), low = V3();
       let n = 0;
@@ -2304,7 +2310,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         return i < 0 ? soft.at(-1) : !i ? soft[0] : soft[i - 1] + (soft[i] - soft[i - 1]) * (t - T_[i - 1]) / (T_[i] - T_[i - 1]);
       };
       clip = walk(person, clip, [b.name], (t) => {
-        if (!moves) {
+        if (!moves2) {
           b.quaternion.copy(still);
           b.updateMatrixWorld(true);
         }
@@ -2517,7 +2523,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     let mid = ends[0].clone().lerp(ends[1], (gy + REST - ends[0].y) / (ends[1].y - ends[0].y));
     if (on) {
       person.root.updateMatrixWorld(true);
-      mid = bow.worldToLocal(fingers(person.bones.grip_r));
+      mid = bow.worldToLocal(person.rider ? at(person.bones.hand_r) : fingers(person.bones.grip_r));
     }
     span(a, ends[0], mid);
     span(b, ends[1], mid);
@@ -3833,7 +3839,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     return out;
   }
-  function exportTree(figure, swap) {
+  function exportTree(figure, swap, clips) {
     const copies = /* @__PURE__ */ new Map();
     function copy2(node) {
       const source = Object.create(node);
@@ -3855,12 +3861,52 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       saved.skeleton = node.skeleton.clone();
       saved.skeleton.bones = node.skeleton.bones.map((b) => copies.get(b));
     }
+    if (figure.rider && figure.held?.userData.bow && clips.length) bakeBow(figure, root, copies, clips);
     return root;
   }
-  async function toGLB(figure, moves = []) {
+  function bakeBow(figure, root, copies, clips) {
+    const held = copies.get(figure.held), w = figure.people.weapons[figure.config.weapon];
+    const parts = figure.held.userData.bow, mixer = new T8.AnimationMixer(root);
+    const rider = { root, held, rider: true, bones: { hand_r: copies.get(figure.bones.hand_r) } };
+    const bow = held.userData.bow = { ends: parts.ends };
+    for (const key2 of ["a", "b", "arrow"]) {
+      bow[key2] = copies.get(parts[key2]);
+      bow[key2].name = "bow_" + key2;
+    }
+    strung(rider, w);
+    for (const clip of clips) {
+      const move = figure.about(figure.suit(clip.name));
+      if (!move?.draw) continue;
+      const [start, , end] = move.draw;
+      bow.arrow.scale.setScalar(1);
+      const times = [0, start - 1e-3, start];
+      for (let t = start + 1 / 30; t < end - 1e-3; t += 1 / 30) times.push(t);
+      times.push(end - 1e-3, end, clip.duration);
+      const tracks = [bow.a, bow.b, bow.arrow].flatMap((node) => ["position", "quaternion", "scale"].map((prop) => ({ node, prop, values: [] })));
+      mixer.clipAction(clip).play();
+      for (const time of times) {
+        mixer.setTime(time);
+        rider.actionTime = time;
+        strung(rider, w, move);
+        for (const { node, prop, values } of tracks) {
+          if (node === bow.arrow && prop === "scale" && !node.visible) values.push(1e-5, 1e-5, 1e-5);
+          else values.push(...node[prop].toArray());
+        }
+      }
+      mixer.stopAllAction();
+      for (const { node, prop, values } of tracks) {
+        const Track = prop === "quaternion" ? T8.QuaternionKeyframeTrack : T8.VectorKeyframeTrack;
+        clip.tracks.push(new Track(node.name + "." + prop, times, values));
+      }
+      bow.arrow.visible = true;
+      bow.arrow.scale.setScalar(1e-5);
+    }
+    delete held.userData.bow;
+  }
+  async function toGLB(figure, moves2 = []) {
     const { GLTFExporter } = await Promise.resolve().then(() => __toESM(require_GLTFExporter()));
     const clips = [];
-    for (const m of moves) {
+    for (const m of moves2) {
       const c = (await figure.fitted(figure.suit(m))).clone();
       c.name = m;
       clips.push(c);
@@ -3871,7 +3917,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         figure.features();
         paint(figure.root);
         if (figure.config.look) swap = plain(figure);
-        root = exportTree(figure, swap);
+        root = exportTree(figure, swap, clips);
       } finally {
         figure.art();
       }
@@ -4004,6 +4050,165 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
   });
 
+  // riders.js
+  function moves(p) {
+    const { file, list, as } = p.allClips, attack = attacks[p.kind] || "slash";
+    const allowed = Object.fromEntries(Object.entries(list).filter(([id, m]) => !m.strike || id === "rear" || id === attack));
+    if (attack === "fire") allowed.fire = { ...list.fire, label: p.kind === "long" ? "Fire long gun" : "Fire sidearm" };
+    if (attack === "shoot") allowed.shoot = { ...list.shoot, draw: [0.38, 0.73, list.shoot.strike] };
+    const aliases = { ...as, attack };
+    if (attack !== "rear") {
+      for (const gait of ["walk", "trot", "run"]) {
+        const id = (gait === "run" ? "gallop" : gait) + "-attack";
+        allowed[id] = {
+          ...allowed[attack],
+          gait,
+          attack,
+          loop: true,
+          speed: list[gait].speed,
+          label: list[gait].label + " + " + allowed[attack].label.toLowerCase()
+        };
+      }
+      aliases["run-attack"] = "gallop-attack";
+    }
+    return { file, list: allowed, as: aliases };
+  }
+  async function equip(p, name) {
+    const w = name && p.people.weapons[name];
+    if (w?.mech) throw new Error("This weapon needs a mech mount.");
+    if (name && !w) throw new Error("No weapon called " + name);
+    const ticket = p.holdTicket = {};
+    const item = w && await p.people.thing(name, w, p.config.quality);
+    if (p.gone || ticket !== p.holdTicket) return p;
+    const old = p.config.weapon, previous = p.asked, cached2 = Object.values(p.fits);
+    p.held?.removeFromParent();
+    p.config.weapon = name || null;
+    p.held = item || null;
+    p.clips = moves(p);
+    p.fits = {};
+    if (item) {
+      const { size, at: at2 } = p.weaponFit, h = handle(item, w);
+      const horizontal = ["long", "pistol", "bow"].includes(w.hold);
+      const angle = horizontal ? 0 : p.suit("attack") === "thrust" ? 1.24 : 0.37;
+      item.rotation.set(angle, Math.PI / 2, 0);
+      item.scale.setScalar(size);
+      item.position.set(-h.at[0], -h.at[1], 0).multiplyScalar(size).applyQuaternion(item.quaternion).add(V7(...at2));
+      item.updateMatrix();
+      p.bones[w.hold === "bow" ? "hand_l" : "hand_r"].add(item);
+      if (w.string) {
+        string(item, w, p.people._bow ??= bowParts());
+        p.strings();
+      }
+      if (p.config.art !== "regular" || p.config.noir) {
+        p.art();
+        await drawn(item);
+      }
+    }
+    if (p.gone || ticket !== p.holdTicket) return p;
+    if (old !== p.config.weapon) {
+      p.dispatchEvent({ type: "weapon", weapon: p.config.weapon });
+      if (previous) {
+        const [move, options] = previous;
+        const next = ["slash", "thrust", "fire", "shoot"].includes(move) ? "attack" : !w && move.endsWith("-attack") ? move.slice(0, -7) : move;
+        await p.play(next, { ...options, fade: 0 });
+      }
+    }
+    for (const clip of cached2) if (clip !== p.now?.getClip()) p.mixer.uncacheClip(clip);
+    return p;
+  }
+  function drawBow(p) {
+    if (p.held?.userData.bow) strung(p, p.people.weapons[p.config.weapon], p.about(p.move));
+  }
+  function rifleClip(p, clip) {
+    const w = p.people.weapons[p.config.weapon];
+    const fore = w.fore || [w.grip[0] - 0.3, w.grip[1]];
+    const support = V7(fore[0], fore[1], 0).applyMatrix4(p.held.matrix);
+    const firing = clip.name === "fire", steps = firing ? 36 : 1, times = [], keys = /* @__PURE__ */ new Map();
+    const push = (bone, prop, value) => {
+      const id = bone + "." + prop;
+      if (!keys.has(id)) keys.set(id, []);
+      keys.get(id).push(...value.toArray());
+    };
+    for (let i = 0; i <= steps; i++) {
+      const time = i * clip.duration / steps;
+      times.push(time);
+      const aim2 = firing ? smooth(time / 0.34) - smooth((time - 0.61) / 0.29) : 0;
+      const kick = firing ? smooth((time - 0.4) / 0.055) - smooth((time - 0.455) / 0.145) : 0;
+      const right = V7(-0.183, 1.99, 0.205).lerp(V7(-0.112, 2.205, 0.227), aim2);
+      right.z -= kick * 0.045;
+      const grip = Q6().setFromEuler(new T9.Euler(-0.47 * (1 - aim2) - 0.125 * kick, 1.13 * (1 - aim2), 0, "YXZ"));
+      const left = support.clone().applyQuaternion(grip).add(right);
+      for (const side of ["r", "l"]) {
+        const sign = side === "r" ? -1 : 1;
+        const shoulder = V7(sign * 0.19, 2.15, -0.04), fist = side === "r" ? right : left;
+        const axis = fist.clone().sub(shoulder), reach2 = axis.length();
+        axis.normalize();
+        const bend = V7(sign * (side === "r" ? 0.82 : 0.42), -1, -0.15);
+        bend.addScaledVector(axis, -bend.dot(axis)).normalize();
+        const elbow = shoulder.clone().lerp(fist, 0.48).addScaledVector(bend, Math.sqrt(Math.max(1e-3, 0.299 ** 2 - (reach2 * 0.5) ** 2)));
+        const upper = elbow.clone().sub(shoulder), lower = fist.clone().sub(elbow);
+        const a = Q6().setFromUnitVectors(V7(sign * 0.08, -0.27, 0.035).normalize(), upper.clone().normalize());
+        const b = Q6().setFromUnitVectors(V7(sign * 0.02, 0.1, 0.29).normalize(), lower.clone().normalize());
+        push("arm_" + side, "quaternion", a);
+        push("elbow_" + side, "position", upper.applyQuaternion(a.clone().invert()));
+        push("elbow_" + side, "quaternion", a.clone().invert().multiply(b));
+        push("hand_" + side, "position", lower.applyQuaternion(b.clone().invert()));
+        push("hand_" + side, "quaternion", b.clone().invert().multiply(grip));
+      }
+    }
+    const tracks = clip.tracks.filter((t) => !keys.has(t.name));
+    for (const [id, values] of keys) {
+      const Track = id.endsWith(".position") ? T9.VectorKeyframeTrack : T9.QuaternionKeyframeTrack;
+      tracks.push(new Track(id, times, values));
+    }
+    return new T9.AnimationClip(clip.name, clip.duration, tracks);
+  }
+  function ridingClip(name, gait, attack) {
+    const cycles = Math.ceil((attack.duration - 1e-3) / gait.duration);
+    const tracks = attack.tracks.filter((t) => /^(arm_|elbow_|hand_|chest\.|rider_head\.|string\.|nock\.)/.test(t.name));
+    for (const track of gait.tracks) {
+      if (/^(arm_|elbow_|hand_|chest\.)/.test(track.name) || tracks.some((t) => t.name === track.name)) continue;
+      const times = [], values = [], stride = track.getValueSize();
+      for (let i = 0; i < cycles; i++) {
+        for (let k = 0; k < track.times.length; k++) {
+          const time = i * gait.duration + track.times[k];
+          if (times.length && time <= times.at(-1) + 1e-5) continue;
+          times.push(time);
+          values.push(...track.values.subarray(k * stride, (k + 1) * stride));
+        }
+      }
+      tracks.push(new track.constructor(track.name, times, values, track.getInterpolation()));
+    }
+    return new T9.AnimationClip(name, cycles * gait.duration, tracks);
+  }
+  function seatedClip(p, clip, mount) {
+    if (!mount || clip.name === "mount" || clip.name === "dismount") return clip;
+    const tracks = [...clip.tracks], names = new Set(tracks.map((t) => t.name));
+    for (const t of mount.tracks) {
+      if (names.has(t.name) || !/^(seat|hip_|knee_|ankle_|arm_|elbow_|hand_|chest|rider_head)/.test(t.name)) continue;
+      const [id, prop] = t.name.split(".");
+      const joint = p.from.scene.getObjectByName(id);
+      tracks.push(new t.constructor(t.name, [0], joint[prop].toArray()));
+    }
+    return new T9.AnimationClip(clip.name, clip.duration, tracks);
+  }
+  var T9, V7, Q6, attacks, smooth;
+  var init_riders = __esm({
+    "riders.js"() {
+      T9 = __toESM(require_three());
+      init_grasp();
+      init_hands();
+      init_art();
+      V7 = (...a) => new T9.Vector3(...a);
+      Q6 = () => new T9.Quaternion();
+      attacks = { long: "fire", pistol: "fire", bow: "shoot", spear: "thrust", mage: "thrust", none: "rear" };
+      smooth = (t) => {
+        t = Math.min(1, Math.max(0, t));
+        return t * t * (3 - 2 * t);
+      };
+    }
+  });
+
   // beasts.js
   var beasts_exports = {};
   __export(beasts_exports, {
@@ -4028,15 +4233,28 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     const from = await kept.get(url);
     from.users++;
-    const root = new T9.Group(), bones = {};
+    const root = new T10.Group(), bones = {};
     root.add(clone(from.scene));
     root.traverse((b) => {
       if (b.isBone) bones[b.name] = b;
     });
-    Object.assign(root.userData, { bones, drawn: "comic" });
-    const p = Object.assign(new Beast(people, root, { model: o.id || o.name || file, name: o.name, weapon: null, gear: [], quality: o.quality, art: "regular", ...o.noir && { noir: o.noir } }), { from, tris: from.tris, beast: o.beast, clips: o.clips, only: o.only || [], tall: o.height, mouth: bones.mouth_tip || bones.mouth_upper_tip });
+    root.userData.bones = bones;
+    if (o.beast === "prehistoric" || o.mech) {
+      root.userData.pen = Math.max(1, o.height / 1.8);
+      if (!o.mech) root.traverse((m) => {
+        if (m.material?.map) m.material.map.userData.fineInk = true;
+      });
+    } else root.userData.drawn = "comic";
+    const p = Object.assign(new Beast(people, root, { model: o.id || o.name || file, name: o.name, weapon: null, ...o.weaponFit && { weaponFit: o.weaponFit }, gear: [], quality: o.quality, art: "regular", ...o.noir && { noir: o.noir } }), { from, tris: from.tris, beast: o.beast, mech: o.mech, rider: !!o.rider, allClips: o.clips, clips: o.clips, only: o.only || [], tall: o.height, mouth: bones.mouth_tip || bones.mouth_upper_tip });
     if (o.height < 1.2) root.userData.pen = Math.max(0.25, o.height / 1.3);
     try {
+      if (p.mech) {
+        p.modules = [];
+        const stock = p.mech.slots.map((slot) => slot.weapon);
+        if (o.weapon === null) stock.fill(null);
+        else if (o.weapon !== void 0) stock[0] = o.weapon;
+        await p.setLoadout(o.loadout === void 0 ? stock : o.loadout);
+      } else if (p.rider) await p.hold(o.weapon === void 0 ? people.models[o.id]?.weapon : o.weapon);
       p.art(o.art || "regular");
       await drawn(p);
       return p;
@@ -4045,19 +4263,17 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       throw error;
     }
   }
-  var T9, MAPS, HEAD2, Beast;
+  var T10, MAPS, HEAD2, Beast;
   var init_beasts = __esm({
     "beasts.js"() {
-      T9 = __toESM(require_three());
+      T10 = __toESM(require_three());
       init_SkeletonUtils();
+      init_riders();
       init_people();
       init_art();
       MAPS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"];
-      HEAD2 = { fox: 1.18, dragon: 1.12 };
+      HEAD2 = { fox: 1.18, dragon: 1.12, horse: 1.1, prehistoric: 1.22, mech: 1.17 };
       Beast = class extends Person {
-        get kind() {
-          return "none";
-        }
         suit(want) {
           const { list, as } = this.clips;
           return list[want] ? want : as[want] || "idle";
@@ -4068,23 +4284,124 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         get attacks() {
           return Object.keys(this.clips.list).filter((k) => this.clips.list[k].strike !== void 0);
         }
+        play(want, options = {}) {
+          if (this.rider && (want === "mount" || this.move === "dismount")) options = { fade: 0, ...options };
+          return super.play(want, options);
+        }
         async fitted(name) {
-          return this.fits[name] ??= (await this.people.file(this.clips.file)).animations.find((a) => a.name === name);
+          if (this.fits[name]) return this.fits[name];
+          const fits = this.fits, { animations } = await this.people.file(this.clips.file);
+          const combo = this.about(name);
+          let clip = animations.find((a) => a.name === name);
+          if (combo?.gait) {
+            const gait = animations.find((a) => a.name === combo.gait);
+            clip = ridingClip(name, gait, await this.fitted(combo.attack));
+          } else if (this.rider && this.kind === "long") {
+            clip = rifleClip(this, clip);
+          }
+          return fits[name] = this.rider ? seatedClip(this, clip, animations.find((a) => a.name === "mount")) : clip;
+        }
+        strings() {
+          if (this.rider) drawBow(this);
         }
         art(style = this.config.art) {
           paint(this.root, style, this.config.noir);
-          this.bones.head.scale.setScalar(style === "toon" || style === "mainstreet" ? HEAD2[this.beast] : 1);
+          this.bones.head.scale.setScalar(style === "toon" || style === "mainstreet" ? HEAD2[this.beast] ?? 1 : 1);
           this.config.art = style;
           return this;
         }
-        strike() {
-          this.updateWorldMatrix(true, true);
-          const m = this.about(this.move), n = Math.max(0, [m.strike].flat().filter((t) => t <= this.now.time + 0.02).length - 1);
-          return { type: "strike", person: this, move: this.move, how: m.how, weapon: null, at: (this.bones[[m.from].flat()[n]] || this.mouth).getWorldPosition(new T9.Vector3()), dir: new T9.Vector3(0, 0, 1).transformDirection(this.matrixWorld), shot: m.shot ? { ...this.people.holds.none.shot, ...m.shot } : null };
+        emitStrike() {
+          if (!this.mech || this.about(this.move).how !== "shoot" || this.move === "fire") return super.emitStrike();
+          for (const [index, module] of this.modules.entries()) {
+            if (module) this.dispatchEvent(this.strike(index));
+          }
         }
-        // where the teeth are, or the claw (`from`), or where the fire comes out
-        async hold() {
-          return this;
+        strike(index = this.modules?.findIndex(Boolean) ?? 0) {
+          this.updateWorldMatrix(true, true);
+          const m = this.about(this.move);
+          const n = Math.max(0, [m.strike].flat().filter((t) => t <= this.now.time + 0.02).length - 1);
+          const weapon = this.mech && m.how === "shoot" ? this.config.loadout[index] : this.rider && this.move !== "rear" ? this.config.weapon : null;
+          const held = this.mech ? this.modules[index] : this.held;
+          const w = this.people.weapons[weapon], dir = new T10.Vector3(0, 0, 1).transformDirection(this.matrixWorld);
+          let at2;
+          if (w && held && this.kind !== "bow") {
+            at2 = new T10.Vector3().fromArray(w.tip ??= tip(held, w)).applyMatrix4(held.matrixWorld);
+            if (m.how === "shoot") dir.set(this.mech ? 0 : -1, 0, this.mech ? 1 : 0).transformDirection(held.matrixWorld);
+          } else at2 = (this.bones[[m.from].flat()[n]] || this.mouth).getWorldPosition(new T10.Vector3());
+          return {
+            type: "strike",
+            person: this,
+            move: this.move,
+            how: m.how,
+            weapon,
+            at: at2,
+            dir,
+            ...this.mech && weapon && { hardpoint: index },
+            shot: m.shot ? { ...this.people.holds.none.shot, ...m.shot, ...w?.shot } : null
+          };
+        }
+        async hold(name, index) {
+          if (!this.mech) return this.rider ? equip(this, name) : this;
+          const ids = [...this.pendingLoadout || this.config.loadout];
+          if (index === void 0 && !name) ids.fill(null);
+          else {
+            index ??= 0;
+            if (!Number.isInteger(index) || !this.mech.slots[index]) throw new Error("Unknown hardpoint");
+            ids[index] = name || null;
+          }
+          return this.setLoadout(ids);
+        }
+        async setLoadout(ids) {
+          const slots = this.mech?.slots;
+          if (!slots || !Array.isArray(ids) || ids.length !== slots.length)
+            throw new Error("Provide one weapon or null per hardpoint.");
+          const requested = [...ids];
+          for (const name of requested) {
+            if (name !== null && (typeof name !== "string" || !this.people.weapons[name]?.mech))
+              throw new Error("Unknown mech weapon " + name);
+          }
+          this.pendingLoadout = requested;
+          try {
+            const next = await Promise.all(requested.map((name, i) => {
+              if (!name) return null;
+              if (this.config.loadout?.[i] === name) return this.modules[i];
+              return this.people.thing(name, this.people.weapons[name], this.config.quality);
+            }));
+            if (this.gone || requested !== this.pendingLoadout) return this;
+            for (const [i, item] of next.entries()) {
+              if (this.modules[i] === item) continue;
+              this.modules[i]?.removeFromParent();
+              if (item) {
+                item.scale.setScalar(slots[i].scale);
+                item.name = slots[i].bone + "_" + requested[i];
+                this.bones[slots[i].bone].add(item);
+              }
+            }
+            this.moduleTris = 0;
+            for (const item of next) item?.traverse((o) => {
+              if (o.isMesh) this.moduleTris += (o.geometry.index || o.geometry.attributes.position).count / 3;
+            });
+            this.modules = next;
+            this.held = next[0];
+            this.config.loadout = requested;
+            this.config.weapon = requested[0];
+            const { list, as, file } = this.allClips;
+            const armed = next.some(Boolean);
+            this.clips = next[0] ? this.allClips : {
+              file,
+              list: Object.fromEntries(Object.entries(list).filter(([k, m]) => m.how !== "shoot" || armed && k !== "fire")),
+              as: { ...as, attack: armed ? "volley" : "bash" }
+            };
+            if (this.move && !this.clips.list[this.move]) await this.play("idle", { fade: 0 });
+            if (this.config.art !== "regular" || this.config.noir) {
+              this.art();
+              await drawn(this.root);
+            }
+            this.dispatchEvent({ type: "weapon", weapon: this.config.weapon });
+            return this;
+          } finally {
+            if (this.pendingLoadout === requested) this.pendingLoadout = null;
+          }
         }
         async wear() {
           return this;
@@ -4094,6 +4411,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         // its shape and pictures belong to every animal like it: the last one out gives them back
         dispose() {
           if (this.gone) return;
+          for (const item of this.modules || [this.held]) item?.removeFromParent();
           const m = [];
           this.root.traverse((o) => o.isMesh && m.push(o));
           super.dispose();
@@ -4133,9 +4451,9 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     for (let i = 0; i < tri.length; i++) for (const j of [1, 2]) {
       const v = tri[i], a = tri[i - i % 3 + (i + j) % 3];
       if (!far[v] || far[a]) continue;
-      const V8 = P[v], A = P[a];
+      const V9 = P[v], A = P[a];
       for (const b of ends.get(a)) {
-        const B = P[b], d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e = [V8[0] - A[0], V8[1] - A[1], V8[2] - A[2]], t = clamp6((d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1), 0, 1);
+        const B = P[b], d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e = [V9[0] - A[0], V9[1] - A[1], V9[2] - A[2]], t = clamp6((d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1), 0, 1);
         far[v] = Math.min(far[v], Math.hypot(e[0] - d[0] * t, e[1] - d[1] * t, e[2] - d[2] * t) / 0.06);
       }
     }
@@ -4145,7 +4463,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     const g = m.geometry;
     if (g.userData.sewn) return g.userData.sewn;
     const p = g.attributes.position, N2 = p.count, out = new Int16Array(N2 * 4), lie = new Int16Array(N2 * 4), done = g.userData.sewn = [out, lie], end = edges(g), S = m.skeleton, J = {};
-    S.bones.forEach((b, i) => J[b.name] = V7().setFromMatrixPosition(S.boneInverses[i].clone().invert()).toArray());
+    S.bones.forEach((b, i) => J[b.name] = V8().setFromMatrixPosition(S.boneInverses[i].clone().invert()).toArray());
     for (let i = 0; i < N2; i++) {
       out[i * 4] = 32767;
       out[i * 4 + 3] = end[i] / 65535 * 32767;
@@ -4320,10 +4638,10 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         else for (let k = 0; k < size * 4; k += 4) pick(out, dst + k, d, src + k);
       }
     }
-    const t = new T10.DataArrayTexture(out, size, size, count);
-    t.wrapS = t.wrapT = T10.RepeatWrapping;
-    t.minFilter = T10.LinearMipmapLinearFilter;
-    t.magFilter = T10.LinearFilter;
+    const t = new T11.DataArrayTexture(out, size, size, count);
+    t.wrapS = t.wrapT = T11.RepeatWrapping;
+    t.minFilter = T11.LinearMipmapLinearFilter;
+    t.magFilter = T11.LinearFilter;
     t.generateMipmaps = true;
     t.anisotropy = 8;
     t.needsUpdate = true;
@@ -4332,7 +4650,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
   function align(rest, order, src, flat2) {
     const pose = {};
     for (const n of order) {
-      const r = rest[n], pr = rest[r.parent] && pose[r.parent], d = pr ? pr.d.clone() : Q6(), nx = NEXT[n], s = src[n], p = pr ? r.p.clone().sub(rest[r.parent].p).applyQuaternion(pr.d).add(pr.p) : r.p.clone();
+      const r = rest[n], pr = rest[r.parent] && pose[r.parent], d = pr ? pr.d.clone() : Q7(), nx = NEXT[n], s = src[n], p = pr ? r.p.clone().sub(rest[r.parent].p).applyQuaternion(pr.d).add(pr.p) : r.p.clone();
       if (nx && rest[nx] && s && src[nx]) {
         const a = rest[nx].p.clone().sub(r.p), b = src[nx].p.clone().sub(s.p), h = n.match(/^hand_([lr])$/);
         if (h && rest[`pinky_01_${h[1]}`] && rest[`index_01_${h[1]}`]) {
@@ -4343,7 +4661,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           a.y = b.y = 0;
           d.identity();
           if (a.length() > 1e-4) d.setFromUnitVectors(a.normalize(), b.normalize());
-        } else d.premultiply(Q6().setFromUnitVectors(a.clone().applyQuaternion(d).normalize(), b.normalize()));
+        } else d.premultiply(Q7().setFromUnitVectors(a.clone().applyQuaternion(d).normalize(), b.normalize()));
       }
       pose[n] = { p, d };
     }
@@ -4355,9 +4673,9 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
       if (!b) continue;
       const F = src["middle_01_" + s].p.clone().sub(src[n].p).normalize(), U = src["index_01_" + s].p.clone().sub(src["pinky_01_" + s].p);
       U.addScaledVector(F, -U.dot(F)).normalize();
-      const P = U.clone().cross(F).multiplyScalar(s === "l" ? -1 : 1), g = new T10.Object3D();
+      const P = U.clone().cross(F).multiplyScalar(s === "l" ? -1 : 1), g = new T11.Object3D();
       g.name = "grip_" + s;
-      M6().copy(u.at[n]).invert().multiply(M6().compose(u.pose[n].p.clone().addScaledVector(F, 0.085 * (u.palm || u.hip)).addScaledVector(P, 0.03 * (u.palm || u.hip)), src[n].q, V7().set(1, 1, 1))).decompose(g.position, g.quaternion, g.scale);
+      M6().copy(u.at[n]).invert().multiply(M6().compose(u.pose[n].p.clone().addScaledVector(F, 0.085 * (u.palm || u.hip)).addScaledVector(P, 0.03 * (u.palm || u.hip)), src[n].q, V8().set(1, 1, 1))).decompose(g.position, g.quaternion, g.scale);
       g.userData = { F, U, back: src[n].q.clone().invert(), rest: g.quaternion.clone(), k: u.palm || u.hip };
       b.add(g);
       u.bones["grip_" + s] = g;
@@ -4367,7 +4685,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
   function neckline(m, up2) {
     const kept = m.userData.neckline ??= {}, k = up2 ? "above" : "below";
     if (!kept[k]) {
-      const g = m.geometry, p = g.attributes.position, y = V7().setFromMatrixPosition(m.skeleton.boneInverses[m.skeleton.bones.findIndex((b) => key(b.name) === "neck_01")].clone().invert()).y, ix = g.index.array, at2 = /* @__PURE__ */ new Map(), index = [], G = kept[k] = new T10.BufferGeometry();
+      const g = m.geometry, p = g.attributes.position, y = V8().setFromMatrixPosition(m.skeleton.boneInverses[m.skeleton.bones.findIndex((b) => key(b.name) === "neck_01")].clone().invert()).y, ix = g.index.array, at2 = /* @__PURE__ */ new Map(), index = [], G = kept[k] = new T11.BufferGeometry();
       for (let i = 0; i < ix.length; i += 3) {
         const t = [ix[i], ix[i + 1], ix[i + 2]];
         if (t.some((v) => p.getY(v) > y === up2)) for (const v of t) {
@@ -4380,7 +4698,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         V_.forEach((v, i) => {
           for (let j = 0; j < n; j++) out[i * n + j] = a.getComponent(v, j);
         });
-        return new T10.BufferAttribute(out, n);
+        return new T11.BufferAttribute(out, n);
       };
       for (const [n, a] of Object.entries(g.attributes)) G.setAttribute(n, pick(a));
       for (const [n, L] of Object.entries(g.morphAttributes)) G.morphAttributes[n] = L.map(pick);
@@ -4389,19 +4707,19 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     return Object.create(m, { geometry: { value: kept[k] } });
   }
   function skeleton(S, src, joints, wide2) {
-    const rest = {}, order = S.bones.map((b) => key(b.name)), s1 = V7(), bones = {}, root = new T10.Group();
+    const rest = {}, order = S.bones.map((b) => key(b.name)), s1 = V8(), bones = {}, root = new T11.Group();
     S.bones.forEach((b, i) => {
-      const p = V7(), q = Q6(), j = joints[b.name], o = wide2 < 0 ? 0 : 3, k = Math.abs(wide2) / 1e3;
+      const p = V8(), q = Q7(), j = joints[b.name], o = wide2 < 0 ? 0 : 3, k = Math.abs(wide2) / 1e3;
       S.boneInverses[i].clone().invert().decompose(p, q, s1);
-      if (j) p.add(V7().set(j[o] * k, j[o + 1] * k, j[o + 2] * k));
+      if (j) p.add(V8().set(j[o] * k, j[o + 1] * k, j[o + 2] * k));
       rest[key(b.name)] = { p, q, parent: b.parent && key(b.parent.name) };
     });
     const pose = align(rest, order, src);
     const list = order.map((n) => {
-      const b = new T10.Bone();
+      const b = new T11.Bone();
       b.name = n;
       bones[n] = b;
-      b.userData.w = M6().compose(pose[n].p, src[n] ? src[n].q : rest[n].q, V7().set(1, 1, 1));
+      b.userData.w = M6().compose(pose[n].p, src[n] ? src[n].q : rest[n].q, V8().set(1, 1, 1));
       return b;
     });
     for (const n of order) {
@@ -4411,7 +4729,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     }
     const inverse = order.map((n) => bones[n].userData.w.clone().invert().multiply(M6().makeTranslation(...pose[n].p)).multiply(M6().makeRotationFromQuaternion(pose[n].d)).multiply(M6().makeTranslation(...rest[n].p.clone().negate())));
     root.userData = grips({ bones, hip: pose.pelvis.p.y / src.pelvis.p.y, rest, pose, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, src);
-    return { root, skeleton: new T10.Skeleton(list, inverse) };
+    return { root, skeleton: new T11.Skeleton(list, inverse) };
   }
   async function jsonFile(url) {
     const r = await fetch(url);
@@ -4428,7 +4746,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     }
     return cache.get(key2);
   }
-  async function equip(person, options) {
+  async function equip2(person, options) {
     try {
       person.art(options.art);
       await person.hold(options.weapon);
@@ -4444,19 +4762,19 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     return [x * k * w, p[1], z * k * d + cz];
   }
   function tip(thing, w) {
-    const to = thing.matrixWorld.clone().invert(), P = [], gun = w.hold === "pistol" || w.hold === "long", a = gun ? "x" : "y";
+    const to = thing.matrixWorld.clone().invert(), P = [], gun = w.hold === "pistol" || w.hold === "long", a = w.mech ? "z" : gun ? "x" : "y";
     thing.traverse((m) => {
       if (m.isMesh) {
         const k = to.clone().multiply(m.matrixWorld), p = m.geometry.attributes.position;
-        for (let i = 0; i < p.count; i++) P.push(V7().fromBufferAttribute(p, i).applyMatrix4(k));
+        for (let i = 0; i < p.count; i++) P.push(V8().fromBufferAttribute(p, i).applyMatrix4(k));
       }
     });
-    const n = P.map((p) => gun ? -p[a] : p[a]), far = n.reduce((x, y) => Math.max(x, y)), long = far - n.reduce((x, y) => Math.min(x, y));
-    return new T10.Box3().setFromPoints(P.filter((_, i) => n[i] > far - long * 0.03)).getCenter(V7()).toArray();
+    const n = P.map((p) => gun && !w.mech ? -p[a] : p[a]), far = n.reduce((x, y) => Math.max(x, y)), long = far - n.reduce((x, y) => Math.min(x, y));
+    return new T11.Box3().setFromPoints(P.filter((_, i) => n[i] > far - long * 0.03)).getCenter(V8()).toArray();
   }
   function goods(g, tint = "#6a4a30") {
     if (!made2.has(g)) {
-      const p = [], c = [], k = new T10.Color();
+      const p = [], c = [], k = new T11.Color();
       for (const f of g.f) {
         let col = f[0];
         col = String(col).replace("*", "");
@@ -4467,20 +4785,20 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           c.push(k.r, k.g, k.b);
         }
       }
-      const G = new T10.BufferGeometry();
-      G.setAttribute("position", new T10.Float32BufferAttribute(p, 3));
-      G.setAttribute("color", new T10.Float32BufferAttribute(c, 3));
+      const G = new T11.BufferGeometry();
+      G.setAttribute("position", new T11.Float32BufferAttribute(p, 3));
+      G.setAttribute("color", new T11.Float32BufferAttribute(c, 3));
       G.computeVertexNormals();
       made2.set(g, G);
     }
-    const m = new T10.Mesh(made2.get(g), steel);
+    const m = new T11.Mesh(made2.get(g), steel);
     m.castShadow = true;
     return m;
   }
-  var T10, import_GLTFLoader, import_shots, cartoon, import_mainstreet, import_mainstreet_monsters, V7, Q6, M6, clamp6, rgb, DYED, dyed, HAIR, LEVELS, detailed, finest, random, hash, best, NORMAL, SHEET, HEM, bump, ramp, image, NEXT, PARENT, frame2, key, real, KINDS, APART, People, Person, steel, made2;
+  var T11, import_GLTFLoader, import_shots, cartoon, import_mainstreet, import_mainstreet_monsters, V8, Q7, M6, clamp6, rgb, DYED, dyed, HAIR, LEVELS, detailed, finest, random, hash, best, NORMAL, SHEET, HEM, bump, ramp, image, NEXT, PARENT, frame2, key, real, KINDS, APART, People, Person, steel, made2;
   var init_people = __esm({
     "people.js"() {
-      T10 = __toESM(require_three());
+      T11 = __toESM(require_three());
       import_GLTFLoader = __toESM(require_GLTFLoader());
       init_meshopt_decoder_module();
       init_BufferGeometryUtils();
@@ -4494,14 +4812,14 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
       cartoon = __toESM(require_given_mainstreet());
       import_mainstreet = __toESM(require_given());
       import_mainstreet_monsters = __toESM(require__());
-      V7 = () => new T10.Vector3();
-      Q6 = () => new T10.Quaternion();
-      M6 = () => new T10.Matrix4();
+      V8 = () => new T11.Vector3();
+      Q7 = () => new T11.Quaternion();
+      M6 = () => new T11.Matrix4();
       clamp6 = (v, a, b) => Math.max(a, Math.min(b, v));
-      rgb = (h) => new T10.Color("#" + h).toArray();
+      rgb = (h) => new T11.Color("#" + h).toArray();
       DYED = /^(awning|brocade|check|cotton|dots|flower|hawaii|hoops|knit|linen|pinstripe|plaid|quilt|satin|sprig|stripe|tiedye|tweed|waves|wool)$/;
       dyed = (cloth, hex2, dye) => {
-        const c = new T10.Color("#" + hex2);
+        const c = new T11.Color("#" + hex2);
         if (dye && DYED.test(cloth)) {
           const h = c.getHSL({});
           c.setHSL((h.h + dye[0] + 1) % 1, h.s, Math.min(0.92, h.l * dye[1]));
@@ -4559,7 +4877,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
       }
       frame2 = (a, b) => {
         const x = a.clone().normalize(), z = x.clone().cross(b).normalize(), y = z.clone().cross(x);
-        return Q6().setFromRotationMatrix(M6().makeBasis(x, y, z));
+        return Q7().setFromRotationMatrix(M6().makeBasis(x, y, z));
       };
       key = (n) => n === "Root" ? "root" : n;
       real = (base, f) => /^([a-z][a-z\d+.-]*:|\/)/i.test(f) ? f : base + f;
@@ -4623,11 +4941,11 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           p.cloth = cloth.cloth;
           Object.values(p.cloth).forEach((k, i) => k.layer = i);
           const laid = Object.keys(p.cloth).length, detail = cloth.detail || [], at2 = (n) => detail.includes(n) ? laid + detail.indexOf(n) : -1;
-          p.feel = Object.values(p.cloth).map((k) => new T10.Vector4(k.sheen || 0, at2("close_" + k.thread), k.size, at2("creases") < 0 ? 0 : k.crease || 0));
+          p.feel = Object.values(p.cloth).map((k) => new T11.Vector4(k.sheen || 0, at2("close_" + k.thread), k.size, at2("creases") < 0 ? 0 : k.crease || 0));
           p.creases = Math.max(0, at2("creases"));
           p.matt = Object.values(p.cloth).map((k) => k.matt ?? k.rough);
           p.bones = {};
-          for (const [n, [a, b]] of Object.entries(rest)) if (NEXT[n] || /^(root|head|ball_[lr]|.*_03_[lr])$/.test(n)) p.bones[n] = { p: V7().fromArray(a), q: Q6().fromArray(b) };
+          for (const [n, [a, b]] of Object.entries(rest)) if (NEXT[n] || /^(root|head|ball_[lr]|.*_03_[lr])$/.test(n)) p.bones[n] = { p: V8().fromArray(a), q: Q7().fromArray(b) };
           p.atlas = { texture, clothAcross: cloth.across, layers: laid + detail.length, partsAcross: parts.across, parts: Object.keys(p.parts).length };
           p.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
           if (!lazyTextures) await p.outfits();
@@ -4667,7 +4985,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             const bits = cells([c], partsAcross, parts, texture);
             weave.anisotropy = bits.anisotropy = this.anisotropy;
             const stubble = this.picture(stub);
-            stubble.colorSpace = T10.NoColorSpace;
+            stubble.colorSpace = T11.NoColorSpace;
             return { weave, bits, stubble };
           } finally {
             a?.close();
@@ -4677,9 +4995,9 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
         }
         picture(im) {
-          const t = new T10.Texture(im);
+          const t = new T11.Texture(im);
           t.flipY = false;
-          t.colorSpace = T10.SRGBColorSpace;
+          t.colorSpace = T11.SRGBColorSpace;
           t.anisotropy = this.anisotropy;
           t.needsUpdate = true;
           return t;
@@ -4688,7 +5006,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this._open();
           return cached(this.skins, name + (full ? " full" : ""), () => Promise.all([image(`${this.base}skin/${name}${full ? "" : ".half"}.webp`), full ? this.fine() : this]).then(([im, from]) => {
             const map = this.picture(im), [weave, bits, tone, stub] = [from.weave, from.bits, map, from.stubble].map((value) => ({ value }));
-            return dressed(new T10.MeshStandardMaterial({ name: "skin:" + name, side: T10.DoubleSide, bumpMap: map, bumpScale: 0.6, alphaTest: 0.4, alphaToCoverage: true, blending: T10.CustomBlending, blendSrc: T10.OneFactor, blendDst: T10.ZeroFactor, blendSrcAlpha: T10.OneFactor, blendDstAlpha: T10.OneFactor }), { weave, bits, tone, stub, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
+            return dressed(new T11.MeshStandardMaterial({ name: "skin:" + name, side: T11.DoubleSide, bumpMap: map, bumpScale: 0.6, alphaTest: 0.4, alphaToCoverage: true, blending: T11.CustomBlending, blendSrc: T11.OneFactor, blendDst: T11.ZeroFactor, blendSrcAlpha: T11.OneFactor, blendDstAlpha: T11.OneFactor }), { weave, bits, tone, stub, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
           }));
         }
         drawn(k, draw2, quality) {
@@ -4701,7 +5019,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             return m;
           }
           const map = this.picture(draw2(size)), from = detailed(quality) && this.richly || this;
-          m = dressed(new T10.MeshStandardMaterial({ name: "skin:drawn", side: T10.DoubleSide, bumpMap: map, alphaTest: 0.4, alphaToCoverage: true, blending: T10.CustomBlending, blendSrc: T10.OneFactor, blendDst: T10.ZeroFactor, blendSrcAlpha: T10.OneFactor, blendDstAlpha: T10.OneFactor }), { weave: { value: from.weave }, bits: { value: from.bits }, tone: { value: map }, stub: { value: from.stubble }, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
+          m = dressed(new T11.MeshStandardMaterial({ name: "skin:drawn", side: T11.DoubleSide, bumpMap: map, alphaTest: 0.4, alphaToCoverage: true, blending: T11.CustomBlending, blendSrc: T11.OneFactor, blendDst: T11.ZeroFactor, blendSrcAlpha: T11.OneFactor, blendDstAlpha: T11.OneFactor }), { weave: { value: from.weave }, bits: { value: from.bits }, tone: { value: map }, stub: { value: from.stubble }, feel: { value: this.feel }, matt: { value: this.matt } }, this.creases);
           m.userData.users = 1;
           m.userData.leave = () => {
             if (--m.userData.users) return;
@@ -4728,7 +5046,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           return cached(this.clips, name, async () => {
             const url = real(this.base, m.file);
             let c;
-            if (m.file.endsWith(".json")) c = T10.AnimationClip.parse(await jsonFile(url));
+            if (m.file.endsWith(".json")) c = T11.AnimationClip.parse(await jsonFile(url));
             else if (m.foreign) {
               const I = await Promise.resolve().then(() => (init_import(), import_exports));
               c = I.borrow(await I.read(url), this, m);
@@ -4819,6 +5137,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         }
         async _model(file, o) {
           const m = this.models[file], quality = finest(m, o.quality || "mid10");
+          if (o.loadout !== void 0 && !m?.mech) throw new Error("A hardpoint loadout requires a mech.");
           if (!LEVELS.includes(quality)) throw new Error(`quality must be one of ${LEVELS.join(", ")}`);
           const from = m ? m.file.replace("{detail}", quality) : file, all = { ...m, ...o, quality, id: file };
           return m?.beast ? (await Promise.resolve().then(() => (init_beasts(), beasts_exports))).beast(this, from, all) : (await Promise.resolve().then(() => (init_import(), import_exports))).model(this, from, all);
@@ -4854,7 +5173,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
               if (characters.includes(type)) {
                 row.art = item.art || "regular";
                 row.config = type === "look" ? { look: id } : { model: id };
-                if (type === "model" && item.weapon) row.config.weapon = item.weapon;
+                if ((type === "model" || item.rider || item.mech) && item.weapon) row.config.weapon = item.weapon;
               }
               if (tag && !row.tags.includes(tag)) continue;
               if (era && row.era !== era || role && row.role !== role || sex && row.sex !== sex || art && row.art !== art || group && row.group !== group || hold2 && row.hold !== hold2 || on && row.on !== on) continue;
@@ -4869,13 +5188,13 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         }
         // Shared clips without a target. With one, also fit its exact moves in
         // sequence because fitting temporarily poses bones on that character.
-        async preload(moves, target) {
+        async preload(moves2, target) {
           this._open();
-          if (!Array.isArray(moves) || moves.some((m) => typeof m !== "string" || !m || m in Object.prototype))
+          if (!Array.isArray(moves2) || moves2.some((m) => typeof m !== "string" || !m || m in Object.prototype))
             throw new Error("Expected an array of move names");
           if (target && (target.people !== this || target.gone)) throw new Error("Expected a live character from this library");
           const names = /* @__PURE__ */ new Set();
-          for (const move of moves) {
+          for (const move of moves2) {
             const name = target ? target.suit(move) : this.suit(move, "none", null);
             const own = target?.clips?.list[move] || target?.clips?.as?.[move] || target?.habits[move];
             if (!name || !(target ? target.about(name) : this.moves[name]) || target?.only && !own && !target.only.includes(move))
@@ -4942,6 +5261,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           return this._build(() => this._person(want));
         }
         async _person(want) {
+          if (want.loadout !== void 0) throw new Error("A hardpoint loadout requires a mech.");
           const o = this.choose(want), l = this.looks[o.look], h = this.looks[o.head];
           if (!l || !h) throw new Error(`No such look: ${o.look} / ${o.head}`);
           if (!LEVELS.includes(o.quality)) throw new Error(`quality must be one of ${LEVELS.join(", ")}`);
@@ -4978,13 +5298,13 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             piles[n === "skin" ? "skin" : n.startsWith("part:") ? "parts" : "cloth"].push(m2);
           }
           const eyes = {}, made3 = Object.entries(piles).filter(([, list]) => list.length).map(([k, list]) => [k, this.join(k, list, { ...o, wide: wide2, names, l, h, S, face: eyes, hats: (m2) => top(m2) === "hat", loose: own ? null : (m2) => top(m2) === "hat" })]), of = (k) => made3.filter((q) => q[0] === k).map((q) => q[1]);
-          const u = root.userData, skirt = dress(of("cloth"), u.rest, u.bones, this.bones, sk.bones.map((b) => b.name), of("skin")), g = mergeGeometries(made3.map((q) => q[1])), m = new T10.SkinnedMesh(g, skin);
+          const u = root.userData, skirt = dress(of("cloth"), u.rest, u.bones, this.bones, sk.bones.map((b) => b.name), of("skin")), g = mergeGeometries(made3.map((q) => q[1])), m = new T11.SkinnedMesh(g, skin);
           if (!own) g.userData.join = u.rest.neck_01.p.y;
           m.name = "body";
           m.castShadow = m.receiveShadow = true;
           m.frustumCulled = false;
           root.add(m);
-          m.bind(skirt ? new T10.Skeleton([...sk.bones, ...skirt.made], [...sk.boneInverses, ...skirt.inverse]) : sk, M6());
+          m.bind(skirt ? new T11.Skeleton([...sk.bones, ...skirt.made], [...sk.boneInverses, ...skirt.inverse]) : sk, M6());
           if (eyes.l && eyes.skin) {
             const P = eyes.skin, y = eyes.l[1], n = eyes.nose = [0, 0, -9];
             for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < 0.015 && P[i + 1] < y - 0.015 && P[i + 1] > y - 0.065 && P[i + 2] > n[2]) {
@@ -4999,15 +5319,15 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
           root.scale.setScalar(o.tall);
           const p = Object.assign(new Person(this, root, o), { tris: g.index.count / 3, skirt, cloths: [...new Set(piles.cloth.map((m2) => m2.material.name))] });
-          return equip(p, o);
+          return equip2(p, o);
         }
         async cartoon(o, l) {
           this._open();
-          const t = { ...o.toon, dye: o.toon.dye || cartoon.DYE[o.haircol] || "#" + o.haircol, fat: o.build }, hat = !!o.hat, made3 = (0, import_mainstreet.townsfolk)(this.bones, { ...PARENT, pelvis: "root" }, t, o.look, { quality: o.quality, hat }), { rest } = made3, root = new T10.Group(), bones = {}, order = Object.keys(this.bones);
+          const t = { ...o.toon, dye: o.toon.dye || cartoon.DYE[o.haircol] || "#" + o.haircol, fat: o.build }, hat = !!o.hat, made3 = (0, import_mainstreet.townsfolk)(this.bones, { ...PARENT, pelvis: "root" }, t, o.look, { quality: o.quality, hat }), { rest } = made3, root = new T11.Group(), bones = {}, order = Object.keys(this.bones);
           const list = order.map((n) => {
-            const b = bones[n] = new T10.Bone();
+            const b = bones[n] = new T11.Bone();
             b.name = n;
-            b.userData.w = M6().compose(rest[n].p, rest[n].q, V7().set(1, 1, 1));
+            b.userData.w = M6().compose(rest[n].p, rest[n].q, V8().set(1, 1, 1));
             return b;
           });
           for (const n of order) {
@@ -5017,28 +5337,28 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
           const far = (r, a, b) => r[a].p.distanceTo(r[b].p), arm = ["upperarm_r", "lowerarm_r", "hand_r"], size = arm.slice(1).reduce((s, k, i) => s + far(rest, arm[i], k) / far(this.bones, arm[i], k) / 2, 0);
           root.userData = grips({ cartoon: true, size: clamp6((size + cartoon.HAND) / 2, 0.6, 1), palm: cartoon.HAND, bones, hip: rest.pelvis.p.y / this.bones.pelvis.p.y, rest, pose: rest, at: Object.fromEntries(order.map((n) => [n, bones[n].userData.w])) }, rest);
-          const m = new T10.SkinnedMesh(made3.geometry, this.drawn(o.look + hat + JSON.stringify(t), made3.draw, o.quality));
+          const m = new T11.SkinnedMesh(made3.geometry, this.drawn(o.look + hat + JSON.stringify(t), made3.draw, o.quality));
           m.name = "body";
           m.castShadow = m.receiveShadow = true;
           m.frustumCulled = false;
           root.add(m);
           if (made3.glass) {
-            const { at: at2, r } = made3.glass, g = new T10.Mesh(cartoon.BOWL, cartoon.GLASS);
+            const { at: at2, r } = made3.glass, g = new T11.Mesh(cartoon.BOWL, cartoon.GLASS);
             g.scale.setScalar(r * cartoon.SIZE);
             g.name = "glass";
             g.position.set(0, at2 * cartoon.SIZE, 0).add(rest.head.p).applyMatrix4(bones.head.userData.w.clone().invert());
             g.renderOrder = 1;
             bones.head.add(g);
           }
-          m.bind(new T10.Skeleton(list, order.map((n) => bones[n].userData.w.clone().invert())), M6());
+          m.bind(new T11.Skeleton(list, order.map((n) => bones[n].userData.w.clone().invert())), M6());
           root.scale.setScalar(o.tall * cartoon.TALL);
           const p = Object.assign(new Person(this, root, o), { tris: made3.geometry.index.count / 3, skirt: null, cloths: [] });
-          return equip(p, o);
+          return equip2(p, o);
         }
         join(kind, list, o) {
-          const n = list.reduce((s, m) => s + m.geometry.attributes.position.count, 0), G = new T10.BufferGeometry(), F = (k, T_ = Float32Array) => new T_(n * k), pos = F(3), nor = F(3), uv = F(2), si = F(4, Uint8Array), sw = F(4), c1 = F(3), c2 = F(3), kd = F(4), ed = new Int16Array(n * 4).map((_, i) => i % 4 === 0 || i % 4 === 3 ? 32767 : 0), li = new Int16Array(n * 4), soft = [], ends = [], index = [];
+          const n = list.reduce((s, m) => s + m.geometry.attributes.position.count, 0), G = new T11.BufferGeometry(), F = (k, T_ = Float32Array) => new T_(n * k), pos = F(3), nor = F(3), uv = F(2), si = F(4, Uint8Array), sw = F(4), c1 = F(3), c2 = F(3), kd = F(4), ed = new Int16Array(n * 4).map((_, i) => i % 4 === 0 || i % 4 === 3 ? 32767 : 0), li = new Int16Array(n * 4), soft = [], ends = [], index = [];
           let at2 = 0;
-          const neck = V7().setFromMatrixPosition(o.S.boneInverses[o.names.indexOf("neck_01")].clone().invert()).toArray(), [a, b] = [o.l.skull, o.h.skull], SK = b, top_ = o.names.indexOf("head"), refit = a && b && ((v, j) => [0, b[3], b[4]][j] + (v - neck[j] - [0, a[3], a[4]][j]) * b[j] / a[j] + neck[j]);
+          const neck = V8().setFromMatrixPosition(o.S.boneInverses[o.names.indexOf("neck_01")].clone().invert()).toArray(), [a, b] = [o.l.skull, o.h.skull], SK = b, top_ = o.names.indexOf("head"), refit = a && b && ((v, j) => [0, b[3], b[4]][j] + (v - neck[j] - [0, a[3], a[4]][j]) * b[j] / a[j] + neck[j]);
           for (const m of list) {
             const g = m.geometry, A = g.attributes, onHead = kind === "cloth" && SK && o.hats(m), hat = refit && o.loose?.(m), name = m.material.name, morph = g.morphAttributes.position, d = m.morphTargetDictionary || {}, t = morph?.[d[o.wide < 0 ? "thin" : "fat"]], w = Math.abs(o.wide), far = this.offset(o.S, m.skeleton), map = m.skeleton.bones.map((b3) => o.names.indexOf(b3.name));
             let a2 = [1, 1, 1], b2 = [0, 0, 0], k = [0, 0.6, 0, 0], sz = 1;
@@ -5113,19 +5433,19 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           }
           if (kind === "cloth") {
             const f = list[0].geometry.userData.under ??= {}, id = list.map((m, i) => `${m.geometry.uuid}${soft[i]}`).join();
-            (f[id] ??= under2(pos, nor, soft, ends, ["l", "r"].map((s) => ["calf_", "foot_"].map((b2) => V7().setFromMatrixPosition(o.S.boneInverses[o.names.indexOf(b2 + s)].clone().invert()))), o.face.parts)).forEach((k, i) => {
+            (f[id] ??= under2(pos, nor, soft, ends, ["l", "r"].map((s) => ["calf_", "foot_"].map((b2) => V8().setFromMatrixPosition(o.S.boneInverses[o.names.indexOf(b2 + s)].clone().invert()))), o.face.parts)).forEach((k, i) => {
               ed[i * 4 + 1] *= k;
               ed[i * 4 + 2] *= k;
             });
           }
           if (kind !== "cloth") o.face[kind] = pos;
-          for (const [k, a2, s] of [["position", pos, 3], ["normal", nor, 3], ["uv", uv, 2], ["skinIndex", si, 4], ["skinWeight", sw, 4], ["c1", c1, 3], ["c2", c2, 3], ["kind", kd, 4], ["work", ed, 4], ["lie", li, 4]]) G.setAttribute(k, new T10.BufferAttribute(a2, s, s === 4 && a2 instanceof Int16Array));
+          for (const [k, a2, s] of [["position", pos, 3], ["normal", nor, 3], ["uv", uv, 2], ["skinIndex", si, 4], ["skinWeight", sw, 4], ["c1", c1, 3], ["c2", c2, 3], ["kind", kd, 4], ["work", ed, 4], ["lie", li, 4]]) G.setAttribute(k, new T11.BufferAttribute(a2, s, s === 4 && a2 instanceof Int16Array));
           G.setIndex(index);
           return G;
         }
         offset(S, own) {
           if (S === own) return [0, 0, 0];
-          const at2 = (s) => V7().setFromMatrixPosition(s.boneInverses[s.bones.findIndex((b) => b.name === "neck_01")].clone().invert());
+          const at2 = (s) => V8().setFromMatrixPosition(s.boneInverses[s.bones.findIndex((b) => b.name === "neck_01")].clone().invert());
           return at2(S).sub(at2(own)).toArray();
         }
         // a borrowed head sits on this neck
@@ -5147,8 +5467,8 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             o.traverse((m) => {
               if (m.isMesh) m.castShadow = true;
             });
-            if (w.on) return o;
-            const g = new T10.Group(), box = new T10.Box3(), size = V7();
+            if (w.on || w.mech) return o;
+            const g = new T11.Group(), box = new T11.Box3(), size = V8();
             g.add(o);
             o.updateMatrixWorld(true);
             box.setFromObject(o).getSize(size);
@@ -5159,18 +5479,18 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             g.scale.setScalar(k);
             g.updateMatrixWorld(true);
             box.setFromObject(g);
-            const c = box.getCenter(V7());
+            const c = box.getCenter(V8());
             c.z += w.grip?.[2] || 0;
-            if (w.hold) o.position.sub(V7().set(c.x, gun ? c.y : box.min.y, c.z).divideScalar(k));
+            if (w.hold) o.position.sub(V8().set(c.x, gun ? c.y : box.min.y, c.z).divideScalar(k));
             else o.position.sub(c.divideScalar(k));
-            const out = new T10.Group();
+            const out = new T11.Group();
             out.add(g);
             return out;
           });
           return model2.clone();
         }
       };
-      Person = class extends T10.Group {
+      Person = class extends T11.Group {
         constructor(people, root, config) {
           super();
           this.people = people;
@@ -5178,7 +5498,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this.config = config;
           this.add(root);
           this.bones = root.userData.bones;
-          this.mixer = new T10.AnimationMixer(root);
+          this.mixer = new T11.AnimationMixer(root);
           this.fits = {};
           this.worn = [];
           this.wearTickets = /* @__PURE__ */ new Map();
@@ -5236,7 +5556,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this.asked = [want, { fade, loop, speed, then }];
           this.then = then;
           const a = this.mixer.clipAction(c);
-          a.reset().setLoop(loop ? T10.LoopRepeat : T10.LoopOnce);
+          a.reset().setLoop(loop ? T11.LoopRepeat : T11.LoopOnce);
           a.clampWhenFinished = true;
           a.timeScale = speed;
           if (this.now && this.now !== a) a.crossFadeFrom(this.now, fade, false);
@@ -5244,8 +5564,8 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           this.move = name;
           return this;
         }
-        preload(moves) {
-          return this.people.preload(moves, this);
+        preload(moves2) {
+          return this.people.preload(moves2, this);
         }
         async fitted(name) {
           const kind = this.kind, gun = this.config.weapon, id = `${name}/${gun}`;
@@ -5274,13 +5594,13 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           if (!got) return c;
           const mine = Object.entries(got.turns).map(([n, q]) => {
             const k = n + ".quaternion", m = this.about(move), own = m?.how === "throw" && c.tracks.find((t) => t.name === k), shut = q.toArray();
-            return own ? new T10.QuaternionKeyframeTrack(k, [0, m.strike, m.strike + 0.08], [...shut, ...shut, ...own.createInterpolant(new Float32Array(4)).evaluate(m.strike + 0.08)]) : new T10.QuaternionKeyframeTrack(k, [0], shut);
+            return own ? new T11.QuaternionKeyframeTrack(k, [0, m.strike, m.strike + 0.08], [...shut, ...shut, ...own.createInterpolant(new Float32Array(4)).evaluate(m.strike + 0.08)]) : new T11.QuaternionKeyframeTrack(k, [0], shut);
           }), names = new Set(mine.map((t) => t.name));
-          return new T10.AnimationClip(c.name, c.duration, [...c.tracks.filter((t) => !names.has(t.name)), ...mine]);
+          return new T11.AnimationClip(c.name, c.duration, [...c.tracks.filter((t) => !names.has(t.name)), ...mine]);
         }
         fit(c) {
           const k = this.root.userData.hip;
-          return new T10.AnimationClip(c.name, c.duration, c.tracks.filter((t) => (t.name.endsWith(".quaternion") || t.name === "pelvis.position") && this.bones[t.name.split(".")[0]]).map((t) => {
+          return new T11.AnimationClip(c.name, c.duration, c.tracks.filter((t) => (t.name.endsWith(".quaternion") || t.name === "pelvis.position") && this.bones[t.name.split(".")[0]]).map((t) => {
             if (t.name.endsWith(".quaternion")) return t;
             const u = t.clone();
             u.values = u.values.map((v) => v * k);
@@ -5360,7 +5680,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
             if (o.isBone) bones.set(o.name, o);
           });
           for (const track of clip.tracks) {
-            const { nodeName, propertyName } = T10.PropertyBinding.parseTrackName(track.name);
+            const { nodeName, propertyName } = T11.PropertyBinding.parseTrackName(track.name);
             const bone = bones.get(nodeName);
             if (!bone || !["position", "quaternion"].includes(propertyName)) continue;
             const property = bone[propertyName];
@@ -5470,8 +5790,11 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           if (strikes == null) return;
           const crossed = (s) => a.time < t ? s > t || s <= a.time : s > t && s <= a.time;
           if (Array.isArray(strikes)) {
-            for (const s of strikes) if (crossed(s)) this.dispatchEvent(this.strike());
-          } else if (crossed(strikes)) this.dispatchEvent(this.strike());
+            for (const s of strikes) if (crossed(s)) this.emitStrike();
+          } else if (crossed(strikes)) this.emitStrike();
+        }
+        emitStrike() {
+          this.dispatchEvent(this.strike());
         }
         strings() {
           const h = this.held;
@@ -5483,13 +5806,13 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         // what was thrown is no longer in the hand
         strike() {
           this.updateWorldMatrix(true, true);
-          const m = this.about(this.actionMove) || {}, w = this.people.weapons[this.config.weapon], how = m.how || "melee", shot = this.people.shot(this.actionMove, this.config.weapon), dir = V7().set(0, 0, 1).transformDirection(this.matrixWorld), at2 = V7();
+          const m = this.about(this.actionMove) || {}, w = this.people.weapons[this.config.weapon], how = m.how || "melee", shot = this.people.shot(this.actionMove, this.config.weapon), dir = V8().set(0, 0, 1).transformDirection(this.matrixWorld), at2 = V8();
           if (this.kind === "bow" && how === "shoot") this.bones.hand_l.getWorldPosition(at2);
           else if (this.held && !(how === "melee" && /kick|punch/.test(this.actionMove))) at2.fromArray(w.tip ??= tip(this.held, w)).applyMatrix4(this.held.matrixWorld);
           else {
             let far = -Infinity;
             for (const k of how !== "melee" ? ["hand_r"] : this.upper ? ["hand_r", "hand_l"] : ["hand_r", "hand_l", "foot_r", "foot_l"]) {
-              const p = this.bones[k]?.getWorldPosition(V7()), d = p?.dot(dir);
+              const p = this.bones[k]?.getWorldPosition(V8()), d = p?.dot(dir);
               if (d > far) {
                 far = d;
                 at2.copy(p);
@@ -5521,6 +5844,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         async hold(name) {
           const w = name && this.people.weapons[name];
           if (name && !w) throw new Error(`No weapon called ${name}`);
+          if (w?.mech) throw new Error("This weapon needs a mech mount.");
           const ticket = this.holdTicket = {};
           const m = w && await this.people.thing(name, w, this.config.quality);
           if (this.gone || ticket !== this.holdTicket) return this;
@@ -5577,10 +5901,10 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           } else if (on) {
             const u = this.root.userData, b = this.bones[g.bone];
             if (!b) return this;
-            const h = new T10.Group();
+            const h = new T11.Group();
             h.userData.gear = name;
             h.add(m);
-            h.matrix.copy(u.at[g.bone]).invert().multiply(M6().compose(u.pose[g.bone].p.clone().add(V7().fromArray(g.at || [0, 0, 0]).multiplyScalar(u.hip)), Q6(), V7().setScalar(u.hip)));
+            h.matrix.copy(u.at[g.bone]).invert().multiply(M6().compose(u.pose[g.bone].p.clone().add(V8().fromArray(g.at || [0, 0, 0]).multiplyScalar(u.hip)), Q7(), V8().setScalar(u.hip)));
             h.matrixAutoUpdate = false;
             b.add(h);
             this.worn.push(h);
@@ -5599,7 +5923,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
         stir(dt) {
           this.clock += dt;
           if (this.lift) {
-            const p = this.bones.pelvis, y = p && this.root.worldToLocal(p.getWorldPosition(V7())).y;
+            const p = this.bones.pelvis, y = p && this.root.worldToLocal(p.getWorldPosition(V8())).y;
             this.root.position.y = this.base + this.lift * clamp6((y / this.seats.hip - 0.4) / 0.4, 0, 1);
           }
           stir(this, dt, this.clock);
@@ -5628,7 +5952,7 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
           m.geometry.dispose();
         }
       };
-      steel = new T10.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25, side: T10.DoubleSide });
+      steel = new T11.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25, side: T11.DoubleSide });
       made2 = /* @__PURE__ */ new WeakMap();
     }
   });
@@ -5640,10 +5964,14 @@ uniform vec4 feel[FEEL]; uniform float matt[FEEL]; vec3 sheenColor = vec3(0.); f
     clear: () => clear,
     drawn: () => drawn,
     line: () => line,
+    rides: () => moves,
+    tip: () => tip,
     wide: () => wide
   });
   init_people();
   init_hands();
+  init_people();
+  init_riders();
   init_art();
   return __toCommonJS(stdin_exports);
 })();

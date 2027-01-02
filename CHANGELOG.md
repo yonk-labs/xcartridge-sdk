@@ -2,6 +2,27 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.39
+
+### Added
+
+- `people`: horses, riders, dinosaurs and mechs, 55 in all. They come by name with `make({ animal })` and move by the same numbers as everybody.
+  Riders shoot, slash or charge with a lance at a gallop, take every weapon that people do, and get on and off their horse. A mech has four to
+  eight hardpoints for 24 weapons of its own: `loadout` in `make`, `person.arm(weapon, hardpoint)`, `person.muzzle(hardpoint)` and `people.modules()`.
+- `people.animals()` also tells the `kind`, the height, the weapon and the hardpoints of each.
+- `people`: two eras, `muhi` (Hungary in 1241) and `waterloo` (1815), two more outfits for the west, nine ready-made people and 21 weapons.
+- `vehicles`: five guns of 1815 with their crews: `fr6`, `fr12`, `uk9`, `ukhowitzer` and `pr6`.
+- The people page shows all of them, with a choice of weapon for each rider and each hardpoint.
+
+### Changed
+
+- `people.animals()` lists 60 instead of five once all art is copied. Filter by `kind: 'animal'` for the dogs, the cats and the dragon.
+- A bow is drawn back and looses an arrow with `swing`, also on foot.
+
+### Fixed
+
+- Supply Line: on a small phone without a narrow font, the numbers at the top ran over the edge. They now go on a second line.
+
 ## 2.0.0-alpha.38
 
 Added:

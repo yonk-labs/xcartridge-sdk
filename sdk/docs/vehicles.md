@@ -2,7 +2,7 @@
 
 `vehicles` drives, aims and fires a tank by plain numbers, and flies a helicopter or a plane. `vehicles-view` draws them: tracks that roll, turrets and rotors
 that turn, smoke, fire and a wreck. There are 13 on the ground, with their real speeds, turrets and guns,
-[21 guns](#artillery), and [19 that fly](#aircraft).
+[26 guns](#artillery), and [19 that fly](#aircraft).
 
 | Name | | Top speed | Turret turns | Loads in |
 | --- | --- | --- | --- | --- |
@@ -119,6 +119,7 @@ The guns are vehicles too: `makeVehicle`, `stepVehicle`, `fire`, `destroy` and `
 | When | Names |
 | --- | --- |
 | Middle Ages | `bombard`, `culverin` |
+| Waterloo, 1815 | `fr6`, `fr12`, `uk9`, `pr6`, and the howitzer `ukhowitzer` |
 | American Civil War | `napoleon`, `parrott` |
 | Second World War | `m2a1`, `qf25`, `lefh18`, `zis3`, `flak88`, and self-propelled `priest`, `wespe`, `katyusha` |
 | Cold War | `d30`, `m198`, and self-propelled `m109`, `gvozdika`, `grad` |
@@ -154,7 +155,7 @@ await picture.crew(null)                         // send them away
 
 Copy the soldiers of the gun's time with `people-art`, for example `us-rifleman,us-marine,us-paratrooper` for `m2a1`, and these moves:
 `kneel,kneel-work,stoop-work,sit,shell-carry,shell-load,shell-take,ram,lanyard-ready,lanyard,cover-ears,knockback,get-up`. Crews serve
-`bombard`, `culverin`, `napoleon`, `parrott`, `m2a1`, `qf25`, `lefh18`, `zis3`, `flak88`, `d30`, `m198`, `m777`, `priest`, `wespe`,
+`bombard`, `culverin`, `fr6`, `fr12`, `uk9`, `ukhowitzer`, `pr6`, `napoleon`, `parrott`, `m2a1`, `qf25`, `lefh18`, `zis3`, `flak88`, `d30`, `m198`, `m777`, `priest`, `wespe`,
 `caesar` and `tow`. `picture.move` keeps them going.
 
 ## Missiles

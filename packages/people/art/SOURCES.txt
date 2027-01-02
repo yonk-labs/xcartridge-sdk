@@ -12,11 +12,13 @@ weapons.json, library       made with Meshy on a paid plan by the same owner: sh
   34 guns of the 1940s and  drawn, painted and packed in code from published measurements: CC0. No picture or model of anybody else is in
   of the 1970s to today     them, and no maker's marks. The names are the real designations, to say what they are; no maker has anything to
                             do with them. The sizes of the two lasers were never published and are a guess
-beasts                      shapes and pictures as those of the list below. Skeletons and moves from mesh2motion, CC0
+beasts                      horses, riders, mechs and weapons of mechs built in code for the people builder: CC0. The dogs, the cats, the dragon,
+                            the dinosaurs, and the painted horses, riders and mechs are in the list below. Skeletons and moves: those of the
+                            dogs, the cats and the dragon from mesh2motion, all others made for the people builder, CC0
 
-Two licences for what is in library, and for the animals in beasts.
+Two licences for what is in library, and for what is in beasts.
   Shapes and pictures   CC0, except these. Use them for anything.
-                        Not CC0: use, change, share and sell these 84 as you like, but do not train AI models with them.
+                        Not CC0: use, change, share and sell these 124 as you like, but do not train AI models with them.
                         cyborg-marshal, cyborg-huntress, cyborg-bruiser, cyborg-scout, scrap-gunner, scrap-ranger, claw-mutant,
                         scaled-scavenger, rad-punk, wasteland-scout, red-eye-drifter, chained-brute, raven-reaver, iron-sergeant,
                         half-machine-soldier, rust-veteran, heavy-mech-trooper, werewolf-brute, werewolf-alpha, werewolf-lean,
@@ -28,9 +30,15 @@ Two licences for what is in library, and for the animals in beasts.
                         british-infantryman-1982, west-german-1985, fifties-man-in-suit, fifties-bowler, fifties-polka-dress,
                         fifties-cardigan, seventies-flares, seventies-corduroy, seventies-turtleneck, seventies-wrap-dress,
                         eighties-windbreaker, eighties-jumper, eighties-power-suit, eighties-leg-warmers, modern-hoodie, modern-gilet,
-                        modern-puffer, modern-blouse, goose, frog, bigfoot, fridge, m1-garand, tommy-gun, m1-carbine, bar-rifle,
-                        pineapple-grenade, arisaka, type-99-machine-gun, nambu-pistol, officer-sword, german-shepherd, bulldog,
-                        tabby-cat, longhair-cat, ember-dragon.
+                        modern-puffer, modern-blouse, painted-union, painted-mongol, painted-knight, painted-continental,
+                        painted-redcoat, painted-plains, painted-sheriff, painted-cowboy, painted-outlaw, goose, frog, bigfoot, fridge,
+                        m1-garand, tommy-gun, m1-carbine, bar-rifle, pineapple-grenade, arisaka, type-99-machine-gun, nambu-pistol,
+                        officer-sword, german-shepherd, bulldog, tabby-cat, longhair-cat, ember-dragon, painted-horse-buckskin,
+                        painted-mounted-sheriff, painted-horse-bay, painted-horse-coal, painted-horse-pinto, painted-horse-chestnut,
+                        painted-horse-black, painted-horse-charger, painted-horse-dun, painted-mounted-cowboy, painted-mounted-outlaw,
+                        painted-mounted-plains, painted-mounted-union, painted-mounted-continental, painted-mounted-redcoat,
+                        painted-mounted-knight, painted-mounted-mongol, tyrannosaurus, red-guard, raptor, carnotaurus, ceratosaurus,
+                        allosaurus, spinosaurus, triceratops, longneck, pteranodon, blue-sentinel, iron-heavy, hound, siege-walker.
   Skeletons and moves   For those whose licence line in library/plugin.json names Meshy, these are Meshy's. They are inside the .glb files of that
                         character. Use them with their own character, changed or not, in games
                         and in packs of characters. Do not offer them on their own, or use them on characters that were not made with Meshy.

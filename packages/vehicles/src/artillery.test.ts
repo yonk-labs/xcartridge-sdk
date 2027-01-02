@@ -16,7 +16,7 @@ test('a gun that was sent somewhere turns to its target once it is there, and a 
   }
 })
 test('every gun can be laid on a point ahead and comes down there, also when it shoots in an arc', () => {
-  expect(guns.length).toBe(21)
+  expect(guns.length).toBe(26)
   for (const name of guns) {
     const k: VehicleKind = VEHICLES[name], v = makeVehicle(name, { x: 0, y: 0 }), aim = { x: 60, y: 0, z: 1 }
     run(v, 15, { aim }); expect(onTarget(v, aim), name).toBe(true)

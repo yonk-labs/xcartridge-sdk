@@ -27,12 +27,13 @@ Run it again to add more: it keeps what the folder has, and never replaces a fil
 
 An era is about 5 MB, for Low and Medium together. A phone on Low loads about 3 MB of it. `high` adds about 9 MB and `ultra` about 14. For
 [one person](#a-mix-of-levels) `:ultra` adds about 0.7 MB. After the era come outfits of another era, ready-made people, [animals](#animals),
-weapons, hats and extras, moves such as `punch`, or `high` and `ultra`. Somebody ready-made
+[horses, riders, dinosaurs and mechs](#horses-riders-dinosaurs-and-mechs), weapons, hats and extras, moves such as `punch`, or `high` and `ultra`. Somebody ready-made
 adds about 0.3 MB, or up to 1.1 with moves of their own, and an animal about 0.5 MB.
 
 The eras are those of [`places`](places.md). `comicjapan` and the like dress for the time they show, and the plain `comic`, `cel` and `toon` cities
 wear present-day clothes. There are also
-`seventies`, `heroes` and `monsters`. [Main Street](#main-street) is different: its people are cartoons.
+`seventies`, `heroes` and `monsters`, and two battlefields: `muhi` is Hungary in 1241, with Mongols, knights and villagers, and `waterloo` is 1815, with
+the French, British, Prussian and Dutch lines. [Main Street](#main-street) is different: its people are cartoons.
 
 ## A street full of people
 
@@ -195,6 +196,43 @@ fire.update(seconds)
 ```
 
 The fire hits nobody. Your rules say who stands in it.
+
+## Horses, riders, dinosaurs and mechs
+
+They come by name as the animals do, and move by the same numbers. A horse and its rider are one body: you place it, turn it and save it as one.
+
+```sh
+npx xcartridge people-art west ./my-game/art/townspeople painted-mounted-sheriff,mounted-knight,tyrannosaurus,kestrel
+```
+
+```js no-run
+const rider = people.make({ animal: 'painted-mounted-sheriff' }, { moves: ['mount', 'dismount', 'gallop-attack'] })
+rider.move({ time, walked, pace: 1.6 })                     // at a gallop
+rider.move({ time, walked, pace: 1.6, swing: 0.4 })         // and fires without breaking step
+rider.muzzle()                                              // the end of the revolver. Of a lance or a sword, its tip
+await rider.arm('cavalry-sabre')                            // or null, for empty hands
+
+const mech = people.make({ animal: 'kestrel', loadout: ['mech-prism', null, 'mech-siege-gun', 'mech-frost'] })
+await mech.arm('mech-railgun', 1)                           // another weapon on its second hardpoint
+mech.muzzle(1)                                              // where that one fires from
+```
+
+| Kind | Names | Strikes with |
+| --- | --- | --- |
+| 12 horses | `bay-horse`, `gray-horse`, `chestnut-horse`, `black-horse`, and with a saddle `painted-horse-` and `buckskin`, `bay`, `coal`, `pinto`, `chestnut`, `black`, `charger`, `dun` | `rear` |
+| 9 painted riders | `painted-mounted-` and `sheriff`, `cowboy`, `outlaw`, `plains`, `union`, `continental`, `redcoat`, `knight`, `mongol` | What they hold |
+| 17 more riders | `mounted-sheriff`, `mounted-cowboy`, `mounted-drover`, `mounted-native-american-archer`, `mounted-native-american-guide`, `mounted-knight`, `mongolian-horse-archer`, `union-cavalry`, `confederate-cavalry`, `continental-cavalry`, `redcoat-cavalry`, four of `muhi` and two of `waterloo` | What they hold |
+| 9 dinosaurs | `tyrannosaurus`, `raptor`, `carnotaurus`, `ceratosaurus`, `allosaurus`, `spinosaurus`, `triceratops`, `longneck`, `pteranodon` | `bite`, `gore`, `sweep`, or `dive` from the air |
+| 8 mechs | `red-guard`, `blue-sentinel`, `iron-heavy`, `kestrel`, `rampart`, `bastion`, and on four legs `hound`, `siege-walker` | `fire`, `volley`, `bash` |
+
+- **`people.animals()` says the rest:** the `kind` of each, its height, its moves and when a blow lands, the `weapon` of a rider and the `hardpoints` of a mech.
+- **Riders take every weapon that people do,** and keep their own when you name none. `gallop-attack`, `trot-attack` and
+  `walk-attack` are whole rounds of a charge, for an army or a sprite sheet.
+- **`mount` and `dismount`** start and end with the rider on the ground beside the horse. To walk off, hide the rider there and show a `painted-horse-`
+  and a person in their place.
+- **`people.modules()`** lists the 24 weapons for mechs. Any of them fits any hardpoint. Your rules say what each does: the picture shows no shot.
+- **They are tall.** A rider is 2.5 m high, a mech up to 5.3 m and `longneck` too, so none of them fits through a door.
+- **A rider adds 0.4 to 0.6 MB, a dinosaur about 0.4 MB and a mech 0.4 to 1.3 MB,** for Low and Medium together.
 
 ## Main Street
 
@@ -360,8 +398,8 @@ A person is one draw call in every style, and two with a weapon. `await people.d
 
 Two licences cover these people, and both let you ship them in a game.
 
-- **Shapes and pictures** are free for any use (CC0), except those of 70 people, nine weapons and the five animals that `SOURCES.txt` names. Among them are everyday
-  people of the 1950s to today, the soldiers of the 1940s and of the Cold War, everybody of the wasteland, the werewolves and the reapers. Use, change, share and sell
+- **Shapes and pictures** are free for any use (CC0), except those of 79 people, nine weapons and 36 animals, riders and mechs that `SOURCES.txt` names. Among them are everyday
+  people of the 1950s to today, the soldiers of the 1940s and of the Cold War, everybody of the wasteland, the werewolves, the reapers, the dinosaurs, and every horse and rider whose name begins with `painted`. Use, change, share and sell
   those as you like, but do not train AI models with them.
 - **Skeletons and moves of 37 ready-made people** are Meshy's, such as those of the skeletons, zombies, robots and the goose. Each has a `licence`
   line in `library/plugin.json` that names Meshy. You can use them with their own character, changed or not, in games and in packs of characters. Do
