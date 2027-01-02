@@ -23,5 +23,5 @@ export const BUILT = { command: 'command', tent: 'tent', power: 'power', refiner
 export const STYLES = ['Balanced', 'Armour', 'Infantry']
 export const MISSIONS = [
   { name: 'Lost patrol', map: 1, level: 'easy', seed: 5, about: 'Send rifles to the gold ring. Lead the stranded engineers back to your command post alive.' },
-  { name: 'Hold the oil', map: 2, level: 'normal', seed: 8, about: 'Build a refinery on oil. Keep it standing for three minutes through two raids.' },
+  { name: 'Hold the oil', map: 2, level: 'normal', seed: 8, about: 'Build a refinery on oil and hold it for three minutes against three raids. Have a barracks and rifles ready first.' },
 ]

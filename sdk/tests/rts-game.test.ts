@@ -125,10 +125,26 @@ test.each(['rts', 'rts-2d'] as const)('escort and defence survive a reload in %s
   const defence = rules.encode(s)
   rules.step(s, [{ type: 'sell', args: { id: s.target } }, { type: 'freezeTick' }])
   expect(s.battle.won).toBe(1)
+  // Whoever only watches loses it, well before the time is up.
   s = rules.decode(defence)
-  until(() => s.battle.tick - s.since === 1200)
+  until(() => s.battle.won !== null, 180 * rts.RULES.hz)
+  expect(s.battle.won).toBe(1)
+  expect(rts.thing(s.battle, s.target)).toBeUndefined()
+  expect(s.battle.tick - s.since).toBeLessThan(170 * rts.RULES.hz)
+  // Four squads of rifles who go for whoever comes near hold it, also after a reload between two raids.
+  s = rules.decode(defence)
+  const { x, y, w, h } = rts.thing(s.battle, s.target) as rts.House, guards = Array.from({ length: 4 }, () => rts.reinforce(s.battle, land.worldOf(s.ask).land, 0, 'rifles', x + w / 2, y + h + 2)!.id)
+  const raids = new Set<string>(), watch = (ticks: number) => {
+    for (let t = 0; t < ticks && s.battle.won === null; t++) {
+      const foe = t % 80 === 0 && rts.seenBy(s.battle, land.worldOf(s.ask).land, 0).foes.find(q => rts.away({ x, y, w, h }, q.x, q.y) < 14)
+      rules.step(s, foe ? [{ type: 'charge', args: { ids: guards, x: foe.x, y: foe.y } }] : [])
+      const goal = objective(s, land.worldOf(s.ask).land); if (goal) raids.add(goal.text)
+    }
+  }
+  watch(1200)
   s = rules.decode(rules.encode(s))
-  until(() => s.battle.won !== null, 2500)
+  watch(2500)
+  expect([...raids]).toEqual(['Get ready to defend the refinery', ...[1, 2, 3].map(n => `Raid ${n} of 3: defend the refinery`)])
   expect(s.battle.tick - s.since).toBe(180 * rts.RULES.hz)
   expect(s.battle.won).toBe(0)
   expect(s.completed).toBe(2)

@@ -2,6 +2,23 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.41
+
+### Changed
+
+- `rts`: whoever shoots can be seen by the other side for four seconds. Rockets reach further than most buildings see, so a base could be shot at by
+  somebody who never showed up.
+- `rts`: engineers cut their way through trees when nothing else leads to where they have to go, and take another tree or rock when they cannot walk to
+  the one they were sent to. `wayTo` has a `cut` option for it.
+- Supply Line: in Hold the oil three raids come for the refinery instead of two, each with rockets. Building it and then only watching used to win.
+
+### Fixed
+
+- `rts`: squads stood still behind their own people, sometimes for more than three minutes. Now they slip past each other after a second and a half. The other side
+  still blocks the way.
+- `rts`: engineers tried again and again to reach a tree, a rock or a building site nobody can get to. A site like that now says so once, with the
+  event `refused`, and they go back to work.
+
 ## 2.0.0-alpha.40
 
 ### Added

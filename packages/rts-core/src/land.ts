@@ -58,13 +58,13 @@ function pop() {
 
 /** The way for one squad: the squares where it turns, last one at the end. It goes to the square of `to`, or right beside it when that is taken. When
  *  there is no way it goes as near as it can. `wide` is for vehicles, which do not fit through a gap of one square. `breach` goes straight
- *  through walls of the other side: whoever walks it has to shoot them down. */
-export function wayTo(s: Battle, land: Land, side: number, x: number, y: number, to: Rect, { wide = false, breach = false } = {}): number[] {
+ *  through walls of the other side: whoever walks it has to shoot them down. `cut` goes through trees, which have to be felled on the way. */
+export function wayTo(s: Battle, land: Land, side: number, x: number, y: number, to: Rect, { wide = false, breach = false, cut = false } = {}): number[] {
   const { width: W, height: H } = land, { code, who } = gridOf(s, land), n = W * H, start = squareOf(land, x, y)
   if (size !== n) { size = n; cost = new Int32Array(n); from = new Int32Array(n); mark = new Int32Array(n); shut = new Int32Array(n); turn = 0 }
   turn++; heapF.length = heapI.length = 0
   const enemy = (i: number) => breach && code[i]! >= 5 && sideOf(s, who[i]!) === 1 - side
-  const free = (i: number) => open(code[i]!, side) || enemy(i)
+  const plain = (i: number) => open(code[i]!, side) || enemy(i), tree = (i: number) => cut && code[i] === 2, free = (i: number) => plain(i) || tree(i)
   const tight = (cx: number, cy: number) => { const at = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || !free(j * W + i); return (at(cx - 1, cy) && at(cx + 1, cy)) || (at(cx, cy - 1) && at(cx, cy + 1)) }
   const goalFree = to.w <= 1 && to.h <= 1 && free(Math.floor(to.y) * W + Math.floor(to.x)), reach = goalFree ? 0 : 1
   const left = (cx: number, cy: number) => { const dx = Math.max(to.x - cx, 0, cx - to.x - to.w + 1), dy = Math.max(to.y - cy, 0, cy - to.y - to.h + 1), a = Math.max(dx, dy), b = Math.min(dx, dy); return Math.floor(a) * 10 + Math.floor(b) * 4 }
@@ -79,11 +79,11 @@ export function wayTo(s: Battle, land: Land, side: number, x: number, y: number,
     for (const [dx, dy, step] of NEXT) {
       const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue
       const j = ny * W + nx; if (shut[j] === turn || !free(j)) continue
-      if (dx && dy && !(free(cy * W + nx) && free(ny * W + cx))) continue
+      if (dx && dy && !(plain(cy * W + nx) && plain(ny * W + cx))) continue
       if (wide && tight(nx, ny) && j !== start) continue
       // A little away from walls and trees looks better and gets stuck less.
       let near = 0; if (nx > 0 && !free(j - 1)) near++; if (nx < W - 1 && !free(j + 1)) near++; if (ny > 0 && !free(j - W)) near++; if (ny < H - 1 && !free(j + W)) near++
-      const c = cost[i]! + step + near * (wide ? 5 : 2) + (enemy(j) ? 120 : 0)
+      const c = cost[i]! + step + near * (wide ? 5 : 2) + (enemy(j) ? 120 : tree(j) ? 60 : 0)
       if (mark[j] === turn && c >= cost[j]!) continue
       mark[j] = turn; cost[j] = c; from[j] = i; push(c + left(nx, ny), j)
     }

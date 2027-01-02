@@ -309,6 +309,16 @@ function freeWork(s: Battle, land: Land, q: Squad, at: number): number {
   if (!(busy.get(at)! >= (kind === 3 ? 2 : 1))) return at
   return nearest(land, code, kind!, ax, ay, 7, i => !((busy.get(i) ?? 0) >= (kind === 3 ? 2 : 1))) ?? at
 }
+/** The nearest tree or rock that somebody can walk to from where they are. */
+function onFoot(s: Battle, land: Land, q: Squad, kind: number): number | null {
+  const { code } = gridOf(s, land), W = land.width, seen = s.sides[q.side]!.seen, line = [squareOf(land, q.x, q.y)], been = new Uint8Array(W * land.height)
+  for (let n = 0; n < line.length; n++) for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    const x = line[n]! % W + a!, y = Math.floor(line[n]! / W) + b!, k = y * W + x; if (x < 0 || y < 0 || x >= W || y >= land.height || been[k]) continue
+    been[k] = 1; if (code[k] === kind && seen[k] && freeWork(s, land, q, k) === k) return k
+    if (open(code[k]!, q.side)) line.push(k)
+  }
+  return null
+}
 function nearest(land: Land, code: Uint8Array, kind: number, x: number, y: number, reach: number, ok: (i: number) => boolean): number | null {
   let best: number | null = null, least = Infinity
   for (let j = Math.max(0, y - reach); j <= Math.min(land.height - 1, y + reach); j++) for (let i = Math.max(0, x - reach); i <= Math.min(land.width - 1, x + reach); i++) {
@@ -378,10 +388,12 @@ export function step(s: Battle, land: Land, commands: readonly Command[] = []): 
     if (reason) tell(s, { is: 'refused', side: c.side, command: c.type, reason })
   }
   for (const [side, { mind }] of s.sides.entries()) if (mind) for (const c of think(s, land, side)) obey(s, land, { ...c, side })
+  walked = []
   work(s, land)
   for (const q of [...s.squads]) if (q.hp > 0) act(s, land, q)
   for (const b of s.houses) guard(s, land, b)
   apart(s, land)
+  headway(s)
   bury(s)
   if (s.tick % 5 === 0) look(s, land)
   return s
@@ -445,28 +457,46 @@ function guard(s: Battle, land: Land, b: House) {
   const [tx, ty] = mid(t), want = bearing(tx - bx, ty - by); b.aim = turnTo(b.aim, want, 3 / hz)
   if (b.since >= gun.reload * hz && Math.abs(turnTo(b.aim, want, 9) - b.aim) < 0.15) shoot(s, land, b, t, gun)
 }
+/** Whether a way ends where it should, and not just as near as it gets. */
+const leads = (land: Land, q: Squad, way: number[], to: Rect) => { const end = way.at(-1) ?? squareOf(land, q.x, q.y); return away(to, end % land.width + 0.5, Math.floor(end / land.width) + 0.5) <= 1 }
 // One step along its way to a place. True when it is there.
 function walk(s: Battle, land: Land, q: Squad, to: Rect, pace?: number): boolean {
   const spec = SQUADS[q.kind], fast = Math.min(pace ?? Infinity, spec.speed) / hz
   if (spec.flies) return fly(q, to.x + to.w / 2, to.y + to.h / 2, fast)
   const goal = squareOf(land, to.x + to.w / 2, to.y + to.h / 2), grid = gridOf(s, land)
-  if (q.goal !== goal && (q.goal < 0 || s.tick % 10 === q.id % 10)) { q.goal = goal; q.way = wayTo(s, land, q.side, q.x, q.y, to, { wide: !spec.men, breach: q.order.do === 'charge' || q.order.do === 'attack' }) }
+  if (q.goal !== goal && (q.goal < 0 || s.tick % 10 === q.id % 10)) {
+    q.goal = goal; q.way = wayTo(s, land, q.side, q.x, q.y, to, { wide: !spec.men, breach: q.order.do === 'charge' || q.order.do === 'attack' })
+    // Engineers who cannot get there cut their way through the trees. For a tree to fell they look for another one instead.
+    if (q.kind === 'engineers' && !(q.order.do === 'gather' && q.order.phase === 'go') && !leads(land, q, q.way, to)) { const cut = wayTo(s, land, q.side, q.x, q.y, to, { cut: true }); if (leads(land, q, cut, to)) q.way = cut }
+  }
   const next = q.way[0]; if (next === undefined) return q.goal === goal
   const last = q.way.length === 1, exact = last && to.w <= 1 && next === goal, nx = exact ? to.x + to.w / 2 : next % land.width + 0.5, ny = exact ? to.y + to.h / 2 : Math.floor(next / land.width) + 0.5, dx = nx - q.x, dy = ny - q.y, d = length(dx, dy)
-  if (d < (last ? 0.15 : 0.5) + fast) { q.way.shift(); q.stuck = 0; if (!q.way.length) { return true } return false }
+  if (d < (last ? 0.15 : 0.5) + fast) { q.way.shift(); q.stuck = Math.min(0, q.stuck); if (!q.way.length) { return true } return false }
+  // Somebody else may stand where it wants to go. Then it is content with being near, unless there is work to do there, or looks for another way and slips past its own people.
+  if (q.stuck > hz * 1.5) { q.goal = -1; if (last && d < 2.5 && q.order.do !== 'gather' && q.order.do !== 'build') { q.stuck = 0; q.way = []; return true } q.stuck = -hz * 2 }
   // Others may stand on the corner. Whoever can see past it need not touch it.
-  if (!last && d < 3 && (s.tick + q.id) % 4 === 0 && clear(land, grid.code, q.side, squareOf(land, q.x, q.y), q.way[1]!, !spec.men)) { q.way.shift(); q.stuck = 0; return false }
+  if (!last && d < 3 && (s.tick + q.id) % 4 === 0 && clear(land, grid.code, q.side, squareOf(land, q.x, q.y), q.way[1]!, !spec.men)) { q.way.shift(); q.stuck = Math.min(0, q.stuck); return false }
   const want = bearing(dx, dy), turn = spec.men ? 9 : 2.2; q.yaw = turnTo(q.yaw, want, turn / hz)
   const off = Math.abs(turnTo(q.yaw, want, 9) - q.yaw), pull = spec.men ? 1 : off > 0.9 ? 0.05 : 1 - off * 0.5, go = Math.min(fast * pull, d), ux = dx / d * go, uy = dy / d * go
+  if (grid.code[next] === 2 && d < 1.5) { // only engineers plan a way through a tree
+    s.left[next] = Math.max(0, (s.left[next] ?? RULES.tree) - RULES.tree / (RULES.grade.tree * hz))
+    if (!s.left[next]) { s.version++; tell(s, { is: 'cut', at: next }) }
+    return false
+  }
   const ok = (x: number, y: number) => open(grid.code[squareOf(land, x, y)]!, q.side), here = ok(q.x, q.y)
   if (!here) { [q.x, q.y] = freeNear(s, land, q.side, q.x, q.y); q.goal = -1; return false }
   const wall = s.houses.find(b => b.id === grid.who[squareOf(land, q.x + dx / d * 1.3, q.y + dy / d * 1.3)] && b.side !== q.side)
   if (ok(q.x + ux, q.y + uy)) { q.x += ux; q.y += uy } else if (ok(q.x + ux, q.y)) q.x += ux; else if (ok(q.x, q.y + uy)) q.y += uy; else if (wall && spec.gun.against.house) { q.target = wall.id; return false }
   q.moving = go > 0.001
-  // Somebody else may stand where it wants to go. Then it is content with being near, or looks for another way.
-  if (d - length(nx - q.x, ny - q.y) < fast * 0.3 && off < 0.9) q.stuck++; else q.stuck = Math.max(0, q.stuck - 1)
-  if (q.stuck > hz * 1.5) { q.stuck = 0; if (last && d < 2.5) { q.way = []; return true } q.goal = -1 }
+  if (off < 0.9) walked.push({ q, x: nx, y: ny, d, least: fast * 0.3 })
   return false
+}
+// Who walked in this step and where to. How far they got shows only after everybody has pushed everybody.
+let walked: { q: Squad; x: number; y: number; d: number; least: number }[] = []
+/** Counts for how long a squad has made no headway. Below zero it is slipping past its own people. */
+function headway(s: Battle) {
+  for (const { q, x, y, d, least } of walked) if (q.stuck >= 0) { const made = d - length(x - q.x, y - q.y); q.stuck = made < 0 ? q.stuck + 2 : made < least ? q.stuck + 1 : Math.max(0, q.stuck - 1) } // pushed back counts double: it trembles
+  for (const q of s.squads) if (q.stuck < 0) q.stuck++
 }
 function fly(q: Squad, x: number, y: number, fast: number): boolean {
   const dx = x - q.x, dy = y - q.y, d = length(dx, dy); q.high = Math.min(1, q.high + 1 / hz)
@@ -498,7 +528,7 @@ function act(s: Battle, land: Land, q: Squad) {
       const leader = s.squads.find(t => t.id === o.id && t.side === q.side && t.hp > 0)
       if (!leader) set(q, { do: 'stand' })
       else if (gap(leader, q.x, q.y) > 2.2) {
-        if (walk(s, land, q, rectOf(leader))) q.goal = -1
+        if (walk(s, land, q, rectOf(leader)) && s.tick % 10 === q.id % 10) q.goal = -1
       } else fight(s, land, q, 0, false)
       break
     }
@@ -526,11 +556,12 @@ function mendUp(s: Battle, q: Squad) {
 }
 function dig(s: Battle, land: Land, q: Squad, o: Extract<Order, { do: 'gather' }>) {
   const grid = gridOf(s, land), W = land.width, code = land.ground[o.at] === GROUND.tree ? 2 : 3, kind = code === 2 ? 'wood' : 'ore', me = s.sides[q.side]!
-  const another = () => { const to = nearest(land, grid.code, code, o.at % W, Math.floor(o.at / W), 16, i => me.seen[i]! > 0 && freeWork(s, land, q, i) === i); if (to === null) return false; o.at = q.trade = to; o.phase = 'go'; q.way = []; q.goal = -1; return true }
+  const take = (to: number) => { o.at = q.trade = to; o.phase = 'go'; q.way = []; q.goal = -1 }
+  const another = () => { const to = nearest(land, grid.code, code, o.at % W, Math.floor(o.at / W), 16, i => me.seen[i]! > 0 && freeWork(s, land, q, i) === i); if (to === null) return false; take(to); return true }
   if (o.phase === 'go') {
     if (q.carries) { o.phase = 'home'; q.goal = -1; return }
     if (grid.code[o.at] !== code) { if (!another()) set(q, { do: 'stand' }); return }
-    if (walk(s, land, q, { x: o.at % W, y: Math.floor(o.at / W), w: 1, h: 1 })) { if (length(o.at % W + 0.5 - q.x, Math.floor(o.at / W) + 0.5 - q.y) > 2.6) { if (!another()) set(q, { do: 'stand' }); return } o.phase = 'work'; o.left = RULES.gather * hz }
+    if (walk(s, land, q, { x: o.at % W, y: Math.floor(o.at / W), w: 1, h: 1 })) { if (length(o.at % W + 0.5 - q.x, Math.floor(o.at / W) + 0.5 - q.y) > 2.6) { const to = onFoot(s, land, q, code) ?? onFoot(s, land, q, 2); if (to === null) set(q, { do: 'stand' }); else take(to); return } o.phase = 'work'; o.left = RULES.gather * hz }
   } else if (o.phase === 'work') {
     if (grid.code[o.at] !== code) { if (!another()) set(q, { do: 'stand' }); return }
     q.yaw = q.aim = turnTo(q.yaw, bearing(o.at % W + 0.5 - q.x, Math.floor(o.at / W) + 0.5 - q.y), 9 / hz)
@@ -546,13 +577,14 @@ function dig(s: Battle, land: Land, q: Squad, o: Extract<Order, { do: 'gather' }
   }
 }
 function toil(s: Battle, land: Land, q: Squad, id: number) {
-  const b = s.houses.find(h => h.id === id), after = () => {
-    const more = s.houses.filter(h => h.side === q.side && h.done < 1 && away(h, q.x, q.y) < 16).sort((x, y) => away(x, q.x, q.y) - away(y, q.x, q.y) || x.id - y.id)[0]
-    if (more) set(q, { do: 'build', id: more.id }); else if (q.trade >= 0) set(q, { do: 'gather', at: q.trade, phase: 'go', left: 0 }); else set(q, { do: 'stand' })
+  const b = s.houses.find(h => h.id === id), can = (h: House) => leads(land, q, wayTo(s, land, q.side, q.x, q.y, h, { cut: true }), h), after = () => {
+    const next = s.houses.filter(h => h !== b && h.side === q.side && h.done < 1 && away(h, q.x, q.y) < 16).sort((x, y) => away(x, q.x, q.y) - away(y, q.x, q.y) || x.id - y.id).find(can)
+    if (next) set(q, { do: 'build', id: next.id }); else if (q.trade >= 0) set(q, { do: 'gather', at: q.trade, phase: 'go', left: 0 }); else set(q, { do: 'stand' })
   }
   if (!b || (b.done >= 1 && b.hp >= HOUSES[b.kind].hp)) return after()
-  if (away(b, q.x, q.y) > 1.3) { if (!walk(s, land, q, b)) return; if (away(b, q.x, q.y) > 1.8) return after() } // as near as others let it: that will do
-  const spec = HOUSES[b.kind], [mx, my] = mid(b); q.way = []; q.goal = -1 /* a push from somebody means walking back */; q.yaw = q.aim = turnTo(q.yaw, bearing(mx - q.x, my - q.y), 9 / hz); q.stuck = 0
+  // Who is at work may be pushed a little. That is no reason to walk back at once.
+  if (away(b, q.x, q.y) > (q.goal < 0 && !q.way.length ? 1.8 : 1.3)) { if (!walk(s, land, q, b)) return; if (away(b, q.x, q.y) > 1.8) { if (can(b)) { q.goal = -1; return } tell(s, { is: 'refused', side: q.side, command: 'build', reason: 'Engineers cannot get there' }); return after() } }
+  const spec = HOUSES[b.kind], [mx, my] = mid(b); q.way = []; q.goal = -1; q.yaw = q.aim = turnTo(q.yaw, bearing(mx - q.x, my - q.y), 9 / hz); q.stuck = 0
   if (b.done >= 1) { b.hp = Math.min(spec.hp, b.hp + spec.hp * RULES.repair / hz); return }
   const quick = has(s, q.side, 'quick') ? 1.4 : 1
   if (b.rough > 0) {
@@ -584,14 +616,14 @@ function sortie(s: Battle, land: Land, q: Squad) {
   const slot = s.squads.filter(e => e.side === q.side && flies(e) && e.kind === 'plane' && e.id < q.id).length % 4, x = home.x + 1.4 + slot * 1.75, y = home.y + home.h * 0.5
   if (length(q.x - x, q.y - y) > 0.1) { if (empty) q.since = Math.min(q.since, gun.reload * hz * 0.3); if (!fly(q, x, y, fast)) return }
   if (o.do !== 'stand' && !waits) set(q, { do: 'stand' })
-  q.high = pad ? Math.max(0, q.high - 1 / hz) : 1; q.yaw = turnTo(q.yaw, -Math.PI / 2, 2 / hz); if (!pad) q.since = 0
+  q.high = pad ? Math.max(0, q.high - 1 / hz) : 1; q.yaw = turnTo(q.yaw, -Math.PI / 2, 2 / hz); if (!pad) q.since = hz * 4 // not loaded, and not as if it had just shot
 }
 // Nobody stands inside somebody else.
 function apart(s: Battle, land: Land) {
   const grid = gridOf(s, land), all = s.squads
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = all[i]!, b = all[j]!, need = SQUADS[a.kind].size + SQUADS[b.kind].size, dx = b.x - a.x, dy = b.y - a.y
-    if (Math.abs(dx) >= need || Math.abs(dy) >= need || flies(a) !== flies(b) || a.kind === 'plane' || b.kind === 'plane') continue
+    if (Math.abs(dx) >= need || Math.abs(dy) >= need || flies(a) !== flies(b) || a.kind === 'plane' || b.kind === 'plane' || a.side === b.side && (a.stuck < 0 || b.stuck < 0)) continue
     const d = length(dx, dy); if (d >= need) continue
     const ux = d > 0.01 ? dx / d : facing(a.id).x, uy = d > 0.01 ? dy / d : facing(a.id).y, n = Math.min(0.06, (need - d) * 0.25), wa = SQUADS[a.kind].men ? 1 : 0.35, wb = SQUADS[b.kind].men ? 1 : 0.35
     for (const [q, m] of [[a, -n * wa], [b, n * wb]] as const) { const x = q.x + ux * m, y = q.y + uy * m; if (x > 0.5 && y > 0.5 && x < land.width - 0.5 && y < land.height - 0.5 && (flies(q) || open(grid.code[squareOf(land, x, y)]!, q.side))) { q.x = x; q.y = y } }
@@ -609,8 +641,9 @@ function look(s: Battle, land: Land) {
   for (const [side, me] of s.sides.entries()) {
     const seen = me.seen; for (let i = 0; i < seen.length; i++) if (seen[i] === 2) seen[i] = 1
     for (const t of [...s.squads, ...s.houses]) {
-      if (t.side !== side) continue
-      const [x, y] = mid(t), r = sightOf(s, t) + (isHouse(t) ? Math.min(t.w, t.h) / 2 : 0), rr = r * r
+      // Whoever of the others shoots gives away where they are, for 4 seconds. Rockets reach further than most buildings see.
+      if (t.side !== side && t.since >= hz * 4) continue
+      const [x, y] = mid(t), r = (t.side === side ? sightOf(s, t) : 2) + (isHouse(t) ? Math.min(t.w, t.h) / 2 : 0), rr = r * r
       for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(H - 1, y + r); j++) { const dy = j + 0.5 - y, half = rr - dy * dy; if (half <= 0) continue; const w = Math.sqrt(half), z = Math.min(W - 1, Math.floor(x + w)); for (let i = Math.max(0, Math.floor(x - w)); i <= z; i++) seen[j * W + i] = 2 }
     }
     const standing = new Map(s.houses.filter(b => b.side !== side).map(b => [b.id, b]))

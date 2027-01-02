@@ -106,6 +106,39 @@ describe('gathering and building', () => {
     expect(obey(s, land, { side: 0, type: 'study', args: { tech: 'quick' } })).toBe('Needs better tools'); expect(obey(s, land, { side: 0, type: 'study', args: { tech: 'tools' } })).toBe(null)
     expect(obey(s, land, { side: 0, type: 'study', args: { tech: 'optics' } })).toBe('Busy with better tools'); run(s, land, TECHS.tools.time + 1); expect(s.sides[0]!.techs).toEqual(['tools'])
   })
+  it('whoever cannot get to a tree takes the nearest one they can get to', () => {
+    const land = field(), W = land.width, ground = land.ground as number[]; for (let y = 24; y <= 30; y++) for (let x = 24; x <= 30; x++) ground[y * W + x] = x > 24 && x < 30 && y > 24 && y < 30 ? x === 27 && y === 27 ? GROUND.tree : GROUND.open : GROUND.shut
+    ground[38 * W + 20] = GROUND.tree
+    const s = alone(land), q = put(s, land, 0, 'engineers', 22, 32); s.sides[0]!.seen.fill(1); expect(obey(s, land, { side: 0, type: 'gather', args: { ids: [q.id], at: 27 * W + 27 } })).toBeNull()
+    run(s, land, 40, () => !!q.carries); expect(q.carries?.kind).toBe('wood')
+  })
+  it('a building in the middle of a wood is reached through it, and one behind rock is given up', () => {
+    for (const ring of [GROUND.tree, GROUND.rock]) {
+      const land = field(), W = land.width; for (let y = 22; y < 36; y++) for (let x = 18; x < 31; x++) if (x < 21 || x > 27 || y < 25 || y > 32) (land.ground as number[])[y * W + x] = ring
+      const s = alone(land), [id] = crew(s), q = s.squads.find(q => q.id === id)!; s.sides[0]!.seen.fill(1); q.trade = 18 * W + 3; expect(obey(s, land, { side: 0, type: 'build', args: { ids: [id], kind: 'tent', x: 23, y: 27 } })).toBeNull()
+      let no = 0; for (let t = 0; t < 70 * RULES.hz; t++) { step(s, land); no += s.events.filter(e => e.tick === s.tick && e.is === 'refused').length }
+      const done = s.houses.find(b => b.kind === 'tent')!.done, cut = Object.values(s.left).filter(n => n === 0).length
+      if (ring === GROUND.tree) { expect(done).toBe(1); expect(cut).toBeGreaterThan(1); expect(cut).toBeLessThan(6); expect(no).toBe(0) } else { expect(done).toBe(0); expect(no).toBe(1); expect(q.order.do).toBe('gather') }
+    }
+  })
+  it('a site is not given up because friends stand round it', () => {
+    let roll = 12345; const r = () => (roll = roll * 16807 % 2147483647) / 2147483647, kinds = ['rifles', 'tank', 'rockets', 'car'] as SquadKind[]
+    for (let n = 0; n < 200; n++) {
+      const land = field(), s = alone(land); s.squads = []; s.sides[0]!.seen.fill(1)
+      for (let k = 3 + Math.floor(r() * 3); k > 0;) { const kind = kinds[Math.floor(r() * 4)]!, x = 19 + r() * 2.9, y = 19 + r() * 6; if (s.squads.every(q => Math.hypot(q.x - x, q.y - y) >= SQUADS[q.kind].size + SQUADS[kind].size)) { put(s, land, 0, kind, x, y); k-- } else if (r() < 0.02) break }
+      const q = put(s, land, 0, 'engineers', 12, 21.5); obey(s, land, { side: 0, type: 'build', args: { ids: [q.id], kind: 'tent', x: 22, y: 20 } }); const tent = s.houses.at(-1)!; run(s, land, 50, () => tent.done >= 1 || q.order.do !== 'build'); expect(tent.done, 'crowd ' + n).toBe(1)
+    }
+  })
+  it('a site nobody can reach does not take the others down with it', () => {
+    const land = field(), W = land.width, ground = land.ground as number[]; for (let y = 20; y < 29; y++) for (let x = 20; x < 29; x++) ground[y * W + x] = x > 22 && x < 26 && y > 22 && y < 26 ? GROUND.open : GROUND.rock
+    const s = alone(land); s.squads = []; s.sides[0]!.seen.fill(1); const q = put(s, land, 0, 'engineers', 18, 24.5), order = (kind: HouseKind, x: number, y: number) => { expect(obey(s, land, { side: 0, type: 'build', args: { ids: [q.id], kind, x, y } })).toBeNull(); return s.houses.at(-1)! }
+    const tent = order('tent', 24, 31), bad = order('sandbags', 24, 24); let no = 0; for (let t = 0; t < 60 * RULES.hz; t++) { step(s, land); no += s.events.filter(e => e.tick === s.tick && e.is === 'refused').length }
+    expect(tent.done).toBe(1); expect(bad.done).toBe(0); expect(no).toBe(1)
+  })
+  it('a squad that is shut in cuts its way out', () => {
+    const land = field(), W = land.width, ground = land.ground as number[]; for (let y = 24; y <= 28; y++) for (let x = 24; x <= 28; x++) ground[y * W + x] = x > 24 && x < 28 && y > 24 && y < 28 ? GROUND.open : x === 28 && y === 26 ? GROUND.tree : GROUND.shut
+    const s = alone(land), q = put(s, land, 0, 'engineers', 26.5, 26.5); s.sides[0]!.seen.fill(1); obey(s, land, { side: 0, type: 'gather', args: { ids: [q.id], at: 20 * W + 5 } }); run(s, land, 120, () => q.x > 29.5 || q.x < 23); expect(q.x > 29.5 || q.x < 23).toBe(true)
+  })
 })
 
 describe('moving and fighting', () => {
@@ -116,6 +149,25 @@ describe('moving and fighting', () => {
     expect(wayTo(s, land, 0, 10, 40, { x: 50, y: 5, w: 1, h: 1 }).at(-1)! % land.width).toBeLessThan(29)
     const q = put(s, land, 0, 'tank', 20.5, 21.5); obey(s, land, { side: 0, type: 'charge', args: { ids: [q.id], x: 40, y: 21 } }); run(s, land, 90, () => q.x > 34)
     expect(q.x).toBeGreaterThan(34); expect(s.houses.filter(b => b.kind === 'wall').length).toBeLessThan(3)
+  })
+  it('friends who stand in a gap do not shut it', () => {
+    for (const post of ['rifles', 'tank'] as SquadKind[]) for (const wide of [2, 3]) {
+      const land = field({ ridge: true }), s = alone(land), ids: number[] = []; if (wide === 2) for (const x of [29, 30]) (land.ground as number[])[22 * land.width + x] = GROUND.shut
+      for (const y of [20.6, 21.5, 22.4]) put(s, land, 0, post, 30, y); for (let i = 0; i < 3; i++) ids.push(put(s, land, 0, 'rifles', 20 - i * 2.5, 21).id)
+      obey(s, land, { side: 0, type: 'go', args: { ids, x: 45, y: 21 } }); const all = s.squads.filter(q => ids.includes(q.id)); run(s, land, 40, () => all.every(q => q.x > 38)); expect(Math.min(...all.map(q => q.x)), post + wide).toBeGreaterThan(38)
+      run(s, land, 20); for (const a of s.squads) for (const b of s.squads) if (a.id < b.id) expect(Math.hypot(a.x - b.x, a.y - b.y), post + wide).toBeGreaterThan((SQUADS[a.kind].size + SQUADS[b.kind].size) * 0.7)
+    }
+  })
+  it('enemies in a gap do shut it', () => {
+    const land = field({ ridge: true }), s = alone(land), foes = [20.7, 22.3].map(y => put(s, land, 1, 'tank', 30, y)), q = put(s, land, 0, 'rifles', 24, 21.5); for (const e of foes) e.order = { do: 'hold' }
+    obey(s, land, { side: 0, type: 'go', args: { ids: [q.id], x: 42, y: 21 } }); for (let t = 0; t < 40 * RULES.hz; t++) { step(s, land); for (const e of [q, ...foes]) e.hp = SQUADS[e.kind].hp } // nobody dies of it
+    expect(q.x).toBeLessThan(31)
+  })
+  it('a squad squeezed between two friends in a lane gets on', () => {
+    const land = field(), W = land.width, ground = land.ground as number[]; for (let y = 24; y < 33; y++) for (let x = 12; x < 28; x++) ground[y * W + x] = GROUND.shut
+    ;['444444440044', '000000004444', '444044444444'].forEach((row, j) => [...row].forEach((c, i) => { if (c === '0') ground[(27 + j) * W + 15 + i] = GROUND.open })); for (let x = 12; x < 15; x++) ground[28 * W + x] = GROUND.open; ground[28 * W + 23] = GROUND.tree
+    const s = alone(land); s.squads = []; s.sides[0]!.seen.fill(1); put(s, land, 0, 'car', 21.92193929928659, 28); put(s, land, 0, 'tank', 21.633387484166526, 28.99908082598248); const q = put(s, land, 0, 'engineers', 16.5, 28.5)
+    obey(s, land, { side: 0, type: 'gather', args: { ids: [q.id], at: 28 * W + 23 } }); run(s, land, 20, () => !!q.carries); expect(q.carries?.kind).toBe('wood')
   })
   it('a group arrives together and nobody stands in somebody else', () => {
     const land = field({ ridge: true }), s = alone(land), ids: number[] = []; for (let i = 0; i < 12; i++) ids.push(put(s, land, 0, i % 3 ? 'rifles' : 'tank', 12 + i % 4 * 2.5, 24 + Math.floor(i / 4) * 2.6).id)
@@ -154,10 +206,23 @@ describe('moving and fighting', () => {
     foe.x = 24; foe.y = 30; run(s, land, 1); expect(hit()).toBeNull(); foe.x = 50; foe.y = 8; run(s, land, 1)
     expect(mine.order.do).toBe('charge')
   })
+  it('whoever shoots gives away where they are', () => {
+    const land = field(), s = alone(land), tent = house(s, land, 0, 'tent', 28, 20), foe = put(s, land, 1, 'rockets', 38.5, 22), spots = () => seenBy(s, land, 0).foes.map(q => q.id)
+    s.sides[1]!.seen.fill(2); run(s, land, 0.5); expect(spots()).not.toContain(foe.id)
+    foe.order = { do: 'attack', id: tent.id }; put(s, land, 1, 'heli', 40, 24); run(s, land, 12, () => tent.hp < HOUSES.tent.hp); run(s, land, 1); expect(tent.hp).toBeLessThan(HOUSES.tent.hp); expect(spots()).toContain(foe.id)
+    foe.order = { do: 'hold' }; s.squads = s.squads.filter(q => q.kind !== 'heli'); tent.hp = 0; run(s, land, 5); expect(spots()).not.toContain(foe.id)
+  })
+  it('a shooter who drives off stays in sight for 4 seconds, and a bomber that only waits is not one', () => {
+    for (const kind of ['rockets', 'tank', 'car', 'heli'] as SquadKind[]) {
+      const land = field(), s = alone(land), q = put(s, land, 1, kind, 30, 30.5); s.squads = [q]; run(s, land, 1); q.since = 0; obey(s, land, { side: 1, type: 'go', args: { ids: [q.id], x: 48, y: 22 } }); run(s, land, 0.25)
+      for (let t = 0; t < 72; t++) { step(s, land); expect(seenBy(s, land, 0).foes.length, kind + t).toBe(1) } run(s, land, 1); expect(seenBy(s, land, 0).foes.length, kind).toBe(0)
+    }
+    const land = field(), s = alone(land); s.squads = [put(s, land, 1, 'plane', 45, 30)]; run(s, land, 30); expect(seenBy(s, land, 0).foes).toEqual([]); expect(seenBy(s, land, 0).known).toEqual([])
+  })
   it('sees only what is near, and remembers buildings', () => {
     const land = field(), s = alone(land), v = seenBy(s, land, 0); expect(v.foes).toEqual([]); expect(v.known).toEqual([])
     const scout = put(s, land, 0, 'heli', 45, 30); run(s, land, 1); expect(seenBy(s, land, 0).known.map(b => b.kind)).toContain('command'); expect(seenBy(s, land, 0).foes.length).toBeGreaterThan(0)
-    scout.hp = 0; run(s, land, 1); expect(seenBy(s, land, 0).foes).toEqual([]); expect(seenBy(s, land, 0).known.length).toBe(1)
+    scout.hp = 0; run(s, land, 5); expect(seenBy(s, land, 0).foes).toEqual([]); expect(seenBy(s, land, 0).known.length).toBe(1)
   })
   it('ends when a command post falls', () => {
     const land = field(), s = alone(land); s.houses.find(b => b.side === 1)!.hp = 0; step(s, land); expect(s.won).toBe(0); const t = s.squads.map(q => q.x); step(s, land); expect(s.squads.map(q => q.x)).toEqual(t)

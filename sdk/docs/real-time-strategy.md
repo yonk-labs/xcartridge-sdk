@@ -12,8 +12,9 @@ npx xcartridge new my-war --starter rts-2d   # The same game, flat
 
 Both starters offer skirmishes and two linked field missions. In **Lost patrol**,
 send rifles to the gold ring and lead the engineers home. In **Hold the oil**,
-defend the first completed refinery for three minutes. Selling it also loses
-the mission. Destroying the enemy command post wins either mission. Mission
+defend the first completed refinery for three minutes. Three raids come for it,
+and the last one is the biggest, so whoever only watches loses. Selling it also
+loses the mission. Destroying the enemy command post wins either mission. Mission
 progress is saved separately from skirmish results. Tap the objective to
 centre the view. Speed is also in Menu on narrow screens.
 
@@ -129,7 +130,10 @@ console.log(typeof locked(battle, 0, 'motorpool'), typeof unready(battle, 0, 'to
 - **Buildings:** 14 kinds, with power, an army limit, walls in lines and gates.
 - **Research:** 12 pieces in four lines of three.
 - **Fog:** `seenBy(battle, land, side)` is all a side may know. Draw that, and
-  nothing else.
+  nothing else. Whoever shoots gives away where they are for four seconds.
+- **Getting there:** squads slip past their own people when a gap is full, and
+  never past the enemy. Engineers cut through trees when nothing else leads to
+  the place. A building site nobody can reach sends one `refused` event.
 
 `SQUADS`, `HOUSES`, `TECHS` and `RULES` hold every number. `MINDS` holds the
 three commanders: how often they decide, how large an army they wait for, and

@@ -2,6 +2,9 @@
 import { rts } from './sdk.js'
 
 const duration = 180 * rts.RULES.hz
+// When each raid leaves the enemy base, in seconds after the refinery is done, and who is in it. It walks for about 50 seconds.
+// Only rockets are quick to bring a refinery down. Without them, nobody would have to defend it.
+const RAIDS = [[35, ['rifles', 'rockets']], [70, ['rifles', 'rockets']], [105, ['rifles', 'rockets', 'rockets']]]
 const homeOf = (b, side) => b.houses.find(h => h.side === side && h.kind === 'command')
 const centre = h => [h.x + h.w / 2, h.y + h.h / 2]
 const rescue = (b, land) => rts.freeNear(b, land, 0, 32, 26)
@@ -16,7 +19,8 @@ export function objective({ battle: b, ask, target, since }, land) {
     const oil = land.oil.slice().sort(([x,y], [a,c]) => rts.away(home,x,y) - rts.away(home,a,c))[0]
     return { text: 'Build a refinery on oil', at: oil ?? centre(home) }
   }
-  return { text: 'Defend the refinery', at: centre(rts.thing(b, target)), left: duration - (b.tick - since) }
+  const age = b.tick - since, out = RAIDS.filter(([seconds]) => age >= seconds * rts.RULES.hz).length
+  return { text: out ? `Raid ${out} of ${RAIDS.length}: defend the refinery` : 'Get ready to defend the refinery', at: centre(rts.thing(b, target)), left: duration - age }
 }
 
 export function advance(s, land) {
@@ -43,11 +47,11 @@ export function advance(s, land) {
   }
   const age = b.tick - s.since
   if (age >= duration) return rts.finishBattle(b, 0)
-  if (age === 45 * rts.RULES.hz || age === 110 * rts.RULES.hz) {
-    const [x, y] = centre(homeOf(b, 1)), [tx, ty] = centre(unit)
-    for (const kind of ['rifles', age < 60 * rts.RULES.hz ? 'rifles' : 'rockets']) {
-      const q = rts.reinforce(b, land, 1, kind, x, y)
-      if (q) rts.obey(b, land, { side: 1, type: 'charge', args: { ids: [q.id], x: tx, y: ty } })
-    }
+  const raid = RAIDS.find(([seconds]) => age === seconds * rts.RULES.hz)
+  if (!raid) return
+  const [x, y] = centre(homeOf(b, 1)), [tx, ty] = centre(unit)
+  for (const kind of raid[1]) {
+    const q = rts.reinforce(b, land, 1, kind, x, y)
+    if (q) rts.obey(b, land, { side: 1, type: 'charge', args: { ids: [q.id], x: tx, y: ty } })
   }
 }
