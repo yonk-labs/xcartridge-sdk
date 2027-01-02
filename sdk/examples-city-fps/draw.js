@@ -3,7 +3,7 @@
 import * as THREE from './three.js'
 import { fps, people as library, places, placesview } from './sdk.js'
 import { GUN_LIST, STYLES } from './data.js'
-import { BOARD, FOES, hiding, home, KNOCKED, nameAt, onJob, people, regionOf, SAFE, thingsHere, worldOf } from './rules.js'
+import { BOARD, FOES, hiding, home, horseOf, KNOCKED, nameAt, onJob, people, regionOf, SAFE, thingsHere, worldOf } from './rules.js'
 
 const HALF = Math.PI / 2, mix = (a, b, t) => a + (b - a) * t
 /** Who each kind of outlaw is: somebody of the people library, what is in their hand, and how large they are. */
@@ -12,6 +12,13 @@ const LOOKS = {
   bomber: { who: { look: 'west-prospector', weapon: 'dynamite', dye: [0.55, 0.7] } }, bruiser: { who: { look: 'victorian-bruiser', weapon: 'wood-axe' }, size: 1.14 },
   leader: { who: { look: 'victorian-inspector', weapon: 'winchester' }, size: 1.04 }, harrow: { who: { ready: 'ringmaster', weapon: 'magnum-revolver', quality: 'lead' }, size: 1.1 },
 }
+/** Those on horseback: one body with the horse. When he falls he is somebody on foot, and the horse runs off without him. */
+const RIDERS = [
+  { who: { animal: 'painted-mounted-outlaw' }, gun: 'winchester', horse: 'painted-horse-coal', off: 'painted-outlaw' }, { who: { animal: 'painted-mounted-cowboy' }, gun: 'revolver', horse: 'painted-horse-bay', off: 'painted-cowboy' },
+].map(r => ({ ...r, shade: 0.8, gait: 3.4 }))
+const MINE = { who: { animal: 'painted-horse-buckskin' }, shade: 0.8, gait: 3.4 }
+/** How far the middle of a horse is ahead of the saddle, in squares. */
+const AHEAD = 0.42
 const MOVES = ['dagger-stab', 'overhead', 'knockback'], NAMED = { 'west-deputy': 'nineties-office-woman' }
 const HELD = { revolver: 'revolver', shotgun: 'shotgun', rifle: 'winchester', dynamite: 'dynamite' }
 /** The model of each pickup and how big it lies there. */
@@ -31,7 +38,9 @@ export async function painter(host, sight, rim, look, quality) {
   const townsfolk = folk.dealt({ era: 'west', role: 'civilian', count: 18, seed: 12 })
   // Every outfit is made ready before anybody needs it, so nobody comes late to a shop or a fight. The town loads at the same time: `show` waits for both.
   const warm = () => folk.prepare([...folk.looks({ era: 'west' }).map(look => ({ look })), ...Object.values(LOOKS).map(l => l.who)].map(who => ({ who, moves: who.weapon ? MOVES : [] })))
-  let everybody = warm()
+  let everybody = warm(), saddled = false
+  // Horses come later than people in every game, so they load when the first place is there.
+  const stable = () => { if (!saddled) { saddled = true; folk.prepare([MINE, ...RIDERS, ...RIDERS.flatMap(r => [{ who: { animal: r.horse } }, { who: { ready: r.off }, moves: ['knockback'] }])].map(({ who, moves = [] }) => ({ who, moves }))).catch(() => { saddled = false }) } }
 
   // ---- Things made of a few flat shapes ----
   const paint = new THREE.Color()
@@ -132,16 +141,16 @@ export async function painter(host, sight, rim, look, quality) {
 
   // ---- People, kept while the player is on one map ----
   let crew = new Map(), scene = null, shown = '', busy = null
-  let hurt = null, shot = -1e9, swapped = -1e9, marked = -1e9, tool = '', eyeZ = null, rush = 0, thrown = -1e9, shake = 0, talking = null
+  let hurt = null, shot = -1e9, swapped = -1e9, marked = -1e9, tool = '', eyeZ = null, rush = 0, thrown = -1e9, shake = 0, talking = null, saddle = null, slip = null, seenAt = null, side = 0
   const keyOf = run => run ? `${regionOf(run).town.seed}/${run.at.door ?? 'street'}/${run.at.level}` : `${home.town.seed}/street/0`
   function clear() {
     for (const c of crew.values()) c.person.dispose()
-    crew = new Map(); scene = null; fx.clear(); hurt = null; shot = swapped = marked = -1e9; tool = ''; eyeZ = null; shake = 0
+    crew = new Map(); scene = null; fx.clear(); hurt = null; shot = swapped = marked = -1e9; tool = ''; eyeZ = null; shake = 0; saddle = slip = seenAt = null
   }
   function member(id, look, x, y, now) {
     let c = crew.get(id)
     if (!c) {
-      const person = folk.make(look.who, { moves: look.who.weapon ? MOVES : [] })
+      const person = folk.make(look.who, { moves: look.moves ?? (look.who.weapon ? MOVES : []) })
       person.root.scale.setScalar(look.size ?? 1)
       if (id[0] === 'f') person.tint(1, 1, 0.999) // A coat of paint of their own from the start, or the first hit has to wait for one.
       actors.add(person.root)
@@ -159,7 +168,7 @@ export async function painter(host, sight, rim, look, quality) {
   function pose(c, x, y, z, yaw, now, dt, more) {
     const far = Math.hypot(x - c.x, y - c.y), { look, person } = c
     c.walked += far < 1 ? far : 0
-    c.pace = mix(c.pace, dt ? Math.min(1.9, far / dt / 2.1) : 0, Math.min(1, dt * 9))
+    c.pace = mix(c.pace, dt ? Math.min(1.9, far / dt / (look.gait ?? 2.1)) : 0, Math.min(1, dt * 9))
     c.x = x; c.y = y; c.z = z; c.yaw = yaw
     c.aim = mix(c.aim, more.aim ?? 0, Math.min(1, dt * 13))
     const since = (now - c.hit) / 260
@@ -168,7 +177,14 @@ export async function painter(host, sight, rim, look, quality) {
     person.move({ time: now / 1000 + c.seed, walked: c.walked, pace: c.pace, ...more, aim: c.aim, hurt: since < 1 ? 1 - since : 0 })
     const [r, g, b] = view.lightAt(x, y), lit = now - c.hit < 90 || now - c.shot < 55 ? 1.8 : 1
     person.tint(...view.inked([r * lit, g * lit, b * lit], c.foe && lit === 1))
-    if (!c.fell) put(shade, x, z + 0.03, y, 0, 0.36 * (look.size ?? 1))
+    if (!c.fell) put(shade, x, z + 0.03, y, HALF - yaw, (look.shade ? 0.45 : 0.36) * (look.size ?? 1), 1, look.shade ?? 0.36 * (look.size ?? 1))
+  }
+  /** A horse without a rider gallops off, along the street and round the houses, and is gone a few seconds later. */
+  function bolt(c, walls, wide, dt) {
+    const open = yaw => [0.9, 1.8, 2.7].every(d => !walls[Math.floor(c.y + Math.sin(yaw) * d) * wide + Math.floor(c.x + Math.cos(yaw) * d)])
+    const turn = [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2].find(by => open(c.yaw + by)) ?? 3
+    const yaw = c.yaw + Math.max(-4 * dt, Math.min(4 * dt, turn)), go = dt * 8.5
+    return [c.x + Math.cos(yaw) * go, c.y + Math.sin(yaw) * go, yaw]
   }
   /** From the map to the scene: the third number of the map is the height. */
   const v3 = (x, y, z) => ({ x, y: z, z: y })
@@ -187,7 +203,7 @@ export async function painter(host, sight, rim, look, quality) {
       if (e.type === 'spark') fx.impact(at, back)
       if (e.type === 'hit') { marked = now; const c = crew.get('f' + e.foe); if (c) c.hit = now; fx.blow(at, { x: -back.x, y: 1, z: -back.z }, { big: 0.55, colour: '#ffb347', bits: 6 }); fx.dust(at, 2, 0.6, '#e9d8b4') }
       if (e.type === 'break') { const c = crew.get('f' + e.foe); if (c) c.fell = now; fx.dust(v3(e.x, e.y, 0.1), 7, 1.3) }
-      if (e.type === 'attack') { const c = crew.get('f' + e.foe); if (c) { c.struck = now; const gun = /revolver|winchester/.test(c.look.who.weapon) && c.person.muzzle(); if (gun) { c.shot = now; fx.flash(local(gun), { x: Math.cos(c.yaw), y: 0, z: Math.sin(c.yaw) }, c.look.who.weapon === 'winchester' ? 1.15 : 0.95) } } }
+      if (e.type === 'attack') { const c = crew.get('f' + e.foe); if (c) { c.struck = now; const arm = c.look.gun ?? c.look.who.weapon, gun = /revolver|winchester/.test(arm) && c.person.muzzle(); if (gun) { c.shot = now; fx.flash(local(gun), { x: Math.cos(c.yaw), y: 0, z: Math.sin(c.yaw) }, arm === 'winchester' ? 1.15 : 0.95) } } }
       if (e.type === 'burst') { fx.burst(v3(e.x, e.y, e.z + 0.25), 1.5); if (!calm) shake = Math.max(shake, Math.max(0, 1.6 - Math.hypot(e.x - p.x, e.y - p.y) / 7)) }
       if (e.type === 'hurt') hurt = { x: e.x, y: e.y, at: now }
     }
@@ -199,27 +215,37 @@ export async function painter(host, sight, rim, look, quality) {
     const s = run.fps, p = s.player, world = worldOf(run)
     if (scene !== run.moves) { clear(); scene = run.moves; old = null }
     if (old && (old.moves !== run.moves || !old.fps)) old = null
-    const o = old?.fps.player ?? p, x = mix(o.x, p.x, a), y = mix(o.y, p.y, a), yaw = o.yaw + fps.turnTo(o.yaw, p.yaw) * a, pitch = mix(o.pitch, p.pitch, a), speed = Math.hypot(p.vx, p.vy) / 0.06
+    const o = old?.fps.player ?? p, from = !o.ride === !p.ride ? o : p, atX = mix(from.x, p.x, a), atY = mix(from.y, p.y, a), yaw = o.yaw + fps.turnTo(o.yaw, p.yaw) * a, pitch = mix(o.pitch, p.pitch, a), speed = Math.hypot(p.vx, p.vy) / 0.06
+    // Getting on and off is a short swing and not a jump.
+    if (saddle !== !!p.ride) { if (saddle !== null && seenAt && !calm) slip = { x: seenAt.x - atX, y: seenAt.y - atY, at: now }; saddle = !!p.ride }
+    const swing = slip ? Math.max(0, 1 - (now - slip.at) / 320) ** 2 : 0, x = atX + (slip?.x ?? 0) * swing, y = atY + (slip?.y ?? 0) * swing
+    seenAt = { x, y }
     for (const mesh of crowd) mesh.count = 0
     const down = p.hp <= 0 ? Math.min(1, (KNOCKED - run.wait) / 34) : 0, high = fps.stature(world, p).eye * (1 - down * 0.72) + mix(o.z, p.z, a)
     eyeZ = eyeZ === null || calm ? high : mix(eyeZ, high, Math.min(1, dt * 14))
     shake = Math.max(0, shake - dt * 2.6)
-    rush = mix(rush, p.fast ? 1 : 0, Math.min(1, dt * 9))
-    const bob = calm ? 0 : Math.sin(now / (95 - rush * 22)) * (0.014 + rush * 0.014) * Math.min(1, speed)
+    side = mix(side, p.ride ? 1 : 0, Math.min(1, dt * 7))
+    rush = mix(rush, p.fast && !p.ride ? 1 : 0, Math.min(1, dt * 9))
+    const bob = calm ? 0 : p.ride ? Math.sin(now / (p.fast ? 64 : 82)) * Math.min(0.045, speed * 0.02) : Math.sin(now / (95 - rush * 22)) * (0.014 + rush * 0.014) * Math.min(1, speed)
     view.look({ x, y, z: eyeZ + bob, yaw: yaw + (shake ? Math.sin(now / 17) * shake * 0.012 : 0), pitch: pitch + (shake ? Math.cos(now / 13) * shake * 0.01 : 0) })
     if (down) camera.rotateZ(down * 0.5)
 
     // Foes. Those who disappear while standing have had enough, and run.
     const alive = new Set()
     s.foes.forEach(f => {
-      const id = 'f' + f.id, was = old?.fps.foes.find(b => b.id === f.id) ?? f, c = member(id, LOOKS[f.kind], f.x, f.y, now), kind = fps.foeKind(world, f)
+      const rider = f.kind === 'rider' && RIDERS[f.id % RIDERS.length], off = rider && f.mode === 'broken', id = 'f' + f.id + (off ? 'off' : ''), was = old?.fps.foes.find(b => b.id === f.id) ?? f
+      const fresh = off && !crew.has(id) && crew.get('f' + f.id), c = member(id, off ? { who: { ready: rider.off }, moves: ['knockback'] } : rider || LOOKS[f.kind], f.x, f.y, now), kind = fps.foeKind(world, f)
+      // The rider comes off, and his horse goes on.
+      if (fresh) { c.fell = now; const h = member('h' + f.id, { who: { animal: rider.horse }, shade: 0.8, gait: 3.4 }, fresh.x, fresh.y, now); Object.assign(h, { yaw: f.yaw, z: f.z, walked: fresh.walked, pace: fresh.pace, loose: true }) }
       alive.add(id)
       const gx = mix(was.x, f.x, a), gy = mix(was.y, f.y, a), gz = mix(was.z, f.z, a), turn = was.yaw + fps.turnTo(was.yaw, f.yaw) * a
+      if (off) { const k = c.fell ? Math.min(1, (now - c.fell) / 420) : 1; return pose(c, gx, gy, gz + 0.8 * (1 - k * k), turn, now, dt, { act: 'knockback', at: c.fell ? Math.min(1, (now - c.fell) / 800) : 1 }) }
       if (f.mode === 'broken') return pose(c, gx, gy, gz, turn, now, dt, f.id % 3 ? { act: 'knockback', at: c.fell ? (now - c.fell) / 800 : 1 } : { down: c.fell ? 0.12 + Math.min(0.88, (now - c.fell) / 1300) : 1 })
       const windup = f.mode === 'windup', shoots = kind.role === 'shoot', k = windup ? 1 - Math.max(0, f.until - s.t - a) / kind.windup : 0, since = (now - c.struck) / 1000
       if (f.mode === 'charge') c.charged = true; else if (c.charged) { c.charged = false; c.struck = now }
       const after = (from, to, long) => since < long ? from + (to - from) * since / long : null
       let act = {}
+      if (rider) { const at = windup ? k * 0.3 : after(0.32, 0.95, 0.55); if (at !== null) act = { swing: at } }
       // A blow starts with the warning and lands when the rules say so.
       if (kind.role === 'rush') { const at = windup ? 0.06 + k * 0.26 : after(0.34, 0.85, 0.5); if (at !== null) act = { act: 'dagger-stab', at, upper: c.pace > 0.3 } }
       if (kind.role === 'lob') { const at = windup ? 0.04 + k * 0.34 : after(0.42, 0.85, 0.5); if (at !== null) act = { act: 'overhead', at } }
@@ -231,6 +257,13 @@ export async function painter(host, sight, rim, look, quality) {
       // A lit fuse, a glint on the gun: every attack can be seen coming.
       if (windup) { const end = c.person.muzzle(); if (end) fx.glint(local(end), calm ? k * 0.7 : k) }
     })
+    // The sheriff's own horse: where it stands, or right under the eye.
+    const horse = run.at.door !== null ? null : p.ride ? { x: atX, y: atY, yaw: (from.ride ?? p.ride).yaw + fps.turnTo((from.ride ?? p.ride).yaw, p.ride.yaw) * a } : horseOf(run)
+    if (horse) {
+      const hx = horse.x + Math.cos(horse.yaw) * AHEAD, hy = horse.y + Math.sin(horse.yaw) * AHEAD, c = member('h0', MINE, hx, hy, now), z = p.ride ? mix(o.z, p.z, a) - 0.05 : fps.floorAt(world.map, horse.x, horse.y)
+      alive.add('h0')
+      pose(c, hx, hy, z, horse.yaw, now, dt, { glance: p.ride || calm ? 0 : Math.sin(now / 2300) * 0.5 })
+    }
     const ducked = hiding(run), around = [...people(run), ...ducked]
     around.forEach((who, i) => {
       const id = 'p' + who.id, c = resident(who, around, now), far = Math.hypot(x - who.x, y - who.y), to = Math.atan2(y - who.y, x - who.x)
@@ -248,11 +281,11 @@ export async function painter(host, sight, rim, look, quality) {
     })
     for (const [id, c] of crew) if (!alive.has(id)) {
       c.gone ??= now
-      const k = (now - c.gone) / 1300
+      const rides = c.loose || c.look.horse, k = (now - c.gone) / (rides ? 5000 : 1300)
       if (k > 1 || id[0] === 'p' || c.fell) { c.person.dispose(); crew.delete(id); continue }
-      const away = Math.atan2(c.y - y, c.x - x)
-      pose(c, c.x + Math.cos(away) * dt * 3.4, c.y + Math.sin(away) * dt * 3.4, c.z, away, now, dt, {})
-      c.person.root.scale.setScalar((c.look.size ?? 1) * (1 - Math.max(0, k - 0.7) / 0.3))
+      if (rides) { const [bx, by, turned] = bolt(c, world.map.walls, world.map.width, dt); pose(c, bx, by, c.z, turned, now, dt, {}) }
+      else { const away = Math.atan2(c.y - y, c.x - x); pose(c, c.x + Math.cos(away) * dt * 3.4, c.y + Math.sin(away) * dt * 3.4, c.z, away, now, dt, {}) }
+      c.person.root.scale.setScalar((c.look.size ?? 1) * (1 - Math.max(0, k - (rides ? 0.9 : 0.7)) / (rides ? 0.1 : 0.3)))
     }
 
     // A ring under whoever has not been searched yet.
@@ -305,9 +338,11 @@ export async function painter(host, sight, rim, look, quality) {
     grip.position.set((tall ? -0.06 : 0) + sway, -(1 - rise) * 0.3 - (p.reload ? 0.12 : 0) - Math.abs(sway) * 0.6, kick * 0.07).multiplyScalar(scale * 0.5)
     // On the run the gun is down and across.
     grip.position.y -= rush * 0.05 * scale; grip.position.x -= rush * 0.03 * scale
+    // In the saddle it is held to the side, clear of the horse's neck.
+    grip.position.x += side * (tall ? 0.028 : 0.066)
     grip.rotation.set(kick * 0.16 + (p.reload ? -0.42 : 0) - rush * 0.3, (tall ? 0.02 : 0.05) + rush * 0.55, 0)
     // The boot comes up from below, and is gone in under half a second.
-    const boot = p.boot === undefined || p.hp <= 0 ? 1 : (s.t + a - p.boot) / 26
+    const boot = p.boot === undefined || p.hp <= 0 || p.ride ? 1 : (s.t + a - p.boot) / 26
     leg.root.visible = boot < 1
     if (boot < 1) {
       leg.root.position.set(x + Math.cos(yaw) * 0.16, eyeZ - 1.08, y + Math.sin(yaw) * 0.16); leg.root.rotation.y = HALF - yaw
@@ -369,6 +404,8 @@ export async function painter(host, sight, rim, look, quality) {
     const letters = Math.max(9, Math.min(15, frame.width / 42))
     if (street) for (const d of region.doors) if (d.name !== 'House' && d.id !== run.job?.id) sign(d.name, d.hatch ? d.spot.x : d.tile[0] * 2 + 1, d.hatch ? d.spot.y + 2 : d.tile[1] * 2 + 1, '#f6e8c8', letters)
     if (!street) for (const t of thingsHere(run)) if (seen(t.x, t.y)) { if (t.kind === 'stairs') sign(t.to > run.at.level ? '▼' : '▲', t.x, t.y, '#ffd76a', letters * 1.3); if (t.kind === 'out') sign('Out', t.x, t.y, '#f6e8c8', letters) }
+    const horse = s.player.ride ? null : horseOf(run)
+    if (horse) sign('Horse', horse.x, horse.y, '#ffdf9a', letters)
     if (spot && seen(spot.x, spot.y)) sign('◆', spot.x, spot.y, '#ffb52e', letters * 1.6)
     m.save()
     m.translate(s.player.x * k, s.player.y * k); m.rotate(s.player.yaw)
@@ -401,7 +438,7 @@ export async function painter(host, sight, rim, look, quality) {
     ready: run => !busy && shown === keyOf(run),
     /** The same place in another look or quality. Both at once are one piece of work. */
     async dress(run, look, quality) {
-      busy = look; shown = ''
+      busy = look; shown = ''; saddled = false
       try { folk.restyle(drawn(look)); fx.restyle(!!STYLES[look][1].art); await Promise.all([view.restyle(STYLES[look][1]), view.setQuality(quality), folk.setQuality(detail(quality))]); await (everybody = warm().then(settle)) } finally { busy = null }
       await this.show(run)
     },
@@ -421,6 +458,7 @@ export async function painter(host, sight, rim, look, quality) {
         // The graphics chip gets ready behind the curtain too, or the first steps in a new place stand still.
         await view.prepare()
         shown = key
+        stable()
       } finally { busy = null }
     },
     talk(id) { talking = id },

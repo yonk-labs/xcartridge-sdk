@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.39 by `node tools/sdk/api-docs.mjs`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.40 by `node tools/sdk/api-docs.mjs`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
 [contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [rts](#rts) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
@@ -546,6 +546,7 @@ Types: `Body`, `PlatformerConfig`, `PlatformerState`, `PlatformerWorld`, `Status
 | `coverNow(world, s)` | The worst answer of all who are awake and shoot, for the screen: `open` as soon as one of them has a clear line. |
 | `coverSpot(world, s, at, from, options)` | The nearest good place to hide from `from`: something low stands between, so that the height `down` is hidden there and the height `up` is not. |
 | `createState(world, seed, carry?)` | A new game on a map. |
+| `dismount(world, s)` | Gets the player off, on the left if there is room, and says where the horse stands now. |
 | `explore(world)` | Walks a whole map the way a player can: through open floor, up steps, and through locked doors once their key is reached. |
 | `eyes(world, p)` | Where the player's eyes are. |
 | `facing(angle)` | The step of length 1 in the direction of an angle. |
@@ -553,21 +554,24 @@ Types: `Body`, `PlatformerConfig`, `PlatformerState`, `PlatformerWorld`, `Status
 | `foeInCover(world, s, f)` | Whether a foe is down behind something low: the player sees where it would stand, but shots do not reach the middle of it. |
 | `foeKind(world, foe)` | What a foe can do right now, with its phase applied. |
 | `hiddenSpot(world, s, min?, max?)` | A free spot from `min` to `max` steps of walking away that the player cannot see, or null. |
+| `horseRoom(world, s, at)` | Whether a horse has room to stand there. |
 | `inMark(world, s, mark, body)` | True when the middle of a body is inside a floor mark, at about its height, with no wall between. |
 | `lieRoom(world, s, yaw, at?)` | Where the legs of somebody who lies here with their eyes to `yaw` have the most room: how far to turn them from straight behind, and how far it is free that way, up to 2. |
 | `makeMap(source)` | Reads a map from rows of text. |
 | `makeWorld(world)` | Checks a game's data and puts it together. |
 | `mapMoved(world, s)` | Whether the map has changed under a saved state: it has another size or other doors, or somebody stands in a wall now. |
+| `mount(world, s, at)` | Puts the player on a horse that stands at `at`, whatever they did before. |
 | `shotBlocked(world, s)` | Whether something low right in front stops the player's own shot, which would pass if they stood up. |
 | `slide(world, s, b, dx, dy, radius)` | Moves a body and slides it along whatever it meets. |
 | `solid(world, s, cell)` | True when a wall or a door that is not fully open fills the cell. |
 | `stanceSign(document?)` | A small sign that shows how the player stands and whether they are covered. |
-| `stature(world, p)` | How tall the player is now and how high the eyes are: less while kneeling, least while lying down. |
+| `stature(world, p)` | How tall the player is now and how high the eyes are: less while kneeling, least while lying down, most on a horse. |
 | `step(world, s, input?)` | Moves the game on by one tick. |
 | `trace(world, s, from, to)` | Follows a straight line through walls, shut doors and floors, and says where it stops. |
 | `turnTo(from, to)` | The shortest turn from one angle to another, from -PI to PI. |
 | `walkField(world, s, x, y)` | Steps from every cell to the one at x, y, going round walls, shut doors and floors too high to climb. |
 | `walkStep(world, s, field, x, y)` | The direction to walk from x, y down a `walkField`, or null when it is reached or there is no way. |
+| `wideSpot(world, x, y, least?)` | The nearest place to x, y with room for a horse. |
 
 Types: `FloorMark`, `FoeKind`, `FoeMode`, `Foe`, `FpsEvent`, `FpsInput`, `FpsMap`, `FpsState`, `Gun`, `Hit`, `ItemKind`, `Mark`, `Player`, `Point`, `Role`, `Shot`, `Stats`, `Thing`, `World`
 

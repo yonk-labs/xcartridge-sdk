@@ -1,6 +1,6 @@
 // Plays Dry Creek like a person with some practice: sees a foe, needs a moment, aims a little off, steps aside, drinks
 // when hurt, buys gear with what it earns, then goes where the marker points. It knows what the screen shows and the map.
-// Styles: 'decent', 'new' is slow to react, aims worse and never dodges a bullet, 'bare' never buys anything, 'main' skips the extra jobs. It stands alone, because it also runs in the page.
+// Styles: 'decent', 'new' is slow to react, aims worse and never dodges a bullet, 'bare' never buys anything, 'main' skips the extra jobs, 'ride' takes the horse wherever it is far. It stands alone, because it also runs in the page.
 import { changeLooks, titleLooks } from './looks.mjs'
 import { takeOver } from './two-tabs.mjs'
 export function player(fps, rules, run, memo, style = 'decent') {
@@ -60,6 +60,10 @@ export function player(fps, rules, run, memo, style = 'decent') {
       goal = more ? { ...down, use: 'leave' } : { ...(out_ ?? up), use: 'leave' }
     }
   }
+  // The horse, when the walk is long or there are foes about. It goes as far as the door.
+  const horse = style.startsWith('ride') && s.t >= (memo.afoot ?? 0) && rules.horseOf(run)
+  // Once chosen it stays chosen, or it would dither between a body and the horse.
+  if (horse && (memo.horse || cost(horse) < 30 && (alive.length || goal && cost(goal) > cost(horse) + 14))) { memo.horse = true; goal = { x: horse.x, y: horse.y, id: 'horse', use: 'mount' } } else memo.horse = false
   if (goal?.any && offer && offer.kind !== 'board' && offer.kind !== 'talk' && Math.hypot(offer.x - goal.x, offer.y - goal.y) < 0.6 || goal?.use && offer?.kind === goal.use && (offer.id === goal.id || goal.use === 'chest' || goal.use === 'search') && !out.buy) out.use = !(memo.used > s.t - 20)
   if (out.use) memo.used = s.t
   const step = goal && fps.walkStep(world, plan, way(goal), p.x, p.y)
@@ -103,11 +107,13 @@ export function player(fps, rules, run, memo, style = 'decent') {
       }
     }
   }
+  let warned = false
   for (const m of s.marks) {
     if (s.t - m.born < (raw ? 34 : 20) || !fps.inMark(world, s, { ...m, r: m.r + 0.35 }, p)) continue
     const lx = m.x2 - m.x, ly = m.y2 - m.y, at = lx || ly ? Math.max(0, Math.min(1, ((p.x - m.x) * lx + (p.y - m.y) * ly) / (lx * lx + ly * ly))) : 0
     const ax = p.x - m.x - lx * at, ay = p.y - m.y - ly * at
     if (Math.hypot(ax, ay) > 0.1) go(ax, ay); else go(-ly || 1, lx || 0)
+    warned = true
   }
   for (const b of s.shots) {
     // Two bullets in five are noticed too late.
@@ -120,15 +126,25 @@ export function player(fps, rules, run, memo, style = 'decent') {
   if (memo.stuck > 25) { const a = memo.seed * 7 + s.t / 20; go(Math.cos(a), Math.sin(a)); if (memo.stuck > 50) memo.stuck = 0 }
   memo.x = p.x; memo.y = p.y
   if (out.buy) go(0, 0), out.wx = out.wy = 0
-  out.crouch = out.kneel !== !!p.duck
+  // In the saddle the stick is the reins: turn to where you want to go, slower for a sharp turn. The eyes stay on the target.
+  if (p.ride) {
+    let hx = out.wx, hy = out.wy
+    if (!warned && !target && goal) { let x = p.x, y = p.y; for (let i = 0; i < 5; i++) { const next = fps.walkStep(world, plan, way(goal), x, y); if (!next) break; x += next.x; y += next.y } hx = x - p.x; hy = y - p.y }
+    const off = fps.turnTo(p.ride.yaw, Math.atan2(hy, hx)), slow = goal && !target && far(goal) < 2.5
+    out.reins = hx || hy ? { x: Math.max(-1, Math.min(1, off * 1.7)), y: Math.abs(off) > 1.3 ? 0.25 : Math.abs(off) > 0.5 || slow ? 0.45 : 1, run: !target && !slow && Math.abs(off) < 0.3 && far(goal ?? p) > 9 } : { x: 0, y: 0 }
+  }
+  // Between two crates there may be room for a walker and not for a horse. Then it gets off and walks for a while.
+  if (!p.ride || !memo.rode || Math.hypot(p.x - memo.rode.x, p.y - memo.rode.y) > 0.4 || s.t < memo.rode.t) memo.rode = { x: p.x, y: p.y, t: s.t }
+  else if (s.t - memo.rode.t > 100 && offer?.kind === 'off') { out.use = true; memo.afoot = s.t + 900 }
+  out.crouch = !p.ride && out.kneel !== !!p.duck
   out.turn = Math.max(-0.075, Math.min(0.075, fps.turnTo(p.yaw, face) * 0.2))
   out.look = Math.max(-0.05, Math.min(0.05, (rise - p.pitch) * 0.2))
   return out
 }
 /** The same as the whole numbers a `go` command carries. */
 export function keys(out, yaw, guns, aid) {
-  const c = Math.cos(yaw), s = Math.sin(yaw), y = out.wx * c + out.wy * s, x = out.wy * c - out.wx * s
-  return [Math.round(x * 100), Math.round(y * 100), Math.round(out.turn * 1e4), Math.round(out.look * 1e4), (out.fire ? 1 : 0) | (out.reload ? 2 : 0) | (out.use ? 4 : 0) | (out.drink ? 8 : 0) | (out.crouch ? 32 : 0), guns.indexOf(out.gun), aid]
+  const c = Math.cos(yaw), s = Math.sin(yaw), y = out.reins ? out.reins.y : out.wx * c + out.wy * s, x = out.reins ? out.reins.x : out.wy * c - out.wx * s
+  return [Math.round(x * 100), Math.round(y * 100), Math.round(out.turn * 1e4), Math.round(out.look * 1e4), (out.fire ? 1 : 0) | (out.reload ? 2 : 0) | (out.use ? 4 : 0) | (out.drink ? 8 : 0) | (out.reins?.run ? 16 : 0) | (out.crouch ? 32 : 0), guns.indexOf(out.gun), aid]
 }
 
 /** For `change`: the player and one foe who shoots, with something low between them and room for both. */
@@ -312,6 +328,22 @@ export default async ({ page, context, url, width, height, shot, layout, assert 
   }
   const at = name => `rules.nameAt(s.run) === '${name}'`
   await jump('09-street-fight', { until: `${at('street')} && s.run.ambush && s.run.fps.foes.some(f => f.mode === 'windup')` })
+  // Riders in the same fight, one of them about to shoot.
+  await jump('09-riders', { until: `${at('street')} && s.run.ambush && s.run.fps.foes.some(f => f.kind === 'rider' && f.mode === 'windup' && f.sees && Math.hypot(f.x - s.run.fps.player.x, f.y - s.run.fps.player.y) < 9)`, change: "const p = s.run.fps.player, f = s.run.fps.foes.find(f => f.kind === 'rider' && f.mode === 'windup'); p.hp = 100; p.yaw = fps.bearing(f.x - p.x, f.y - p.y); p.pitch = 0" })
+  // On the horse: the stick is the reins, the other thumb looks and shoots, a reload goes on in the saddle, and the button gets off.
+  await jump('09-horse', { until: `${at('street')} && s.run.step === 2 && !s.run.ambush && s.run.horse && !rules.trouble(s.run)`, change: "const p = s.run.fps.player, h = s.run.horse, side = [1, -1].map(n => ({ x: h.x - n * Math.sin(h.yaw) * 1.1, y: h.y + n * Math.cos(h.yaw) * 1.1 })).find(o => !rules.worldOf(s.run).map.walls[Math.floor(o.y) * rules.worldOf(s.run).map.width + Math.floor(o.x)]); Object.assign(p, side, { yaw: h.yaw, pitch: 0, hp: 100 }); s.run.bodies = []" })
+  assert.equal(await page.locator('#offer').textContent(), 'Get on your horse')
+  await page.locator('#offer').tap(); await page.waitForFunction(() => window.dryCreek.view().run.fps.player.ride); await hint('to ride'); await page.waitForTimeout(600); await check('09-in-the-saddle')
+  assert.ok(await page.locator('#dodge').isHidden() && await page.locator('#crouch').isHidden(), 'nobody ducks or dodges on a horse')
+  const mounted = (await view()).run.fps.player
+  await put(1, stick.x, stick.y); await put(1, stick.x + 6, stick.y - 90); await page.waitForTimeout(1300)
+  await put(2, rest.x, rest.y); for (let i = 1; i <= 10; i++) await put(2, rest.x + i * 6, rest.y); await put(3, button.x, button.y); await page.waitForTimeout(150); await shot('09-gallop'); await lift(3); await lift(2)
+  const rode = (await view()).run.fps.player
+  assert.ok(Math.hypot(rode.x - mounted.x, rode.y - mounted.y) > 5 && rode.ride.pace > 0.03, 'the stick rides: ' + JSON.stringify([mounted.x, mounted.y, rode.x, rode.y, rode.ride]))
+  assert.ok(rode.clip.revolver < mounted.clip.revolver || rode.reload, 'and the gun fires from the saddle')
+  await liftAll(); await page.waitForTimeout(900); await page.locator('#pause').tap(); await screen('paused'); await saved(); const saddle = (await view()).run; await open(); assert.deepEqual((await view()).run, saddle, 'a reload goes on in the saddle')
+  await page.locator('#play').tap(); await screen('play'); await page.waitForTimeout(300); assert.equal(await page.locator('#offer').textContent(), 'Get off'); await page.locator('#offer').tap()
+  await page.waitForFunction(() => !window.dryCreek.view().run.fps.player.ride && window.dryCreek.view().run.horse); await page.waitForTimeout(500); await check('09-off-again')
   // Behind something low, with somebody who hides as well. Kneel, lie, up on the knees, fire over it, and beat them.
   await jump('09-cover', { until: HIDDEN, change: COVER })
   const sign = word => page.waitForFunction(w => document.querySelector('.stance').dataset.cover === w, word, { timeout: 9000, polling: 30 }), low = n => page.waitForFunction(n => window.dryCreek.view().run.fps.player.low === n, n)

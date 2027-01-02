@@ -323,7 +323,7 @@ export function makeRound(map: PlayMap, stops: (Point & { wait: number; look?: P
     const next = stops[(i + 1) % stops.length], way = walkWay(map, stop, next)
     if (!way.length) throw Error(`A round cannot get from ${stop.x},${stop.y} to ${next.x},${next.y}`)
     const far = [0]
-    for (let k = 1; k < way.length; k++) far.push(far[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].y - way[k - 1].y))
+    for (let k = 1; k < way.length; k++) { const x = way[k].x - way[k - 1].x, y = way[k].y - way[k - 1].y; far.push(far[k - 1] + Math.sqrt(x * x + y * y)) }
     legs.push({ from: time, to: time + stop.wait, way: [way[0]], far: [0], stop: i, yaw: stop.look ? Math.atan2(stop.look.y - stop.y, stop.look.x - stop.x) : null })
     time += stop.wait
     legs.push({ from: time, to: time + far[far.length - 1] / speed, way, far, stop: -1, yaw: null })

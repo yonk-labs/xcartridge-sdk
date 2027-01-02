@@ -25,15 +25,15 @@ export const jobs = places.makeJobs({ sorts: SORTS, write({ sort, danger, name }
   return { leader, job, goal, pay: 20 + danger * 15 + SORTS[sort].extra + (job === 'strongbox' ? 0 : 5) }
 } })
 
-/** Who waits on one floor, the one nearest to the way in first. An empty list for a place that has nothing to do with it. */
+/** Who waits on one floor, the one nearest to the way in first, and riders after everybody on foot. An empty list for a place that has nothing to do with it. */
 export function gangOf(job, level, at) {
   const heart = jobs.heart(job, level), street = at.door === null
   if (street ? !SORTS[job.sort].town : at.door !== heart.door) return []
   const d = places.dice(job.seed + (street ? 99 : at.level) * 31), deep = at.door === heart.door && at.level === heart.level
   const floor = street ? null : places.placeAt(level, at.door, at.level), small = floor && floor.width * floor.height < 700
-  const kinds = ['knife', 'gunman', 'gunman', 'knife', ...job.danger > 1 ? ['bomber'] : []], count = (small ? 2 : 4) + job.danger * (small ? 1 : 2)
+  const kinds = ['knife', 'gunman', 'gunman', 'knife', ...job.danger > 1 ? ['bomber'] : []], riders = street ? Math.ceil(job.danger / 2) : 0, count = (small ? 2 : 4) + job.danger * (small ? 1 : 2) - riders
   const list = Array.from({ length: count }, () => d.pick(kinds))
   if (job.danger > 2 && !deep || job.danger > 3) list.push('bruiser')
   if (deep && job.job === 'wanted') list.push('leader')
-  return list
+  return [...list, ...Array(riders).fill('rider')]
 }

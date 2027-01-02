@@ -59,6 +59,8 @@ h1 { margin-bottom: auto; margin-top: 3vh; font-size: clamp(3.4rem, 15vw, 7.4rem
 #offer { position: fixed; left: 50%; bottom: max(24%, 128px); transform: translateX(-50%); max-width: min(60vw, 24em); background: var(--gold); touch-action: none }
 #offer:active { transform: translate(-50%, 2px) }
 #offer.shut { background: #cbb894; font-weight: 600 }
+/* The way down from the horse: low, so it does not cover his head. For a thumb it is where the button to duck was. */
+#offer.off { bottom: max(14px, env(safe-area-inset-bottom)) }
 #hands { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none }
 #hands button { pointer-events: auto }
 /* The player chose the stick for the right thumb. */
@@ -123,6 +125,10 @@ h2 { font-size: 1.6rem; line-height: 1.1 }
   /* Leave room beside the prompt for first aid and weapons on either hand. */
   #offer { bottom: 34%; left: calc(50% - 32px); max-width: calc(100vw - 180px); overflow-wrap: anywhere }
   .lefty #offer { left: calc(50% + 32px) }
+}
+@media (hover: none) and (min-height: 481px), (pointer: coarse) and (min-height: 481px) {
+  #offer.off { bottom: max(14px, env(safe-area-inset-bottom)); left: auto; right: calc(max(12px, env(safe-area-inset-right)) + 10px + 104px * var(--touch, 1)); transform: none; min-height: 62px }
+  .lefty #offer.off { right: auto; left: calc(max(12px, env(safe-area-inset-left)) + 10px + 104px * var(--touch, 1)) }
 }
 /* A phone on its side: less height, so two columns and smaller gaps. */
 @media (max-height: 480px) {

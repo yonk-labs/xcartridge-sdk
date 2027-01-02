@@ -30,12 +30,18 @@ const strum = (list, gap, level) => context => {
   return buffer
 }
 
+const hooves = (beats, level) => render(beats.at(-1) + 0.12, t => beats.reduce((sum, at, i) => t < at ? sum : sum + (tone(t - at, 310 - i * 40) * 0.6 + tone(t - at, 142) * 0.7 + (Math.random() - 0.5) * 0.5) * Math.exp(-(t - at) * 62) * level, 0))
+/** High, shaking, and falling away. */
+const whinny = (seconds, level) => { let turn = 0; return render(seconds, t => { const k = t / seconds; turn += (980 - 520 * k + 70 * Math.sin(TAU * 13 * t)) / RATE; return saw(turn, 1) * 0.5 * (0.55 + 0.45 * Math.sin(TAU * 13 * t)) * Math.min(1, t * 18) * (1 - k) * level }) }
+
 const CLIPS = {
   revolver: both(hiss(0.32, 0.45, 15, 1.5), slide(190, 45, 0.2, 0.7)), shotgun: both(hiss(0.55, 0.28, 9, 2.1), slide(120, 34, 0.35, 0.9)), rifle: both(hiss(0.7, 0.55, 9, 1.4), slide(260, 50, 0.25, 0.8)), dynamite: hiss(0.3, 0.12, 9, 0.7),
   foe: both(hiss(0.25, 0.35, 17, 0.9), slide(150, 50, 0.15, 0.4)), hit: both(hiss(0.08, 0.35, 50, 0.7), slide(210, 90, 0.08, 0.5)), break: both(hiss(0.3, 0.12, 12, 1), slide(170, 60, 0.35, 0.4)), burst: both(hiss(1.1, 0.09, 4, 2.4), slide(90, 26, 0.8, 0.9)),
   hurt: slide(210, 120, 0.2, 0.6), die: slide(240, 45, 1, 0.5), pick: notes([1319, 1760], 0.05, 0.1), empty: clang(1500, 0.05, 70, 0.2), reload: notes([900, 760, 1020], 0.2, 0.06), windup: clang(2100, 0.08, 45, 0.16),
   door: both(hiss(0.35, 0.12, 9, 0.6), slide(95, 160, 0.4, 0.16, saw)), shut: both(clang(320, 0.12, 30, 0.3), hiss(0.1, 0.2, 30, 0.5)), wake: notes([330, 392], 0.06, 0.14), phase: both(clang(110, 1.4, 2.6, 0.4), hiss(0.7, 0.15, 5, 0.9)),
   drink: notes([392, 440, 523], 0.08, 0.1), buy: notes([1175, 1568, 2093], 0.06, 0.09), chest: both(slide(130, 210, 0.3, 0.2, saw), notes([784, 1047], 0.12, 0.09)), step: hiss(0.07, 0.16, 45, 0.5), kick: hiss(0.16, 0.2, 20, 0.7), cloth: hiss(0.13, 0.09, 22, 0.8), thud: both(hiss(0.09, 0.3, 40, 0.8), slide(150, 70, 0.09, 0.5)), pin: slide(1900, 800, 0.16, 0.12), dodge: hiss(0.22, 0.14, 13, 0.6), search: both(hiss(0.28, 0.3, 11, 0.4), notes([988, 1319], 0.09, 0.09)),
+  // Hooves: a hollow knock with a little dirt in it. One for a walk, two for a trot, three for a gallop.
+  hoof: hooves([0], 0.4), trot: hooves([0, 0.13], 0.42), gallop: hooves([0, 0.075, 0.17], 0.5), whinny: whinny(0.95, 0.22), mount: both(hooves([0.16, 0.3], 0.35), hiss(0.2, 0.09, 14, 0.7)), dismount: both(hooves([0.1], 0.2), hiss(0.16, 0.09, 20, 0.8)), ram: both(hiss(0.14, 0.25, 26, 1), slide(130, 55, 0.16, 0.7)),
   talk: strum([220, 294], 0.08, 0.2), taken: strum([196, 247, 294, 392], 0.07, 0.24), clear: strum([247, 330, 392, 494, 659], 0.11, 0.28), won: strum([196, 247, 294, 392, 494, 587, 784], 0.13, 0.3), again: strum([330, 262, 220], 0.2, 0.24),
 }
 // A slow walk on one guitar: a low string on the beat, a few high notes that leave room, and wind behind it.

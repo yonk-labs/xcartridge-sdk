@@ -234,7 +234,9 @@ test('every contract is a place that works: same poster, same level, and a way t
     expect(gang.length).toBeGreaterThan(1)
     // Jobs of another kind with the same seed must not share a level.
     if (!whole) expect(map.kind, job.id).toBe(job.ask.kind)
-    expect(gang.at(-1) === 'leader', job.goal).toBe(job.job === 'wanted')
+    // The one who matters is the last of those on foot. Riders come after him, and only on a street.
+    expect(gang.filter((k: string) => k !== 'rider').at(-1) === 'leader', job.goal).toBe(job.job === 'wanted')
+    expect(gang.filter((k: string) => k === 'rider').length).toBe(heart.door === null ? Math.ceil(danger / 2) : 0)
     expect(places.spread(map, at, 1, 4.5).length, job.goal + ' has room for the one who matters').toBe(1)
     expect(job.pay).toBeGreaterThan(30)
     kinds.add(sort + job.job)
@@ -323,3 +325,78 @@ test('those who shoot fight from behind things, and kneeling or lying all the ti
     expect([down, low.run.over ?? 'still at it']).not.toEqual([down, 'won'])
   }
 }, 120000)
+
+// ---- On horseback ----
+/** On the street with the saloon done and no ambush: the horse is there. */
+const withHorse = (seed = 1) => { const s = begin(seed, 'normal', true); return leave(s) }
+const saved = (s: any) => R.town.decode(JSON.parse(JSON.stringify(s)))
+const at = (s: any, o: { x: number; y: number }) => Math.hypot(s.run.fps.player.x - o.x, s.run.fps.player.y - o.y)
+/** Open ground in the main street, with four free squares on every side. */
+const OPEN = () => { const s = withHorse(), w = R.worldOf(s.run), { map } = w; for (let c = map.width * 30; c < map.width * 44; c++) { const o = { x: c % map.width + 0.5, y: Math.floor(c / map.width) + 0.5 }; if (o.x > 5 && o.x < map.width - 5 && Array.from({ length: 81 }, (_, i) => c + (i % 9) - 4 + (Math.floor(i / 9) - 4) * map.width).every(k => !map.walls[k])) return o } throw Error('no open ground') }
+const RIDE = [0, 100, 0, 0, 0, -1, 0], GALLOP = [0, 100, 0, 0, 16, -1, 0]
+const go = (s: any, args: number[], ticks: number) => { for (let i = 0; i < ticks; i++) s = send(s, 'go', args); return s }
+
+test('the horse comes with the quiet saloon, stands by the office, and is got on and off with the button for doors', () => {
+  let s = begin(); expect([R.horseOf(s.run), s.run.horse]).toEqual([null, null])
+  s = withHorse(); expect(at(s, s.run.horse)).toBeGreaterThan(1.3); expect(at(s, s.run.horse)).toBeLessThan(5); const { x, y } = OPEN(); s.run.horse = { x, y, yaw: 0 }
+  s = send(stand(s, { x: x - 1.2, y }), 'go', STILL); expect(R.offer(s.run)).toMatchObject({ kind: 'mount', text: 'Get on your horse' })
+  s = send(s, 'go', USE); expect(s.run.fps.player.ride).toBeTruthy(); expect([at(s, { x, y }), R.horseOf(s.run)]).toEqual([0, null])
+  s = go(s, GALLOP, 30); expect(R.offer(saved(s).run)).toMatchObject({ kind: 'off', text: 'Get off' }); const was = { ...s.run.fps.player }
+  s = send(s, 'go', USE); expect(s.run.fps.player.ride).toBeUndefined(); expect(at(s, s.run.horse)).toBeCloseTo(0.79, 1); expect(Math.hypot(s.run.horse.x - was.x, s.run.horse.y - was.y)).toBeLessThan(0.3)
+})
+test('a ride to a door: the horse waits outside, clear of whoever comes out, and stays there', () => {
+  let s = withHorse(); s = send(stand(s, s.run.horse), 'go', USE); const shop = R.doorNamed('General Store').spot
+  // As near to the door as a horse gets.
+  const beside = Array.from({ length: 200 }, (_, i) => ({ x: shop.x + (i % 20 - 10) / 6, y: shop.y + (Math.floor(i / 20) - 5) / 3, yaw: 0 })).filter(q => fps.horseRoom(R.worldOf(s.run), s.run.fps, q)).sort((a, b) => Math.hypot(a.x - shop.x, a.y - shop.y) - Math.hypot(b.x - shop.x, b.y - shop.y))[0]
+  Object.assign(s.run.fps.player, { x: beside.x, y: beside.y }); s.run.fps.player.ride.yaw = 0; expect(R.offer(s.run)).toMatchObject({ kind: 'enter', text: 'Enter: General Store' })
+  s = send(s, 'go', USE); expect([R.nameAt(s.run), s.run.fps.player.ride, R.horseOf(s.run)]).toEqual(['General Store', undefined, null]); const left = { ...s.run.horse }; expect(Math.hypot(left.x - shop.x, left.y - shop.y)).toBeLessThan(2)
+  s = saved(leave(s)); expect(R.nameAt(s.run)).toBe('street'); expect(at(s, s.run.horse)).toBeGreaterThan(1.2); expect(at(s, s.run.horse)).toBeLessThan(4); expect(fps.horseRoom(R.worldOf(s.run), s.run.fps, s.run.horse)).toBe(true)
+  const there = { ...s.run.horse }; s = leave(enter(s, 'Bank')); expect(s.run.horse).toEqual(there)
+})
+test('the coach takes the horse along, and a fall leaves it where it was', () => {
+  let s = withHorse(); s.run.job = { seed: 7922, sort: 'showdown', danger: 3, done: false }; s = send(stand(s, s.run.horse), 'go', USE); s = send(stand(s, R.coachSpot), 'go', USE)
+  expect([s.run.away, s.run.fps.player.ride]).toEqual([true, undefined]); expect(at(s, s.run.horse)).toBeLessThan(5); expect(s.run.fps.foes.filter((f: any) => f.kind === 'rider').length).toBe(0)
+  s = send(stand(s, s.run.horse), 'go', USE); s = go(s, RIDE, 50); s.run.fps.player.ride.pace = 0; const p = { ...s.run.fps.player }; s.run.fps.player.hp = 1; s.run.fps.shots = [{ x: p.x + 1, y: p.y, z: 1.6, vx: -0.2, vy: 0, vz: 0, by: 'gunman', mine: false, damage: 9, splash: 0, life: 50 }]
+  s = go(s, STILL, 20); expect([s.run.falls, s.run.wait > 0]).toEqual([1, true]); s = saved(go(saved(s), STILL, R.KNOCKED)); expect([s.run.fps.player.ride, s.run.fps.player.hp]).toEqual([undefined, 100]); expect(Math.hypot(s.run.horse.x - p.x, s.run.horse.y - p.y)).toBeLessThan(2.5)
+})
+test('a horse that stands in the way never blocks it', () => {
+  let s = withHorse(); const h = { ...OPEN(), yaw: 0 }; s.run.horse = h
+  for (const [x, y, to] of [[h.x - 2, h.y, 0], [h.x + 2.5, h.y, Math.PI], [h.x + 0.4, h.y - 2, Math.PI / 2], [h.x, h.y + 2, -Math.PI / 2]]) { stand(s, { x, y }); s.run.fps.player.yaw = to; s = go(s, RIDE, 75); expect((s.run.fps.player.x - h.x) * Math.cos(to) + (s.run.fps.player.y - h.y) * Math.sin(to), `from ${x}, ${y}`).toBeGreaterThan(1) }
+})
+test('the horse walks behind townsfolk and never runs into them, and turns are still free', () => {
+  let s = withHorse(); s = send(stand(s, s.run.horse), 'go', USE); const who = R.people(s.run)[0], p = s.run.fps.player
+  Object.assign(p, { x: who.x - 3, y: who.y }); p.ride.yaw = p.yaw = 0; if (!fps.horseRoom(R.worldOf(s.run), s.run.fps, { x: p.x, y: p.y, yaw: 0 })) return
+  let least = 9; for (let i = 0; i < 90; i++) { s = send(s, 'go', GALLOP); const w = R.people(s.run)[0]; if (w.x > s.run.fps.player.x) least = Math.min(least, at(s, w)) } expect(s.run.fps.player.ride.pace).toBeLessThan(0.05); expect(least).toBeGreaterThan(0.9)
+})
+test('the ambush: five on foot, then two riders from around a corner, and it ends when all seven are down', () => {
+  const ambush = (seed = 3) => { const s = enter(begin(seed), 'Saloon'); s.run.step = 2; s.run.fps.foes = []; s.run.cleared = [`${R.doorNamed('Saloon').id}/0`]; return leave(s) }, riders = (s: any) => s.run.fps.foes.filter((f: any) => f.kind === 'rider')
+  let s = ambush(); expect([s.run.ambush, s.run.fps.foes.length, riders(s).length]).toEqual([true, 5, 0])
+  s = play(s, { seed: 3 }, q => riders(q).length > 0, 20000); expect(riders(s).map((f: any) => f.id)).toEqual([6, 7]); expect(s.run.fps.foes.filter((f: any) => f.kind !== 'rider' && f.mode !== 'broken').length).toBeLessThan(2)
+  const p = s.run.fps.player, w = R.worldOf(s.run); for (const f of riders(s)) { expect(at(s, f)).toBeGreaterThan(13); expect(fps.clearLine(w, s.run.fps, { ...p, z: p.z + 1.5 }, { ...f, z: f.z + 1.5 })).toBe(false) }
+  // A reload in between brings nobody twice.
+  s = play(saved(s), { seed: 3 }, q => !q.run.ambush, 20000); expect([s.run.ambush, s.run.beaten.filter((k: string) => k.startsWith('street')).length, s.run.cleared.includes('street/0')]).toEqual([false, 7, true])
+  // A save from before there were riders has seven on foot, three of them down. It ends with the seventh.
+  const old = JSON.parse(JSON.stringify(ambush())); old.run.fps.foes = [3, 4, 5, 6].map((n, i) => ({ ...old.run.fps.foes[i], id: n + 1, hp: 1 })); old.run.fps.nextId = 8; old.run.beaten = ['street/0/0', 'street/0/1', 'street/0/2']; delete old.run.horse
+  let o = R.town.decode(old); expect(o.run.horse).toBeTruthy()
+  o = play(o, { seed: 3 }, q => !q.run.ambush, 9000); expect([o.run.ambush, riders(o).length, o.run.beaten.length]).toEqual([false, 0, 7])
+})
+test('a showdown from before there were riders can always be won: nobody who is down hides the one it is about', () => {
+  for (const danger of [1, 2, 3, 4, 5]) { let s = withHorse(); s.run.job = { seed: 7922, sort: 'showdown', danger, done: false }; s = send(stand(s, R.coachSpot), 'go', USE); expect(s.run.away).toBe(true)
+    // The old list was longer, so somebody else may have stood in the place the leader has now. Then the player falls.
+    const foot = s.run.fps.foes.length; s.run.beaten.push(...Array.from({ length: foot + 2 }, (_, i) => `${R.jobOf(s.run).id}:street/0/${i}`)); s.run.fps.foes = s.run.fps.foes.slice(-1); s.run.fps.player.hp = 1
+    const p = s.run.fps.player; s.run.fps.shots = [{ x: p.x + 1, y: p.y, z: p.z + 0.9, vx: -0.2, vy: 0, vz: 0, by: 'gunman', mine: false, damage: 9, splash: 0, life: 50 }]; s = go(s, STILL, 20); expect(s.run.wait).toBeGreaterThan(0); s = go(s, STILL, R.KNOCKED + 1)
+    expect(s.run.fps.foes.map((f: any) => f.kind), 'danger ' + danger).toContain('leader') }
+})
+test('a door that stays shut in a fight never keeps anybody in the saddle', () => {
+  let s = withHorse(); s = send(stand(s, s.run.horse), 'go', USE); const shop = R.doorNamed('General Store').spot; Object.assign(s.run.fps.player, { x: shop.x, y: shop.y }); fps.addFoe(R.worldOf(s.run), s.run.fps, 'gunman', shop.x + 6, shop.y, true)
+  expect(R.offer(s.run).kind).toBe('off')
+})
+test('a save in the street opens with the horse just where it was left', () => {
+  let s = withHorse(); const { x, y } = OPEN(); s.run.horse = { x, y, yaw: 0 }; s = send(stand(s, { x: x - 1.2, y }), 'go', USE); expect(s.run.fps.player.ride).toBeTruthy()
+  s = send(go(s, STILL, 30), 'go', USE); expect(s.run.fps.player.ride).toBeUndefined(); expect(at(s, s.run.horse)).toBeLessThan(1.2); expect(R.town.decode(JSON.parse(JSON.stringify(s))).run.horse).toEqual(s.run.horse)
+})
+test('a save with a horse in a wall gets it back by the office, and a broken one is refused', () => {
+  const s = withHorse(), lost = JSON.parse(JSON.stringify(s)); lost.run.horse = { x: 1, y: 1, yaw: 0 }; expect(R.town.decode(lost).run.horse).toEqual(s.run.horse)
+  for (const horse of [{ x: 1 }, 5, { x: 1, y: NaN, yaw: 0 }]) expect(() => R.town.decode({ ...JSON.parse(JSON.stringify(s)), run: { ...JSON.parse(JSON.stringify(s.run)), horse, at: { door: R.doorNamed('Bank').id, level: 0 } } })).toThrow()
+  const riding = send(stand(withHorse(), s.run.horse), 'go', USE); Object.assign(riding.run.fps.player, { x: 1, y: 1 }); const back = R.town.decode(JSON.parse(JSON.stringify(riding))); expect([back.run.fps.player.ride, !!back.run.horse]).toEqual([undefined, true])
+})

@@ -76,19 +76,89 @@ function arrive(run, spot) {
   const world = worldOf(run), carry = old ? { hp: old.hp, guns: old.guns, gun: old.gun, ammo: old.ammo, clip: old.clip, aid: old.aid } : {}
   const s = run.fps = fps.createState(world, run.seed + run.moves++ * 7919, { ...carry, yaw: places.TURN_YAW[spot.turn] })
   Object.assign(s.player, { x: spot.x, y: spot.y })
-  const list = [...gang(run)], least = run.at.door !== null ? 4.5 : run.away ? 14 : 9
+  const all = gang(run), list = all.filter(kind => FOES[kind].role !== 'ride'), least = run.at.door !== null ? 4.5 : run.away ? 14 : 9
   // On the street they come from around the corner. Inside they are where the room puts them.
   const squares = spread(run, spot.door === null ? run.away ? regionOf(run).start : spot : placeStart(run), list.length, least)
   // A tiny room may not have a square for everybody. The one who matters is last in the list, and always gets the farthest.
   list.splice(0, list.length - squares.length)
   squares.forEach((c, i) => {
-    if (run.beaten.includes(`${here(run)}/${i}`)) return
+    // With the leader down the job is done, so he is never one of those. In a save from before there were riders his place in the list was another.
+    if (run.beaten.includes(`${here(run)}/${i}`) && list[i] !== 'leader') return
     const f = fps.addFoe(world, s, list[i], c.x, c.y, spot.door === null && !run.away)
     f.id = i + 1
     // Whoever comes in gets a moment to look around, and then one gun after the other.
     f.ready = FIRST + i * 32
   })
-  s.nextId = list.length + 1
+  s.nextId = all.length + 1
+  sendRiders(run)
+  hitch(run)
+}
+
+/** Riders come when no more than one is left on foot: all at once would be too many to keep an eye on. They come from around a corner,
+ *  and only where there is room for a horse. */
+function sendRiders(run) {
+  const s = run.fps, world = worldOf(run), all = gang(run), feet = all.filter(kind => FOES[kind].role !== 'ride').length, { x, y } = s.player
+  const due = all.slice(feet).map((kind, i) => ({ kind, id: feet + i + 1 })).filter(({ id }) => !s.foes.some(f => f.id === id) && !run.beaten.includes(`${here(run)}/${id - 1}`))
+  if (!due.length || s.foes.filter(f => f.mode !== 'broken').length > 1) return
+  const spots = [14, 18, 22, 26, 30, 34, 38].map(least => fps.wideSpot(world, x, y, least)).filter(Boolean), chest = at => ({ x: at.x, y: at.y, z: fps.floorAt(world.map, at.x, at.y) + 1.5 })
+  const hidden = spots.filter(at => !fps.clearLine(world, s, chest({ x, y }), chest(at))), from = hidden.length ? hidden : spots.slice(-1)
+  const came = from.length ? due.map(({ kind, id }, i) => {
+    const at = from[i % from.length], f = fps.addFoe(world, s, kind, at.x, at.y, true)
+    f.id = id
+    f.ready = s.t + 60 + i * 90
+    s.nextId = Math.max(s.nextId, id + 1)
+  }) : []
+  if (came.length) run.events.push({ type: 'riders', n: came.length })
+}
+
+// ---- The sheriff's horse ----
+/** Where the horse stands on this map, or null: it comes with step 2, it waits outside, and nobody gets on a horse they sit on. */
+export const horseOf = run => (run.step >= 2 && run.at.door === null && !run.fps.player.ride && run.horse) || null
+/** The place `n` squares ahead of a horse. */
+const along = (at, n) => { const way = fps.facing(at.yaw); return { ...at, x: at.x + way.x * n, y: at.y + way.y * n } }
+/** Makes sure the horse stands somewhere on this street: where it was left, else by the office, or by the coach in another town. */
+function hitch(run) {
+  if (run.step < 2 || run.at.door !== null || run.fps.player.ride) return
+  const world = worldOf(run), s = run.fps, p = s.player, home = run.away ? regionOf(run).start : goalSpot('Sheriff')
+  // With its head to the longest free way.
+  const face = at => {
+    const free = yaw => { let n = 0; while (n < 9 && fps.horseRoom(world, s, along({ ...at, yaw }, n))) n++; return n }
+    return { ...at, yaw: places.TURN_YAW.map(yaw => [free(yaw), yaw]).sort((a, b) => b[0] - a[0])[0][1] }
+  }
+  const left = run.horse && fps.horseRoom(world, s, run.horse) ? run.horse : null, usual = left ? null : fps.wideSpot(world, home.x, home.y, 2.5), at = left ?? (usual && face(usual))
+  // Never on top of whoever comes out of a door: it takes a few steps ahead or back.
+  const clear = at => [at, along(at, PLAYER.mount.nose)].every(q => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 > 1.6)
+  run.horse = at && ([0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2, -2.5, 2.5, -3, 3].map(n => along(at, n)).find(at => clear(at) && fps.horseRoom(world, s, at)) ?? at)
+}
+/** Gets off, and the horse waits there. False when there is no room. */
+function getOff(run) {
+  const at = fps.dismount(worldOf(run), run.fps)
+  if (at) run.horse = at
+  return !!at
+}
+/** Off the horse whether there is room or not, because the player is about to be somewhere else. */
+function leaveHorse(run) {
+  const p = run.fps.player
+  if (!p.ride || getOff(run)) return
+  run.horse = { x: p.x, y: p.y, yaw: p.ride.yaw }
+  delete p.ride
+}
+/** A horse that stands there steers whoever walks into it round its side. It never holds them up, or a horse left in an alley would shut it. */
+function roundHorse(run) {
+  const at = horseOf(run), p = run.fps.player, { radius, nose } = PLAYER.mount, speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy)
+  if (!at || speed < 0.01) return
+  const [far, x, y] = [at, along(at, nose)].map(q => [p.x - q.x, p.y - q.y]).map(([x, y]) => [Math.sqrt(x * x + y * y), x, y]).sort((a, b) => a[0] - b[0])[0]
+  const much = Math.min(0.045, radius + PLAYER.radius - far) * (p.vx * y - p.vy * x < 0 ? -1 : 1) / speed
+  if (far < radius + PLAYER.radius) fps.slide(worldOf(run), run.fps, p, -p.vy * much, p.vx * much, PLAYER.radius)
+}
+/** The horse walks when somebody is in front of it, and stops when they are close. */
+function mindFolk(run, input) {
+  const p = run.fps.player, way = fps.facing(p.ride.yaw)
+  for (const w of people(run)) {
+    const x = w.x - p.x, y = w.y - p.y, far = Math.sqrt(x * x + y * y)
+    if (far < 3.5 && x * way.x + y * way.y > 0) input = { ...input, run: false, y: Math.min(input.y, far < 1.7 ? 0 : 0.4) }
+  }
+  return input
 }
 /** Ticks before the first of a gang may attack. */
 const FIRST = 70
@@ -99,7 +169,7 @@ function wayIn(run) {
   return door === null ? run.away ? region.start : goalSpot('Sheriff') : up ? { door, level, x: up.stand.x + 0.5, y: up.stand.y + 0.5, turn: 0 } : places.enterPlace(region, door)
 }
 /** A newer version may have moved a wall onto somebody in an old save. Then this place starts again from its way in, and the pack stays. */
-const resettle = run => { if (fps.mapMoved(worldOf(run), run.fps)) arrive(run, wayIn(run)) }
+const resettle = run => { if (fps.mapMoved(worldOf(run), run.fps)) { leaveHorse(run); arrive(run, wayIn(run)) } else if (!run.horse || !fps.horseRoom(worldOf(run), run.fps, run.horse)) hitch(run) }
 /** Wakes up where this place begins, patched up, for the price of the doctor. Those who were beaten stay beaten, so every
  *  fight can be won in the end. On Hard they get back up, until the eighth fall in one place. */
 function wake(run) {
@@ -108,6 +178,7 @@ function wake(run) {
   if (back) run.beaten = run.beaten.filter(id => !id.startsWith(here(run) + '/'))
   p.ammo.cash = Math.max(0, p.ammo.cash - BILL)
   run.tries++
+  leaveHorse(run)
   p.hp = worldOf(run).player.hp
   arrive(run, wayIn(run))
   run.events.push({ type: 'again', back })
@@ -183,7 +254,8 @@ export const SAFE = (() => {
 /** What the player could do right here, nearest first, or null. */
 export function offer(run) {
   if (run.wait || run.over) return null
-  const p = run.fps.player, list = [], add = (o, reach) => { const far = Math.hypot(o.x - p.x, o.y - p.y); if (far < reach) list.push({ ...o, far: far / reach }) }
+  // From the saddle everything is a little further away.
+  const p = run.fps.player, list = [], add = (o, near) => { const far = Math.hypot(o.x - p.x, o.y - p.y), reach = near + (p.ride ? 0.6 : 0); if (far < reach) list.push({ ...o, far: far / reach }) }
   const region = regionOf(run), job = jobOf(run), done = run.job?.done
   for (const t of thingsHere(run)) {
     if (t.kind === 'door' || t.kind === 'hatch') {
@@ -201,11 +273,15 @@ export function offer(run) {
     // Chests belong to the gang. The ones in people's homes and in the shops stay shut.
     if (t.kind === 'chest' && !run.opened.includes(t.id) && (run.at.door === job?.id || !run.away && ['Abandoned Mine', 'Cave', 'Jail'].includes(nameAt(run)))) add({ kind: 'chest', id: t.id, x: t.x, y: t.y, text: 'Open the chest' }, 1.5)
   }
+  const horse = horseOf(run)
+  if (horse) add({ kind: 'mount', id: 'horse', x: horse.x, y: horse.y, text: 'Get on your horse' }, 1.7)
   for (const b of run.bodies) add({ kind: 'search', id: 'body-' + b.id, x: b.x, y: b.y, text: 'Search the body' }, 1.5)
-  for (const who of people(run)) add({ kind: 'talk', id: who.id, shop: !!who.shop, x: who.x, y: who.y, text: (who.shop ? 'Shop: ' : 'Talk: ') + who.name }, who.reach ?? 2.7)
+  // From the saddle there is always a way down, so nobody is talked to up there.
+  if (!p.ride) for (const who of people(run)) add({ kind: 'talk', id: who.id, shop: !!who.shop, x: who.x, y: who.y, text: (who.shop ? 'Shop: ' : 'Talk: ') + who.name }, who.reach ?? 2.7)
   // The nearest one, but a chest or a body goes first: one press and it is done. Then the keeper, also when a customer stands closer.
   const first = o => o.kind === 'chest' || o.kind === 'search' ? 2 : o.shop ? 1 : 0
-  return list.sort((a, b) => first(b) - first(a) || a.far - b.far)[0] ?? null
+  const best = list.sort((a, b) => first(b) - first(a) || a.far - b.far)[0] ?? null
+  return p.ride && (!best || best.shut) ? { kind: 'off', id: 'horse', x: p.x, y: p.y, far: 0, text: 'Get off' } : best
 }
 
 /** What a body has on it. It depends on who it was and where, not on luck, so nobody gains by trying again. */
@@ -219,6 +295,7 @@ function use(run) {
   if (!o) return
   if (o.kind === 'enter') {
     if (o.shut) return void run.events.push({ type: 'shut', text: o.text })
+    leaveHorse(run)
     arrive(run, places.enterPlace(regionOf(run), o.id))
     run.events.push({ type: 'enter', name: nameAt(run) })
   } else if (o.kind === 'leave') {
@@ -229,8 +306,15 @@ function use(run) {
     arrive(run, spot)
     run.events.push({ type: 'enter', name: nameAt(run) })
     if (run.ambush) run.events.push({ type: 'ambush' })
+  } else if (o.kind === 'mount') {
+    if (!fps.mount(worldOf(run), run.fps, run.horse)) run.events.push({ type: 'shut', text: 'No room to get on' })
+  } else if (o.kind === 'off') {
+    if (!getOff(run)) run.events.push({ type: 'shut', text: 'No room to get off here' })
   } else if (o.kind === 'ride') {
     const out = !run.away
+    // It trots along behind the coach, and stands beside it on the other end.
+    leaveHorse(run)
+    run.horse = null
     run.at = { door: null, level: 0 }
     run.away = out
     if (!out) drop(run)
@@ -246,6 +330,7 @@ function use(run) {
     gain(run, kind)
     run.events.push({ type: 'chest', kind })
   } else if (o.kind === 'search') {
+    if (run.fps.player.ride) getOff(run)
     const body = run.bodies.find(b => 'body-' + b.id === o.id), found = pockets(run, body)
     run.bodies = run.bodies.filter(b => b !== body)
     for (const kind of found) gain(run, kind)
@@ -335,7 +420,8 @@ export function advance(run, input) {
   const world = worldOf(run), s = run.fps, p = s.player
   if (input.drink) drink(run)
   const fighting = trouble(run)
-  fps.step(world, s, input)
+  fps.step(world, s, p.ride ? mindFolk(run, input) : input)
+  roundHorse(run)
   let died = false
   for (const e of [...s.events]) {
     if (e.type === 'die') { died = true; continue }
@@ -349,6 +435,7 @@ export function advance(run, input) {
       if (f.kind === 'harrow') { run.step = 4; s.foes = s.foes.filter(o => o.mode === 'broken'); s.shots = []; s.marks = []; run.events.push({ type: 'harrow' }) }
     }
   }
+  if (s.events.some(e => e.type === 'break')) sendRiders(run)
   // Those who fell stay until somebody has searched them, so a long fight does not fill the save.
   if (s.foes.length > 14) s.foes = s.foes.filter(f => f.mode !== 'broken' || run.bodies.some(b => b.id === f.id))
   if (fighting && !trouble(run)) clear(run)
@@ -400,7 +487,7 @@ export const stars = run => 1 + (extras(run).length ? 0 : 1) + (run.falls <= 3 ?
 const whole = (n, max = 1e9) => Number.isSafeInteger(n) && n >= 0 && n <= max
 const check = (ok, what) => { if (!ok) throw Error('Broken save: ' + what) }
 export function newRun(mode, seed, free = false) {
-  const run = { mode, seed, t: 0, at: null, fps: null, step: 0, vest: false, quick: false, work: 0, locker: {}, bodies: [], ambush: false, beaten: [], cleared: [], opened: [], falls: 0, stopped: 0, moves: 0, jobs: 0, tries: 0, job: null, away: false, wait: 0, over: null, events: [] }
+  const run = { mode, seed, t: 0, at: null, fps: null, step: 0, vest: false, quick: false, work: 0, locker: {}, bodies: [], ambush: false, beaten: [], cleared: [], opened: [], falls: 0, stopped: 0, moves: 0, jobs: 0, tries: 0, job: null, away: false, horse: null, wait: 0, over: null, events: [] }
   arrive(run, home.start)
   // Straight to the contract board: the town is quiet, and the sheriff has a little to start with.
   if (free) {
@@ -421,6 +508,7 @@ function checkRun(r) {
   check([r.beaten, r.cleared, r.opened].every(l => Array.isArray(l) && l.length < 500 && l.every(id => typeof id === 'string' && id.length < 60)), 'lists')
   check(r.locker && Object.entries(r.locker).every(([id, n]) => Object.hasOwn(LOCKER, id) && whole(n, LOCKER[id])), 'locker')
   check(Array.isArray(r.bodies) && r.bodies.length < 60 && r.bodies.every(b => b && whole(b.id) && Object.hasOwn(DROPS, b.kind) && Number.isFinite(b.x) && Number.isFinite(b.y)), 'bodies')
+  check(r.horse === null || r.horse && [r.horse.x, r.horse.y, r.horse.yaw].every(Number.isFinite), 'horse')
   if (r.job !== null) check(jobs.valid(r.job) && typeof r.job.done === 'boolean', 'job')
   check(!r.away || SORTS[r.job?.sort]?.town, 'away')
   const region = regionOf(r)
@@ -460,8 +548,8 @@ export const town = {
   project: s => s,
   decode(s) {
     check(s && whole(s.seed, 2 ** 32) && whole(s.games) && s.best && Object.entries(s.best).every(([mode, t]) => Object.hasOwn(MODES, mode) && whole(t)), 'progress')
-    // Saves from before there was a locker, or a body to search.
-    if (s.run) { s.run.locker ??= {}; s.run.bodies ??= [] }
+    // Saves from before there was a locker, a body to search, or a horse.
+    if (s.run) { s.run.locker ??= {}; s.run.bodies ??= []; s.run.horse ??= null }
     if (s.run) try { resettle(s.run) } catch { /* Broken in another way, and the check says how. */ }
     if (s.run !== null) checkRun(s.run)
     return s

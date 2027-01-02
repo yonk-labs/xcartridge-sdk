@@ -74,7 +74,7 @@ console.log(state.foes[0].mode, heard.has('door'), heard.has('reload')) // => br
 
   `stature(world, player)` is how tall the player is now, and where the eyes are: put the camera there. The events are `dodge`, `dodged` when something
   went past, and `kick`.
-- **Foe roles** are `rush`, `shoot`, `lob` and `brute`. Each stands in `windup`
+- **Foe roles** are `rush`, `shoot`, `lob`, `brute` and `ride`, on horseback. Each stands in `windup`
   before it hits. Show that. A boss is a foe with `phases`.
 - **`state.marks`** are the areas a burst or a charge will hit. Draw them from the
   tick they appear. Someone who leaves in time is never hit.
@@ -130,6 +130,48 @@ console.log(hidden, coverNow(world, state)) // => true low
 - **Give a foe in cover a longer `windup`,** and make it longer than `peek`. It is the time the foe is up and can be hit, and the time the player has to get
   their head down again. Fire in between, duck when they aim: that is the rhythm.
 - **Not everybody should hide.** Shooters do, runners and brutes don't. Two who hide and one who runs in is a fight. Five who hide is a siege.
+
+### On horseback
+
+A horse you can ride and riders who come at you, for any game with streets or open ground. The stick becomes the reins. Looking and shooting stay free,
+so the player can ride one way and fire the other.
+
+```js
+import { addFoe, createState, dismount, makeMap, makeWorld, mount, step, wideSpot } from '@xcartridge/fps'
+
+const rows = ['#'.repeat(40), ...Array.from({ length: 12 }, (_, y) => '#' + (y === 6 ? 's' : '.') + '.'.repeat(37) + '#'), '#'.repeat(40)]
+const world = makeWorld({
+  map: makeMap({ rows, legend: { '#': { wall: 'brick' }, s: { thing: 'start' } } }), items: {},
+  guns: { revolver: { damage: 17, wait: 20 } },
+  player: { tall: 1.5, eye: 1.4, mount: { speed: 0.1, run: 1.55, gain: 0.0035, turn: 0.035, tall: 2.05, eye: 1.98, radius: 0.42, nose: 0.8, ram: { damage: 15, push: 1.5 } } },
+  foes: { outrider: { role: 'ride', hp: 34, damage: 10, speed: 0.125, turn: 0.045, radius: 0.42, tall: 2.05, range: 14, keep: 2.6, windup: 48, rest: 84, shotSpeed: 0.21 } },
+})
+const state = createState(world, 7), horse = { x: 4, y: 7, yaw: 0 }
+mount(world, state, horse)
+for (let tick = 0; tick < 120; tick++) step(world, state, { y: 1, run: true })
+console.log(state.player.x > 15) // => true
+const left = dismount(world, state) // where the horse stands now: keep it in your save
+console.log(left.x > 15) // => true
+const far = wideSpot(world, state.player.x, state.player.y, 14)
+addFoe(world, state, 'outrider', far.x, far.y, true)
+```
+
+| Setting | What it does |
+| --- | --- |
+| `mount` in `player` | `speed` at a trot, `run` for a gallop, `gain` per tick until it gets there, `turn` per tick. `tall` and `eye` are those of the rider. `nose` is how far the chest is ahead of the saddle |
+| `ram` in `mount` | Whoever on foot is ridden into at a gallop is hurt and thrown aside, with the event `ram`. Without it the horse stops at people |
+| `role: 'ride'` on a foe | Gallops past at the distance `keep`, fires on the way, turns round and comes again. `turn` is how tightly it turns |
+
+- **You keep the horse.** The rules know a horse only while somebody sits on it. Where it waits is yours to save and to draw. `horseRoom(world, state, at)`
+  says whether it fits there, and `mount` returns false when it does not.
+- **Nobody hurts a horse.** Only the rider can be hit. Let the horse run off when they fall.
+- **Riders need room:** three cells of flat, open ground across. They never leave it, so an alley is safe from them. `wideSpot` finds the nearest such
+  place, or one at least so far away, and returns null where a map has none.
+- **A horse that stands around must never block the way.** Steer walkers round it. In a narrow street a solid horse shuts the player in.
+- **Let riders come late.** Two of them beside a whole gang were too much for beginners in our tests, however weakly they shot: they draw the fire, and
+  everybody else lives longer. As a second wave, in the place of two on foot, they left the difficulty where it was.
+- **A warning helps.** Play hooves before a rider can be seen.
+- **Turning makes some people queasy.** Turn the view with the horse at a steady pace, keep the bobbing small, and leave it out with reduced motion.
 
 ### Controls
 

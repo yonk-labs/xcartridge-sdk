@@ -24,6 +24,8 @@ export const FOES = {
   gunman: { ...man, name: 'Gunman', role: 'shoot', hp: 42, damage: 13, speed: 0.034, range: 14, keep: 6.5, windup: 48, rest: 78, spread: 44, shotSpeed: 0.21, sway: 0.06, cover: { tall: 0.9, stay: 480 } },
   bomber: { ...man, name: 'Powder man', role: 'lob', hp: 44, damage: 28, speed: 0.03, range: 12, keep: 7, windup: 44, rest: 88, spread: 30, area: 1.5, flight: 60, over: true },
   bruiser: { ...man, name: 'Big Amos', role: 'brute', hp: 150, damage: 30, speed: 0.034, radius: 0.38, tall: 1.62, range: 7, windup: 58, rest: 70, shotSpeed: 0.19, area: 0.55 },
+  // On horseback. He gallops past, shoots as he comes, turns round and comes again. Only on wide ground, so an alley is safe from him.
+  rider: { ...man, name: 'Outrider', role: 'ride', hp: 34, damage: 10, speed: 0.125, turn: 0.045, radius: 0.42, tall: 2.05, sight: 18, range: 14, keep: 2.6, windup: 48, rest: 84, spread: 40, shotSpeed: 0.21, sway: 0.06 },
   leader: { ...man, name: 'The wanted man', role: 'shoot', hp: 170, damage: 13, speed: 0.04, range: 15, keep: 6.5, windup: 36, rest: 52, spread: 26, shotSpeed: 0.21, count: 2, sway: 0.05, cover: { tall: 0.9, stay: 260 },
     phases: [{ below: 0.5, count: 3, rest: 46 }] },
   harrow: { ...man, name: 'Cole Harrow', role: 'shoot', hp: 420, damage: 13, speed: 0.04, range: 16, keep: 7, windup: 40, rest: 60, shotSpeed: 0.19, count: 3, sight: 18,
@@ -32,10 +34,12 @@ export const FOES = {
 /** Money is a store like any other, so picking it up needs no code of its own. */
 export const ITEMS = { coins: { ammo: { cash: 3 } }, wallet: { ammo: { cash: 8 } }, purse: { ammo: { cash: 20 } }, tonic: { ammo: { tonic: 1 } }, shells: { ammo: { shell: 6 } }, rounds: { ammo: { round: 8 } } }
 /** What is in the pockets of whoever fell. One in three has something more on them, see `pockets` in the rules. */
-export const DROPS = { knife: 'coins', gunman: 'coins', bomber: 'wallet', bruiser: 'purse', leader: 'purse', harrow: 'purse' }
+export const DROPS = { knife: 'coins', gunman: 'coins', bomber: 'wallet', bruiser: 'purse', leader: 'purse', harrow: 'purse', rider: 'wallet' }
 
 export const PLAYER = { hp: 100, speed: 0.062, radius: 0.27, tall: 1.5, eye: 1.42, step: 0.3, guns: ['revolver'], ammo: { cash: 0, tonic: 0 }, most: { cash: 9999, tonic: 3, shell: 40, round: 40, dynamite: 6 },
-  run: 1.55, crouch: { tall: 0.95, eye: 0.82, speed: 0.5, peek: 40 }, prone: { tall: 0.36, eye: 0.3, speed: 0.2, rise: 30 }, dodge: { ticks: 16, safe: 10, speed: 0.15, rest: 42 }, kick: { damage: 12, reach: 1.1, push: 1.5, wait: 38 } }
+  run: 1.55, crouch: { tall: 0.95, eye: 0.82, speed: 0.5, peek: 40 }, prone: { tall: 0.36, eye: 0.3, speed: 0.2, rise: 30 }, dodge: { ticks: 16, safe: 10, speed: 0.15, rest: 42 }, kick: { damage: 12, reach: 1.1, push: 1.5, wait: 38 },
+  // The sheriff's horse: a trot, and a gallop half as fast again.
+  mount: { speed: 0.1, run: 1.55, gain: 0.0035, turn: 0.035, tall: 2.05, eye: 1.98, radius: 0.42, nose: 0.8, ram: { damage: 15, push: 1.5 } } }
 export const VEST = 40, TONIC = 55, BILL = 5
 /** What fits in the locker at the office. It holds more than anybody can carry. */
 export const LOCKER = { tonic: 12, shell: 120, round: 120, dynamite: 18 }
@@ -62,7 +66,8 @@ export const SHOPS = {
 /** Who waits where. The first of a list stands nearest to the door. A list per floor. */
 export const GANGS = {
   Saloon: [['gunman', 'knife', 'gunman', 'knife', 'gunman']],
-  street: [['gunman', 'knife', 'gunman', 'knife', 'bomber', 'gunman', 'knife']],
+  // Riders always come last in a list. Saves count who was beaten by place in it.
+  street: [['gunman', 'knife', 'gunman', 'knife', 'bomber', 'rider', 'rider']],
   Jail: [['gunman', 'knife', 'gunman', 'knife', 'gunman', 'bomber', 'knife', 'bruiser']],
   Bank: [['knife', 'gunman', 'bomber', 'gunman', 'knife', 'gunman', 'gunman']],
   Cave: [['gunman', 'knife', 'gunman', 'knife', 'bomber'], ['bomber', 'gunman', 'knife', 'gunman', 'knife', 'bruiser']],
@@ -86,7 +91,7 @@ export const EXTRAS = { Bank: `The bank is being robbed. Pays $${PAY.Bank}`, Cav
 export const JUNE = [
   ['You are the new sheriff? Good. I am June, the deputy. The only one left.', 'Cole Harrow\'s gang has the saloon, the jail and the old mine. Folks are scared to go outside.', 'Here is $25. The general store has tonics and the blacksmith has a shotgun. Then clear out the saloon.'],
   ['The saloon first. There are five of them in there.', 'Stay by the door and use the tables. They cannot shoot through wood.'],
-  ['You did it! But Harrow answered. His men took the jail while you were busy.', 'The jailer had the key to the mine gate. Get it back.'],
+  ['You did it! But Harrow answered. His men took the jail while you were busy.', 'The jailer had the key to the mine gate. Get it back.', 'And take the buckskin outside. He was the old sheriff\'s horse. Now he is yours.'],
   ['That key opens the mine, in the far corner of town. Harrow is at the bottom.', 'Do not go in with empty pockets. Tonics, Sheriff. Buy tonics.'],
   ['Is it true? Harrow is done?', 'Listen to that. Doors opening, all down the street. That is you, Sheriff.'],
   ['Quiet out there. The board has work from other towns, if you want it.'],

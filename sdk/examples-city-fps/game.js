@@ -133,7 +133,7 @@ function choose(type, args = null) {
   seenTick = game.tick
   save()
 }
-let lesson = null, said = '', until = 0, ended = 0, stopped = 0, spot = null, near = null, asked = 0, fought = false, hid = false, tucked = false, posture = 0
+let lesson = null, said = '', until = 0, ended = 0, stopped = 0, spot = null, near = null, asked = 0, fought = false, hid = false, tucked = false, rode = false, posture = 0
 const play = event => controls.back(() => {
   drawTools()
   fought ||= state.run.stopped > 0
@@ -361,7 +361,7 @@ addEventListener('keydown', e => {
   else if (screen === 'settings') $('settings-back').click()
   else if (screen === 'setup') title()
 })
-const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fire} to fire. {up} {left} {down} {right} to walk, and hold {run} to run. {dodge} dodges, {crouch} ducks, {prone} lies down, {melee} kicks. {use} to open, talk, search and take. {heal} to drink a tonic. 1 to 4 or {next} for guns, {reload} to reload, {bag} for your pack, {map} for the map, {pause} to pause. Settings, Controls changes any of them.', 'mouse') }
+const keyLine = () => { $('keys').textContent = buttons.text('Mouse to look, {fire} to fire. {up} {left} {down} {right} to walk, and hold {run} to run. {dodge} dodges, {crouch} ducks, {prone} lies down, {melee} kicks. {use} to open, talk, search, take, and get on your horse. {heal} to drink a tonic. 1 to 4 or {next} for guns, {reload} to reload, {bag} for your pack, {map} for the map, {pause} to pause. Settings, Controls changes any of them.', 'mouse') }
 keyLine(); buttons.onChange(keyLine)
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => {
@@ -400,6 +400,11 @@ const TEACH = {
   touch: ['Drag on the {lookSide} side to look around.', 'Drag on the {walkSide} side to walk, further to run.', 'Follow the arrow to the sheriff\'s office. Tap the yellow button at a door.'],
   pad: ['Look around with the right stick.', 'Walk with the left stick. {run} runs.', DOORS],
 }
+const SADDLE = {
+  keys: '{up} rides, {left} and {right} turn the horse, {run} gallops. Look and shoot where you like.',
+  touch: 'Push the {walkSide} side to ride, further to gallop, sideways to turn. Look and shoot where you like.',
+  pad: 'The left stick rides and turns the horse, {run} gallops. Look and shoot where you like.',
+}
 const HIDES = 'They hide behind things and come up to shoot. Get round the side, or throw dynamite.'
 const fight = () => controls.device === 'touch' ? 'Hold Fire and drag on it to aim. Duck behind a table, and dodge what you see coming.' : tell('{fire} fires. {crouch} ducks behind tables, {dodge} dodges, {melee} kicks them away.')
 /** Fills in the buttons that work now, on what the player is using. */
@@ -432,6 +437,8 @@ function hud(now) {
   $('tonic').hidden = !tonics
   write($('tonic'), `Tonic ${tonics}`)
   drawTools()
+  // Nobody ducks, dodges or kicks in the saddle.
+  $('crouch').hidden = $('dodge').hidden = !!p.ride
   $('crouch').setAttribute('aria-pressed', !!p.duck && !p.flat)
   // Lying down starts on the knees, so a thumb only finds the button there.
   $('prone').hidden = !p.duck; $('prone').setAttribute('aria-pressed', !!p.flat)
@@ -456,9 +463,9 @@ function hud(now) {
       write($('goal').lastElementChild, g.text + (far > 8 ? ` · ${Math.round(far * 1.2)}\u00a0m` : ''))
     } else write($('goal').lastElementChild, g.text)
     // A kick is only offered to a thumb while somebody is close enough for it.
-    $('melee').hidden = !run.fps.foes.some(f => f.mode !== 'broken' && Math.hypot(f.x - p.x, f.y - p.y) < 1.8)
+    $('melee').hidden = !!p.ride || !run.fps.foes.some(f => f.mode !== 'broken' && Math.hypot(f.x - p.x, f.y - p.y) < 1.8)
     $('offer').hidden = !near
-    if (near) { write($('offer'), near.shut ? near.text : key('use') + near.text); $('offer').classList.toggle('shut', !!near.shut) }
+    if (near) { write($('offer'), near.shut ? near.text : key('use') + near.text); $('offer').classList.toggle('shut', !!near.shut); $('offer').classList.toggle('off', near.kind === 'off') }
     if (!fought && trouble(run)) { fought = true; say(fight(), 6) }
   }
   if (spot) $('goal').style.setProperty('--way', heading - p.yaw + 'rad')
@@ -487,18 +494,25 @@ function happened(now) {
   for (const e of run.fps.events) {
     if (e.type === 'shot') noise.play(e.kind)
     else if (e.type === 'pick') { noise.play('pick'); if (e.kind !== 'coins') say(PICKED[e.kind], 1.6) }
-    else if (e.type === 'attack') { const kind = FOES[e.kind ?? run.fps.foes.find(f => f.id === e.foe)?.kind]; if (kind?.role === 'shoot') noise.play('foe', loud(e)) }
+    else if (e.type === 'attack') { const kind = FOES[e.kind ?? run.fps.foes.find(f => f.id === e.foe)?.kind]; if (kind?.role === 'shoot' || kind?.role === 'ride') noise.play('foe', loud(e)) }
     else if (e.type === 'phase') { noise.play('phase'); if (nameAt(run) === 'Abandoned Mine') say(run.fps.foes.find(f => f.id === e.foe)?.phase === 1 ? 'Harrow throws dynamite now. Watch the ground.' : 'He has his gun out again, and he is angry.', 3.5) }
     else if (e.type === 'die') { noise.play('die'); recorder?.event('fell', { place: place(), by: FOES[e.kind]?.name ?? 'own dynamite', x: Math.floor(p.x), y: Math.floor(p.y) }) }
     else if (e.type === 'windup') { if (now - warned > 90) { warned = now; noise.play('windup', loud(e)) } }
     // What was meant for the player hits what they hide behind.
     else if (e.type === 'spark') { if (FOES[e.kind] && p.duck && Math.hypot(e.x - p.x, e.y - p.y) < 1.7) noise.play('thud') }
-    else noise.play(e.type, loud(e))
+    else {
+      noise.play(e.type, loud(e))
+      if (e.type === 'break' && e.kind === 'rider') noise.play('whinny', loud(e))
+      if (e.type === 'mount' && !rode) { rode = true; say(tell(controls.device === 'touch' ? SADDLE.touch : controls.device === 'pad' ? SADDLE.pad : SADDLE.keys), 8) }
+    }
   }
+  // Riders are heard before they are seen.
+  if (!run.wait && run.fps.t % 24 === 0) { const near = run.fps.foes.filter(f => f.ride && f.mode !== 'broken').map(loud).sort((a, b) => b - a)[0]; if (near > 0.13) noise.play('gallop', near * 0.8) }
   for (const e of run.events) {
     if (e.type === 'enter') { noise.play('door'); save() }
     if (e.type === 'shut') noise.play('shut')
     if (e.type === 'ambush') say('Harrow heard about the saloon. They are coming down the street!', 4)
+    if (e.type === 'riders') { noise.play('whinny', 0.5); say(e.n > 1 ? 'Riders! An alley is too narrow for a horse.' : 'A rider! An alley is too narrow for a horse.', 4) }
     if (e.type === 'again') { noise.play('again'); save(); say(`Patched up for $${BILL}. ` + (e.back ? 'They are all back.' : 'Those you beat stay beaten.'), 4) }
     if (e.type === 'drink') noise.play('drink')
     if (e.type === 'chest') { noise.play('chest'); say(PICKED[e.kind], 2.5) }
@@ -556,7 +570,8 @@ function frame(now) {
     if (screen !== 'play') return
     if (!paint.ready(state.run)) return travel()
     const run = state.run, p = run.fps.player
-    if ((stride += Math.hypot(p.vx, p.vy) * dt * 60) > 1.15) { stride = 0; noise.play('step', 0.5) }
+    const pace = Math.hypot(p.vx, p.vy), gait = !p.ride ? ['step', 1.15, 0.5] : p.fast ? ['gallop', 3.5, 0.6] : pace > 0.06 ? ['trot', 2.1, 0.5] : ['hoof', 0.9, 0.4]
+    if ((stride += pace * dt * 60) > gait[1]) { stride = 0; noise.play(gait[0], gait[2]) }
     if (run.over) { ended = now; controls.clear(); save() } else if (now - lastSave > 5000) { lastSave = now; save() }
   } else if (now - ended > 700) return result()
   hud(now)

@@ -2,6 +2,16 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.40
+
+### Added
+
+- `fps`: horses. `mount` and `dismount` put the player in the saddle and back on foot. The stick becomes the reins, looking and shooting stay free, and
+  a gallop can throw whoever stands in the way aside. `horseRoom` says whether a horse fits somewhere.
+- `fps`: the foe role `ride`, riders who gallop past, fire and come again. They keep to open ground, and `wideSpot` finds some for them.
+- Dry Creek: a horse of your own once the saloon is quiet, which waits where you left it and comes along on the coach. Riders come as a second wave in the
+  ambush and in contracts on a street. Games saved before this go on as they were.
+
 ## 2.0.0-alpha.39
 
 ### Added
