@@ -2,8 +2,8 @@
 // A level changes how fast and how well it thinks. The rules stay the same.
 import { HOUSES, RULES, SQUADS, TECHS } from './data.js'
 import type { HouseKind, SquadKind, TechId } from './data.js'
-import { away, gridOf, length } from './land.js'
-import type { Land } from './land.js'
+import { away, gridOf, length, open, squareOf } from './land.js'
+import type { Land, Rect } from './land.js'
 import { groundwork, has, locked, powerOf, roomOf, seenBy, unfit, unready, untrained } from './battle.js'
 import type { Battle, Command, House, Level, Side, Squad } from './battle.js'
 
@@ -16,7 +16,7 @@ export type Mind = { every: number; crews: number; wave: number; more: number; l
 export const MINDS: Record<Level, Mind> = {
   easy: { every: 12, crews: 3, wave: 22, more: 4, late: 70, match: 0.2, raids: false, pulls: false, learns: false, guard: 1.5 },
   normal: { every: 6, crews: 4, wave: 32, more: 8, late: 42, match: 0.4, raids: false, pulls: true, learns: true, guard: 4 },
-  hard: { every: 2, crews: 7, wave: 46, more: 8, late: 10, match: 1, raids: true, pulls: true, learns: true, guard: 8 },
+  hard: { every: 3, crews: 6, wave: 46, more: 8, late: 10, match: 1, raids: true, pulls: true, learns: true, guard: 8 },
 }
 // What it builds, in this order, and which units it likes more. Tents come by themselves when the army is nearly full. The seed of a battle picks one of these
 // characters, so the same land is not played the same way each time.
@@ -47,6 +47,16 @@ export function think(s: Battle, land: Land, side: number): Ask[] {
   // With too few soldiers for the time of day, soldiers come first.
   const thin = count('barracks') > 0 && strength < Math.min(40, s.tick / hz / 60 * mind.guard)
 
+  // Where its engineers can walk or cut their way to. Worked out only when somebody asks.
+  let ground: Uint8Array | null = null
+  const reached = () => {
+    if (ground) return ground
+    const { code } = gridOf(s, land), line = crews.map(q => squareOf(land, q.x, q.y)); ground = new Uint8Array(code.length); for (const k of line) ground[k] = 1
+    for (let n = 0; n < line.length; n++) for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const x = line[n]! % W + a!, y = Math.floor(line[n]! / W) + b!, k = y * W + x; if (x >= 0 && y >= 0 && x < W && y < land.height && !ground[k] && (code[k] === 2 || open(code[k]!, side))) { ground[k] = 1; line.push(k) } }
+    return ground
+  }
+  const reach = ({ x, y, w, h }: Rect) => { const g = reached(); for (let j = Math.max(0, y - 1); j <= Math.min(land.height - 1, y + h); j++) for (let i = Math.max(0, x - 1); i <= Math.min(W - 1, x + w); i++) if (g[j * W + i]) return true; return false }
+
   // ---- What next? One building at a time. ----
   const want = next()
   function next(): HouseKind | null {
@@ -62,7 +72,7 @@ export function think(s: Battle, land: Land, side: number): Ask[] {
   }
   // An oil field nobody has, the nearest one first, and not next to somebody's guns.
   function field(): [number, number] | undefined {
-    return land.oil.filter(([x, y]) => !v.houses.some(b => b.kind === 'refinery' && away(b, x, y) === 0) && !v.known.some(b => away(b, x, y) < 10)).sort((a, b) => length(a[0] - hx, a[1] - hy) - length(b[0] - hx, b[1] - hy)).find(([x, y]) => length(x - hx, y - hy) < length(x - ex, y - ey) + 6)
+    return land.oil.filter(([x, y]) => !v.houses.some(b => b.kind === 'refinery' && away(b, x, y) === 0) && !v.known.some(b => away(b, x, y) < 10) && reach({ x: x - 1, y: y - 1, w: 3, h: 3 })).sort((a, b) => length(a[0] - hx, a[1] - hy) - length(b[0] - hx, b[1] - hy)).find(([x, y]) => length(x - hx, y - hy) < length(x - ex, y - ey) + 6)
   }
   function site(kind: HouseKind): [number, number] | null {
     const { w, h } = HOUSES[kind]
@@ -76,7 +86,7 @@ export function think(s: Battle, land: Land, side: number): Ask[] {
     let best: [number, number] | null = null, least = Infinity
     for (let y = Math.max(1, Math.floor(cy - 28)); y < Math.min(land.height - h - 1, cy + 28); y++) for (let x = Math.max(1, Math.floor(cx - 30)); x < Math.min(W - w - 1, cx + 30); x++) {
       const d = length(x + w / 2 - cx, y + h / 2 - cy) + (front && v.houses.some(b => b.kind === kind && away(b, x, y) < 5) ? 12 : 0) + (land.oil.some(([a, b]) => x < a + 6 && x + w > a - 5 && y < b + 6 && y + h > b - 4) ? 40 : 0); // that place is for a refinery
-      if (d < least && !unfit(s, land, side, kind, x, y)) { const all = d + groundwork(s, land, kind, x, y).time * 0.5; if (all < least) { least = all; best = [x, y] } }
+      if (d < least && !unfit(s, land, side, kind, x, y) && reach({ x, y, w, h })) { const all = d + groundwork(s, land, kind, x, y).time * 0.5; if (all < least) { least = all; best = [x, y] } }
     }
     return best
   }
@@ -91,7 +101,7 @@ export function think(s: Battle, land: Land, side: number): Ask[] {
       else if (want === 'refinery' && !v.squads.some(q => q.order.do === 'go')) { const f = field(), scout = army.find(q => q.order.do === 'stand') ?? crew[0]; if (f && scout) out.push({ type: 'go', args: { ids: [scout.id], x: f[0], y: f[1] } }) }
     } else if (!locked(s, side, want)?.startsWith('Needs a ')) saving = cost
   }
-  for (const b of sites) if (!crews.some(q => q.order.do === 'build' && q.order.id === b.id)) { const q = crews.filter(c => c.order.do !== 'build').sort((a, c) => away(b, a.x, a.y) - away(b, c.x, c.y))[0]; if (q) out.push({ type: 'help', args: { ids: [q.id], id: b.id } }) }
+  for (const b of sites) if (!crews.some(q => q.order.do === 'build' && q.order.id === b.id)) { const q = crews.filter(c => c.order.do !== 'build').sort((a, c) => away(b, a.x, a.y) - away(b, c.x, c.y))[0]; if (!reach(b) && crews.length) out.push({ type: 'sell', args: { id: b.id } }); else if (q) out.push({ type: 'help', args: { ids: [q.id], id: b.id } }) }
   if (!sites.length && note.level !== 'easy') { const worn = v.houses.find(b => b.done >= 1 && b.hp < HOUSES[b.kind].hp * 0.7 && b.hurt > hz * 8); if (worn && !crews.some(q => q.order.do === 'build')) { const q = crews[0]; if (q) out.push({ type: 'help', args: { ids: [q.id], id: worn.id } }) } }
   function busy(q: Squad) { return q.order.do === 'build' ? 2 : q.carries ? 1 : 0 }
 

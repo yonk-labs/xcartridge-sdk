@@ -2,6 +2,18 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.42
+
+### Changed
+
+- `rts`: the Hard commander runs six squads of engineers instead of seven and decides every three seconds instead of two. In Supply Line
+  players won four to five times less often on two of the three maps than on the third. Now it is about as hard on each. Easy and Normal play as before.
+
+### Fixed
+
+- `rts`: a commander that chose a building site its engineers could not get to built nothing else for the rest of the battle. Now it builds only where they can
+  walk or cut their way to, and sells a site that somebody has shut off.
+
 ## 2.0.0-alpha.41
 
 ### Changed

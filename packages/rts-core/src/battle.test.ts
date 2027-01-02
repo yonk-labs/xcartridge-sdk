@@ -135,6 +135,17 @@ describe('gathering and building', () => {
     const tent = order('tent', 24, 31), bad = order('sandbags', 24, 24); let no = 0; for (let t = 0; t < 60 * RULES.hz; t++) { step(s, land); no += s.events.filter(e => e.tick === s.tick && e.is === 'refused').length }
     expect(tent.done).toBe(1); expect(bad.done).toBe(0); expect(no).toBe(1)
   })
+  it('the computer builds where its engineers can get to, and gives up a site that was closed off', () => {
+    // Left of its command post is good ground, all of it behind cliffs. Right of it there is a little room.
+    const land = field(), W = land.width, ground = land.ground as number[], [hx, hy] = land.starts[1]!
+    for (let y = 0; y < land.height; y++) for (const x of [hx - 20, hx - 5]) ground[y * W + x] = GROUND.shut
+    const s = makeBattle(land, { minds: [null, 'normal'] }), me = s.sides[1]!, mine = () => s.houses.filter(h => h.side === 1), behind = () => mine().filter(h => h.x < hx - 5)
+    s.squads = s.squads.filter(q => q.side === 1 && q.x > hx - 4); me.seen.fill(1); Object.assign(me, { wood: 3000, ore: 3000 })
+    run(s, land, 200); expect(behind()).toEqual([]); expect(mine().filter(h => h.done >= 1).length).toBeGreaterThan(3)
+    // Somebody shuts it out of a site it has begun. It gets its money back and goes on.
+    const site = { ...house(s, land, 1, 'tent', hx - 14, hy), done: 0.1 }, n = mine().length; s.houses[s.houses.length - 1] = site
+    run(s, land, 20); expect(behind()).toEqual([]); run(s, land, 100); expect(mine().length).toBeGreaterThan(n - 1)
+  })
   it('a squad that is shut in cuts its way out', () => {
     const land = field(), W = land.width, ground = land.ground as number[]; for (let y = 24; y <= 28; y++) for (let x = 24; x <= 28; x++) ground[y * W + x] = x > 24 && x < 28 && y > 24 && y < 28 ? GROUND.open : x === 28 && y === 26 ? GROUND.tree : GROUND.shut
     const s = alone(land), q = put(s, land, 0, 'engineers', 26.5, 26.5); s.sides[0]!.seen.fill(1); obey(s, land, { side: 0, type: 'gather', args: { ids: [q.id], at: 20 * W + 5 } }); run(s, land, 120, () => q.x > 29.5 || q.x < 23); expect(q.x > 29.5 || q.x < 23).toBe(true)

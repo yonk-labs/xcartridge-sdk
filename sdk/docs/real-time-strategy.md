@@ -210,8 +210,13 @@ so that one finger can move the map and still draw a box around squads.
   Easy, on every land you ship.
 - **Play each map by itself.** An average over many lands hid one of ours where
   the player ran out of ore after five minutes.
-- **Give the test player human hands,** and slower ones for Easy.
-  Ours beats Easy nine times in ten with an order every nine seconds, Normal
-  seven times with one every three and a half, and Hard twice with one every two.
+- **Test with a crowd.** A few scripted players measure lucky timing: with ours, a
+  commander with five squads of engineers looked ten times as easy as one with
+  six. Give every battle another player, with their own pace, army size and order
+  of building, and play at least 64 on each map. Ours give an order every one and
+  a half to four seconds. They beat Easy nineteen times in twenty, Normal two
+  times in three and Hard about one time in four.
+- **Keep some battles back.** Choose the numbers with one set of seeds and check
+  them with seeds you have not looked at.
 - **Do the same thing with an old save, with time standing still, and with
   everything selected.** That is where orders get lost.
