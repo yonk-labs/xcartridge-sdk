@@ -1,14 +1,14 @@
 // Tries the people in a real browser: poses, feet, blows, guns, colours, crowds, Main Street, sprite sheets, and what is left when they go.
 // And the effects.
 //   node tools/sdk/people-browser.mjs
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
-const work = mkdtempSync(join(tmpdir(), 'people-'))
+const work = mkdtempSync(join(tmpdir(), 'people-')), shots = 'dist/xcartridge-sdk/browser'; mkdirSync(shots, { recursive: true })
 await build({ stdin: { contents: "export * as people from './sdk/people/index.ts'; export { mainstreet } from './sdk/people-mainstreet/index.ts'; export * as sprites from './sdk/sprites/index.ts'; export * as maker from './sdk/sprite-maker/index.ts'; export { flames } from './sdk/people-fire/index.ts'; export { createEffects } from './sdk/places-view/index.ts'; export * as THREE from './sdk/examples-city-fps/three.js'; export { GLTFLoader } from './sdk/examples-city-fps/three.js'", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: join(work, 'page.js'), logLevel: 'error' })
 const type = { '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp' }
 const server = createServer((req, res) => {
@@ -284,6 +284,7 @@ try {
       for (const [name, who, how] of [['regular', { look: 'west-sheriff', seed: 3 }, { directions: 8, height: 96 }], ['cartoon', { look: 'mainstreet-mayor' }, { directions: 4, height: 64, mirror: true }], ['ready', { ready: 'hazmat-zombie' }, { directions: 4, height: 96, style: 'toon', layout: 'grid' }], ['dog', { animal: 'german-shepherd' }, { directions: 4, height: 96 }], ['dragon', { animal: 'ember-dragon' }, { directions: 4, height: 32 }]]) {
         const s = await makeSheets(lib, who, { moves: ['idle', 'walk', 'attack'], ...how }), set = Sprites.of(s), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), seen = []; c.width = c.height = 200
         for (const move of ['idle', 'walk', 'attack']) for (const d of s.data.directions) { const p = set.spawn(move); p.turn({ down: 0, 'down-right': 45, right: 90, 'up-right': 135, up: 180, 'up-left': 225, left: 270, 'down-left': 315 }[d]); p.update(0.2); x.clearRect(0, 0, 200, 200); p.draw(x, 100, 150); seen.push({ d: p.direction === d, ...bright(x, 200, 200) }) }
+        if (name === 'regular') for (const flash of [false, true]) { const g = await makeSheets(lib, { look: 'west-sheriff', seed: 3, weapon: 'uzi' }, { moves: ['attack'], directions: 2, height: 96, flash }); if (flash) out.flash = Object.values(g.images)[0].toDataURL(); (out.hot ??= []).push(Object.values(g.images).reduce((n, c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] > 225 && d[i + 2] < 90) n++; return n }, 0)) }
         out.sheets[name] = { cut: s.cut, images: Object.keys(s.images).length, moves: Object.keys(s.data.moves), seen, tall: how.height }
         if (name === 'regular') { const zip = new Uint8Array(await (await zipSheets(lib, s)).arrayBuffer()), text = new TextDecoder('latin1').decode(zip); out.zip = [zip[0] === 80 && zip[1] === 75, ['sprites.json', 'how-to-use.txt', 'sheet-0.png', 'sheet-0.json'].every(f => text.includes(f))]
           const Billboard = billboards(t.THREE), b = new Billboard(set, 'walk'); t.scene.add(b); b.rotation.y = 0.5; b.update(0.1, t.camera); out.board = t.colour(0, 1).n
@@ -297,6 +298,8 @@ try {
       out.size = [before.join(), t.renderer.getSize(new t.THREE.Vector2()).toArray().join()]
       return out
     }).then(r => {
+      writeFileSync(`${shots}/sheet-flash.png`, Buffer.from(r.flash.split(',')[1], 'base64'))
+      check('the flash of a gun is in the sheet only when it is asked for', r.hot[1] > r.hot[0] + 5, r.hot.join(' '))
       for (const [name, s] of Object.entries(r.sheets)) check(`sprite sheets, ${name}: every side is whole, drawn, and stands on its feet`, !s.cut.length && s.moves.join() === 'idle,walk,attack' && s.seen.every(p => p.d && p.n > s.tall * 6 && p.l > 0 && p.r < 199 && Math.abs(p.low - 150) < s.tall * (name === 'dragon' ? 0.7 : 0.2)), JSON.stringify({ images: s.images, cut: s.cut.length, least: Math.min(...s.seen.map(p => p.n)), feet: [Math.min(...s.seen.map(p => p.low)), Math.max(...s.seen.map(p => p.low))] }))
       check('the zip opens and holds the pictures, the notes and how to use them', r.zip.every(Boolean)); check('a sprite stands in a 3D scene', r.board > 500, String(r.board)); check('a crowd of sprites looks like the same people one by one, in a few calls', r.crowd.look[0] > 2000 && Math.abs(r.crowd.look[0] - r.crowd.look[1]) < r.crowd.look[0] / 50 && r.crowd.calls[1] < 12 && r.crowd.calls[0] >= 120, JSON.stringify(r.crowd)); check('a sprite tells when its shot lands and when the move is over', r.told.join() === 'strike attack,finished attack', r.told.join()); check('the game gets its picture back at the same size', r.size[0] === r.size[1], r.size.join(' '))
     }),

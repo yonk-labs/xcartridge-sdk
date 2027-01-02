@@ -620,4 +620,4 @@ try {
   if ($('play').textContent.startsWith('Loading')) $('play').textContent = 'Could not load. Reload to try again.'
 }
 // For the browser tests and the console.
-window.dryCreek = { view: () => game.view(), screen: () => screen, moving: () => moving, world: () => worldOf(state.run), region: () => regionOf(state.run), tick: () => game.tick, picture: () => paint?.info, onJob: () => onJob(state.run), step: () => STEPS[state.run.step] }
+window.dryCreek = { view: () => game.view(), screen: () => screen, saving: () => saves.dirty, moving: () => moving, world: () => worldOf(state.run), region: () => regionOf(state.run), tick: () => game.tick, picture: () => paint?.info, onJob: () => onJob(state.run), step: () => STEPS[state.run.step] }

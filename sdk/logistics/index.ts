@@ -1,4 +1,5 @@
 import { settlePeriod,amount } from '../economy/index.js'
+export * from '../../packages/strategy-map/src/index.js'
 export * as convoy from '../../packages/convoy/src/convoy.js'
 
 export type Route = { distance:number; demand:number; fare:number; handling:number }

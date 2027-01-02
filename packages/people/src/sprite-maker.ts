@@ -19,6 +19,8 @@ export type SheetOptions = {
   /** The most pictures one move may have. */
   most?: number
   shadow?: boolean
+  /** The flash and the smoke of a gun go in the pictures. Without it your game draws them, at the `strike` of the move. */
+  flash?: boolean
   /** `packed` fits them on as few images as it can. `grid` makes one image a move and one row a direction, with cells all alike. */
   layout?: 'packed' | 'grid'
   type?: 'png' | 'webp'
@@ -35,9 +37,9 @@ export type Sheets = {
 const makers = new WeakMap<object, any>(), of = (people: People) => { let m = makers.get(people); if (!m) makers.set(people, m = maker(people.kit)); return m }
 
 /** Draws somebody from every side. The moves must be in the art folder: `people-art` copies the ones you name. */
-export async function makeSheets(people: People, want: Want | Who, { style, noir, ...options }: SheetOptions = {}): Promise<Sheets> {
+export async function makeSheets(people: People, want: Want | Who, { style, noir, flash = false, ...options }: SheetOptions = {}): Promise<Sheets> {
   const figure = await people.figure(want, style, noir)
-  try { return await of(people).sheets(people.kit.renderer, figure, options) } finally { figure.dispose() }
+  try { return await of(people).sheets(people.kit.renderer, figure, { ...options, vfx: flash }) } finally { figure.dispose() }
 }
 /** One zip: the images, `sprites.json`, lists for Phaser and PixiJS, and how to use them. `more` adds files, as text or bytes. */
 export const zipSheets = (people: People, sheets: Sheets, more: Record<string, Uint8Array> = {}): Promise<Blob> => of(people).pack(sheets, more)

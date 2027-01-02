@@ -353,6 +353,7 @@ p.draw(pen, x, y)                                                 // x and y are
 - **For a crowd,** `const crowd = billboardCrowd(THREE)` draws them together: `crowd.spawn(deputy, 'walk')` gives a `Billboard`, and one
   `crowd.update(seconds, camera)` moves everybody. 300 of them with shadows take 2 draw calls and not 600.
 - **From code:** `makeSheets(people, who, { moves, directions, height, tilt })` and `zipSheets` of `sprite-maker` do what the page does, in the browser. To make many, call them one after another. `sheets.split` names moves whose pictures are on more than one image.
+- **A gun's flash:** `flash: true` puts the flash and the smoke of a shot in the pictures. Leave it out when your game draws its own.
 - **The licences go along:** the zip has `SOURCES.txt`. Sprites of a Meshy character are pictures of that character with its moves, so ship them with it.
 
 ## Looks and quality

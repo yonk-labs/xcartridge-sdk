@@ -1,8 +1,8 @@
-# Tanks, armed cars, artillery and aircraft
+# Tanks, armed cars, artillery, trains and aircraft
 
 `vehicles` drives, aims and fires a tank by plain numbers, and flies a helicopter or a plane. `vehicles-view` draws them: tracks that roll, turrets and rotors
 that turn, smoke, fire and a wreck. There are 13 on the ground, with their real speeds, turrets and guns,
-[26 guns](#artillery), and [19 that fly](#aircraft).
+[26 guns](#artillery), [six that run on steam](#steam), [ten for the railway](#trains), and [19 that fly](#aircraft).
 
 | Name | | Top speed | Turret turns | Loads in |
 | --- | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory vehicles-page
 ```
 
 Drive or fly any of them against another one that fires back, with keys and mouse or on a phone. **Copy code** gives you the command and the calls. The page holds all
-the art, 150 MB, so keep it out of your game.
+the art, 190 MB, so keep it out of your game.
 
 ## Copy the art
 
@@ -181,6 +181,63 @@ console.log(near < 1.5)                                          // => true
 
 For jets of another square size, give `homeShot` the `unit` as a fourth number.
 
+## Steam
+
+| Name | | Top speed |
+| --- | --- | --- |
+| `jackdaw` | A tricycle | 50 km/h |
+| `regent` | A town carriage | 32 km/h |
+| `giltbus` | An omnibus with two decks | 25 km/h |
+| `brassfort` | The Citadel, a land ship with a gun on top | 22 km/h |
+| `scarab` | A walker on six legs. It turns on the spot | 8 km/h |
+| `aerostat` | The Aurora, an airship | 40 km/h |
+
+They are vehicles like the others, and only `brassfort` has a gun: for the rest `fire` gives null. The chimneys smoke by themselves. The airship
+takes one order more, how high it should be:
+
+```js
+import { covers, makeVehicle, stepVehicle } from '@xcartridge/vehicles'
+
+const ship = makeVehicle('aerostat', { x: 0, y: 0 })
+for (let i = 0; i < 600; i++) stepVehicle(ship, { high: 10, drive: 0.5 }, 1 / 60)
+console.log(ship.up.toFixed(1), covers(ship, ship.x, ship.y))   // => 10.0 false
+```
+
+`up` is its height over the ground in squares, so your `free` can let it over the houses: `free: (x, y, v) => v.up > 6 || open(x, y)`. When it is
+knocked out it comes down.
+
+## Trains
+
+Engines: `pioneer` of the 1820s, `upright`, `prairie`, `switcher`, `consolidation` and `pacific` of the 1900s. Cars: `coach`, `supply`, `caboose`, and
+`warcar`, which is armoured.
+
+```js
+import { makeTrack, makeTrain, stepTrain, uncouple } from '@xcartridge/vehicles'
+
+const track = makeTrack([{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 90 }, { x: 0, y: 90 }], { loop: true })
+const train = makeTrain(['pacific', 'coach', 'warcar', 'caboose'], track)
+for (let i = 0; i < 600; i++) stepTrain(train, track, { drive: 1 }, 1 / 60)
+console.log((train.speed * 1.2).toFixed(1), train.cars.length)  // => 13.0 4
+let n = 0
+while (!stepTrain(train, track, { to: 200 }, 1 / 60)) n++       // the next station
+console.log(train.at.toFixed(0), train.speed)                   // => 200 0
+```
+
+- **The track** goes through your points and rounds the corners. `loop: true` closes it, and `groundAt` lays it on the land. It is not part of a save:
+  make it from the same points again. Leave long engines the 30 squares before and after a corner that `bend` takes.
+- **Every car is a vehicle.** `struck`, `covers`, `destroy` and `vehicles.make(car.kind)` work on `train.cars[2]` as on any other. The cars stay
+  coupled round every bend, with no gap between them.
+- **`to`** is a place along the track, in squares, and gives back true once the train stands there. When that is too close to stop, it rolls past
+  and backs up. `drive` from -1 to 1 pulls by hand.
+- **An armoured car has a gun at both ends.** Each covers its own end and both sides. `stepTrain(train, track, { aim }, dt)` points them, and you
+  call `fire(car)` until it gives null.
+- **When the engine or a car is knocked out,** the train rolls to a stop. `uncouple(train, 2, track)` takes off the cars from the third on and gives them
+  back as a train of their own, which rolls on for a while.
+- **Trains do not see each other.** An engine that backs up goes through cars it left behind, so check that yourself.
+- **Sharp corners** need a longer way round. Past a right angle, give the track more points, or the cars swing off the rails.
+
+`vehicles.rails(track)` of `vehicles-view` draws rails and sleepers in two draw calls. Add its `root` to the scene, and each car with `make` and `move`.
+
 ## Aircraft
 
 | Kind | Names |
@@ -263,5 +320,5 @@ A whole one takes five draw calls and a wreck four. A level the folder does not 
 
 ## Licences
 
-The vehicles, guns and aircraft are free for any use (CC0). They were built in code from real measurements, and carry no party symbols and no unit badges. `vehicle-art` copies `SOURCES.txt` and
+The vehicles, trains, guns and aircraft are free for any use (CC0). They were built in code from real measurements, and carry no party symbols and no unit badges. `vehicle-art` copies `SOURCES.txt` and
 the licence of the drawing code (MIT) next to the art. Keep them there.

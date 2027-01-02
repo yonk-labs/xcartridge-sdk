@@ -1,5 +1,5 @@
 sounds       of weapons and vehicles, gathered for the people builder. All CC0: use them for anything.
              Recordings their makers gave to the public domain (the "from" of each sound in sounds.json names them: The Free Firearm
-             Sound Library, packs on OpenGameArt and Kenney.nl, and single recordings on Freesound). Three were made in code.
+             Sound Library, packs on OpenGameArt and Kenney.nl, and single recordings on Freesound). Five were made in code.
              57 were made from a description with MOSS-SoundEffect v2.0 (Apache 2.0, which makes no claim on what it makes). Its
              makers do not say what it was trained on.

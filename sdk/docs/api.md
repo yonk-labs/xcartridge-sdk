@@ -1,6 +1,6 @@
 # API reference
 
-Generated from the source for SDK 2.0.0-alpha.42 by `node tools/sdk/api-docs.mjs`. Do not edit by hand.
+Generated from the source for SDK 2.0.0-alpha.43 by `node tools/sdk/api-docs.mjs`. Do not edit by hand.
 Full parameter types ship as `.d.ts` files with every package.
 
 [contracts](#contracts) · [opponents](#opponents) · [onboarding](#onboarding) · [analytics](#analytics) · [feedback](#feedback) · [achievements](#achievements) · [liveops](#liveops) · [release](#release) · [runtime](#runtime) · [storage](#storage) · [input](#input) · [render-canvas](#render-canvas) · [diagnostics](#diagnostics) · [debug](#debug) · [ui](#ui) · [audio](#audio) · [economy](#economy) · [puzzle-board](#puzzle-board) · [progression](#progression) · [testkit](#testkit) · [inventory](#inventory) · [equipment](#equipment) · [characters](#characters) · [loot](#loot) · [combat](#combat) · [quests](#quests) · [rpg-ui](#rpg-ui) · [tactics](#tactics) · [platformer](#platformer) · [fps](#fps) · [tower-defense](#tower-defense) · [match3](#match3) · [sports](#sports) · [world](#world) · [places](#places) · [places-view](#places-view) · [people](#people) · [people-mainstreet](#people-mainstreet) · [people-fire](#people-fire) · [rts](#rts) · [vehicles](#vehicles) · [vehicles-view](#vehicles-view) · [sprites](#sprites) · [sprite-maker](#sprite-maker) · [city](#city) · [deck](#deck) · [waves](#waves) · [logistics](#logistics)
@@ -894,6 +894,7 @@ Types: `Battle`, `Command`, `Goods`, `Gun`, `Happening`, `HouseKind`, `HouseSpec
 | --- | --- |
 | `AIRCRAFT` | Every aircraft there is. |
 | `VEHICLES` | Every vehicle there is, with real numbers, in the order of the line above. |
+| `along(track, far)` | The point so many squares along the track. |
 | `covers(v, x, y, room?)` | True for a point of the map under the vehicle, or within `room` squares of it: for people in its way, and for other vehicles. |
 | `destroy(v, ago?)` | Knocks it out: the picture blows it up, throws the turret, and lets it burn for 25 seconds. |
 | `downed(a)` | Hit for good: it falls, and is a wreck where it hits the ground. |
@@ -903,15 +904,20 @@ Types: `Battle`, `Command`, `Goods`, `Gun`, `Happening`, `HouseKind`, `HouseSpec
 | `homeShot(s, target, dt, unit?)` | One step of a missile, before you move it: it speeds up and turns after its target, as fast as it can. |
 | `loaded(v)` | 0 just after a shot, 1 when the next one is in. |
 | `makeAircraft(name, options, field?)` | A new aircraft. |
+| `makeTrack(points, options?)` | A track through these points. |
+| `makeTrain(kinds, track, options?)` | A train of these, coupled, with its front so many squares along the track: as far as it is long, unless you say more. |
 | `makeVehicle(name, options, field?)` | A new vehicle. |
 | `onTarget(v, target)` | True when the gun points at it, and can reach it. |
 | `release(a, what)` | Lets one rocket or bomb go. |
 | `repair(v)` | Whole again, and loaded. |
 | `stepAircraft(a, orders, dt, field?)` | One step of the game for one aircraft. |
+| `stepTrain(train, track, orders, dt)` | One step for the whole train. |
 | `stepVehicle(v, orders, dt, field?)` | One step of the game for one vehicle, such as `dt = 1/60`. |
 | `struck(v, from, to)` | How far along the way from one point to another it hits the vehicle, from 0 to 1. |
+| `trainLength(kinds, unit?)` | How many squares a train is from end to end. |
+| `uncouple(train, from, track)` | Uncouples from this car on, and gives the rear part its own train. |
 
-Types: `AircraftField`, `AircraftKind`, `AircraftName`, `AircraftOrders`, `AircraftShot`, `Aircraft`, `Field`, `Guide`, `Orders`, `Point`, `Shot`, `VehicleKind`, `VehicleName`, `Vehicle`
+Types: `AircraftField`, `AircraftKind`, `AircraftName`, `AircraftOrders`, `AircraftShot`, `Aircraft`, `Field`, `Guide`, `Orders`, `Point`, `Shot`, `Track`, `Train`, `VehicleKind`, `VehicleName`, `Vehicle`
 
 ## vehicles-view
 
@@ -1021,8 +1027,21 @@ Types: `Axis`, `CreateDirectorOpts`, `DefenseSnapshot`, `DirectorState`, `Threat
 
 | Export | What it does |
 | --- | --- |
+| `borders<T>(land, ownerOf, options?)` | The lines between two owners, for a pen: each once, and none between two towns of the same owner. |
+| `callOff<T>(errands, purse, errand)` | Calls one off and gives back what it cost. |
+| `canPay(purse, cost)` | True when the purse has all of it. |
+| `commission<T>(errands, purse, order, cost, time)` | Pays for an order and sends it on its way. |
 | `convoy` | Units that either carry dependents or fight, never both. |
 | `dispatchFleet(routes, models, assignments, period)` | Dispatch order determines priority. |
+| `lands(towns, box)` | The land of each town, as its corners in order, inside a box. |
+| `makeRoads(towns, links, far?)` | `links` are pairs of towns. |
+| `passTime<T>(errands, purse, time, options?)` | Time goes by. |
 | `quoteRoute(r, v, count, period)` | Quote each leg in integer periods and minor currency units. |
+| `route(roads, from, to)` | The towns on the shortest way, without the first one. |
+| `sendTo(roads, t, goal)` | Sends it somewhere, also while it is on the road: then it goes on or turns round, whichever is shorter, from the very spot where it is. |
+| `travel(roads, t, far)` | Goes so far along its way, and gives back the towns it came to. |
+| `traveller(at)` | Somebody in a town. |
+| `wayLeft(roads, t)` | How far it still has to go. |
+| `whereIs(options, t)` | Where it is on the map. |
 
-Types: `Assignment`, `Route`, `Vehicle`
+Types: `Assignment`, `Corner`, `Errand`, `Roads`, `Route`, `Stock`, `Town`, `Traveller`, `Vehicle`

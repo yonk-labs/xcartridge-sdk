@@ -86,6 +86,51 @@ console.log(month.profit, month.remaining[0]) // => 6 0
 console.log(month.vehicles.map(v => v.sold).join()) // => 5,0
 ```
 
+## A map of towns
+
+`logistics` also moves armies, envoys and caravans along the roads between towns. A traveller is plain data for a save.
+
+```js
+import { borders, lands, makeRoads, sendTo, travel, traveller, wayLeft, whereIs } from '@xcartridge/logistics'
+
+const towns = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }, { x: 10, y: 10 }]
+const roads = makeRoads(towns, [[0, 1], [1, 2], [1, 3]])
+const army = traveller(0), perDay = 4
+sendTo(roads, army, 2)
+console.log(Math.ceil(wayLeft(roads, army) / perDay)) // => 5
+console.log(travel(roads, army, perDay).length, whereIs(roads, army).x) // => 0 4
+sendTo(roads, army, 0) // new orders on the road: it turns round where it is
+console.log(wayLeft(roads, army)) // => 4
+
+const land = lands(towns, { x: -5, y: -5, w: 30, h: 20 })
+console.log(borders(land, town => town < 2 ? 'red' : 'blue').length) // => 3
+```
+
+`travel` gives back the towns it came to, so that is where you look for a fight. `sendTo` is false when no road leads there. When a road is cut,
+make the roads again without it: whoever was going that way takes another one, or stops in the last town. `lands` gives each town
+the land that is nearest to it, and `borders` the lines where the owner changes. Work out the land once, and the borders when a town changes hands.
+
+## Orders that take time
+
+An envoy, a building or a shipment is paid for now and takes effect later. `commission` takes the price at once, so nobody spends it twice. On
+arrival `valid` asks whether the order still makes sense. If not, all of the price comes back. If it does, `apply` is where your game carries it
+out. The next order is only asked after that, so two that arrive together cannot both take the same plot.
+
+```js
+import { callOff, commission, passTime } from '@xcartridge/logistics'
+
+const errands = [], purse = { food: 30 }
+const envoy = commission(errands, purse, { kind: 'treaty', town: 4 }, { food: 20 }, 15)
+console.log(purse.food, commission(errands, purse, { kind: 'mill' }, { food: 20 }, 5)) // => 10 null
+const cut = { stalled: order => order.town === 4, valid: () => true }
+passTime(errands, purse, 10, cut)
+console.log(envoy.left) // => 15
+console.log(passTime(errands, purse, 15, { valid: order => order.town !== 4 }).refused.length, purse.food) // => 1 30
+console.log(callOff(errands, purse, envoy)) // => false
+```
+
+Let orders that make a side grow take time. When they work while the game is paused, a player can take the whole map without the clock moving.
+
 ## Building a town
 
 `city` works on a square grid. `construct` places one road tile or building and

@@ -50,6 +50,8 @@ Each part says what players expect, some of what we learned, what to check, and 
 - **Save what the player did, not what it gave them.** Then a new reward or a new quest does not break old saves.
 - **Try old saves in every place, not on the first street.** One of our updates refused 1 save in 12, all of them inside a dungeon with new walls.
 - **Refer to things by an id, never by their title.** Otherwise fixing a typo breaks saves.
+- **Autosave by the time since the last save,** not whenever a counter divides evenly. At four times the speed one game jumped over that moment for ever.
+- **A screen that works on a copy** hides it from every limit. One game allowed two convoys and sent three. Count the copy too.
 
 **Is a press what the player meant?**
 
@@ -208,6 +210,7 @@ who play by the same rules.
 - **A goal that ignores investments can be bought.** Run one player who only hoards and one who only invests, and see who wins.
 - **Fast forward must stop before the last safe decision,** not after it.
 - **Forecast with the rules that will settle the month.** Then the forecast is right by design.
+- **Growth takes game time.** One player took 45 towns while the game was paused, and then nothing was scarce. See [orders that take time](management-games.md#orders-that-take-time).
 - **Turn a route around and look at the price.** Ours cost more in one direction, and nobody could say why.
 
 **Check** three simple players on the same luck: one who saves, one who spends, one who copies the hint.
@@ -240,6 +243,7 @@ missing. Without those colors the player is guessing.
 - **A rival who repeats the same defeat is not alive.** Remember what failed, wait, and try again only when something has changed.
 - **Only show what the player could know.** A warning or a grayed-out button can give away a secret.
 - **Play each rival against itself.** In one game the side that moved first won 75 to 95% of the time, so every level was easier than its label.
+- **Leaving a fight costs as much as losing it.** In one siege, not showing up kept the wall at 200, and losing took it down to 36.
 
 **Check** a game that runs without the player for a long time. Something should have happened in every period.
 

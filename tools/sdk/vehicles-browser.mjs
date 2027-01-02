@@ -194,7 +194,7 @@ try {
     // The guns: all of them drawn, fired where the rules say and knocked out, with a sheet to look at.
     part(async () => {
       const { THREE, rules, renderer, scene, UNIT } = t, lib = await t.load({ quality: 'medium' }), cam = new THREE.PerspectiveCamera(30, 4 / 3, 0.5, 300), sun = new THREE.DirectionalLight('#fff4e0', 3), out = { kinds: {} }
-      const all = Object.keys(rules.VEHICLES), guns = all.slice(all.indexOf('bombard')), sheet = Object.assign(document.createElement('canvas'), { width: 2000, height: 1500 }).getContext('2d')
+      const all = Object.keys(rules.VEHICLES), guns = all.slice(all.indexOf('bombard'), all.indexOf('jackdaw')), sheet = Object.assign(document.createElement('canvas'), { width: 2000, height: 1500 }).getContext('2d')
       renderer.setSize(400, 300); sun.position.set(-12, 22, 14); scene.add(sun)
       for (const [n, kind] of guns.entries()) {
         const v = lib.make(kind), s = rules.makeVehicle(kind, { x: 0, y: 0 }), r = out.kinds[kind] = {}, k = rules.VEHICLES[kind]; scene.add(v.root); v.move(s); await v.ready
@@ -211,6 +211,34 @@ try {
     }).then(out => {
       writeFileSync(`${shots}/guns.jpg`, Buffer.from(out.sheet.split(',')[1], 'base64'))
       for (const [kind, r] of Object.entries(out.kinds)) check(`${kind}: drawn, fires from its muzzle, and is a wreck`, r.off < 0.3 && r.shoots && r.seen > 500 && r.wreck > 500, JSON.stringify({ ...r, off: +r.off.toFixed(3) }))
+    }),
+    // Steam, on the road and on rails: a sheet of all of them, both guns of the armoured car, and a train in a bend.
+    part(async () => {
+      const { THREE, rules, renderer, scene, UNIT } = t, before = { ...renderer.info.memory }, lib = await t.load({ quality: 'medium' }), cam = new THREE.PerspectiveCamera(30, 4 / 3, 0.5, 400), sun = new THREE.DirectionalLight('#fff4e0', 3), out = { kinds: {} }
+      const all = Object.keys(rules.VEHICLES), steam = all.slice(all.indexOf('jackdaw')), sheet = Object.assign(document.createElement('canvas'), { width: 1600, height: 1200 }).getContext('2d'), line = rules.makeTrack([{ x: 0, y: 0 }, { x: 90, y: 0 }])
+      renderer.setSize(400, 300); sun.position.set(-12, 22, 14); scene.add(sun)
+      for (const [n, kind] of steam.entries()) {
+        const k = rules.VEHICLES[kind], v = lib.make(kind), train = k.rail && rules.makeTrain([kind], line), s = train ? train.cars[0] : rules.makeVehicle(kind, { x: 0, y: 0 }), r = out.kinds[kind] = {}; scene.add(v.root)
+        const go = (orders, secs = 1) => { for (let i = 0; i < secs * 60; i++) { if (train) rules.stepTrain(train, line, orders, 1 / 60); else rules.stepVehicle(s, orders, 1 / 60); v.move(s, 1 / 60) } }, look = () => { const far = Math.max(9, k.size.front + k.size.back) * 1.35, m = (k.size.front - k.size.back) / 2.4; cam.position.set(s.x + m + far * 0.5, far * 0.36, s.y + far * 0.72); cam.lookAt(s.x + m, 1.3, s.y) }
+        go({}, 0.1); await v.ready; go({}, 0.5); const still = t.pose(v); go({ drive: 1 }, 2); r.moves = k.speed ? t.pose(v) !== still && s.left > 0 : true
+        if (!k.unarmed) { const aim = { x: s.x - 2, y: s.y + 40, z: 1 }; go({ aim }, 6); v.root.updateMatrixWorld(true); r.off = []; for (const name of k.twin ? ['muzzle', 'aftMuzzle'] : ['muzzle']) { const m = t.part(v, name).getWorldPosition(new THREE.Vector3()), shot = rules.fire(s); r.off.push(+(Math.hypot(m.x - shot.x, m.y - shot.z, m.z - shot.y) * UNIT).toFixed(3)) } look(); const was = t.hash(cam); go({ aim }, 0.07); r.shoots = t.hash(cam) !== was; go({ aim }, 2) }
+        look(); r.seen = t.seen(cam).n; sheet.drawImage(renderer.domElement, (n % 4) * 400, Math.floor(n / 4) * 300); sheet.fillStyle = '#000'; sheet.font = '20px sans-serif'; sheet.fillText(kind, (n % 4) * 400 + 8, Math.floor(n / 4) * 300 + 24)
+        lib.restyle('comic'); r.comic = t.seen(cam).n; lib.restyle('regular'); rules.destroy(s); go({}, 1.5); r.wreck = t.seen(cam).n; v.dispose()
+      }
+      out.sheet = sheet.canvas.toDataURL('image/jpeg', 0.9)
+      // Round a bend, on rails, over land that rises.
+      const ground = (x, y) => 0.00045 * y * y, track = rules.makeTrack([{ x: 0, y: 0 }, { x: 110, y: 0 }, { x: 110, y: 80 }, { x: 0, y: 80 }], { loop: true, groundAt: ground }), rails = lib.rails(track), train = rules.makeTrain(['pacific', 'coach', 'warcar', 'supply', 'caboose'], track, { at: 90 }), looks = train.cars.map(c => lib.make(c.kind))
+      const land = new THREE.Mesh(new THREE.PlaneGeometry(260, 260, 130, 130).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#8f8a68' })), p = land.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)) - 0.05); land.geometry.computeVertexNormals()
+      renderer.setSize(1200, 700); cam.aspect = 12 / 7; cam.updateProjectionMatrix(); scene.add(land, rails.root, ...looks.map(l => l.root)); scene.background.set('#b9c4cc'); train.cars.forEach((c, i) => looks[i].move(c)); await Promise.all(looks.map(l => l.ready))
+      for (let i = 0; i < 360; i++) { rules.stepTrain(train, track, { drive: 1, aim: { x: 60, y: 40, z: 2 } }, 1 / 60); train.cars.forEach((c, j) => looks[j].move(c, 1 / 60)) }
+      const mid = train.cars[1]; cam.position.set(mid.x + 26, mid.z + 20, mid.y + 34); cam.lookAt(mid.x - 2, mid.z, mid.y); renderer.render(scene, cam); out.train = renderer.domElement.toDataURL('image/jpeg', 0.92); out.calls = renderer.info.render.calls
+      const first = train.cars[0]; cam.position.set(first.x + 4, first.z + 2.6, first.y + 15); cam.lookAt(first.x - 3, first.z + 1.2, first.y - 4); renderer.render(scene, cam); out.engine = renderer.domElement.toDataURL('image/jpeg', 0.92)
+      for (const l of looks) l.dispose(); rails.dispose(); land.geometry.dispose(); land.material.dispose(); scene.remove(land); lib.dispose(); await new Promise(done => setTimeout(done, 200)); out.left = [renderer.info.memory.geometries - before.geometries, renderer.info.memory.textures - before.textures]
+      return out
+    }).then(out => {
+      for (const name of ['sheet', 'train', 'engine']) writeFileSync(`${shots}/steam-${name}.jpg`, Buffer.from(out[name].split(',')[1], 'base64'))
+      for (const [kind, r] of Object.entries(out.kinds)) check(`${kind}: drawn, moves, comic, and is a wreck${r.off ? ', and fires from its muzzle' : ''}`, r.moves && r.seen > 900 && r.comic > 900 && r.wreck > 500 && (!r.off || r.shoots && r.off.every(d => d < 0.1)), JSON.stringify(r))
+      check('a train leaves nothing behind', out.left[0] <= 0 && out.left[1] <= 1, JSON.stringify({ left: out.left, calls: out.calls }))
     }),
     // Crews: people of the library round a gun, through a whole load and after it blew up.
     part(async () => {

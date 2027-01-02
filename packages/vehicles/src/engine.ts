@@ -62,8 +62,12 @@ var vehicles = (() => {
     Artillery: () => Artillery,
     Blast: () => Blast,
     Crew: () => Crew,
+    STEAM: () => STEAM,
+    Steam: () => Steam,
     TANKS: () => TANKS,
+    TRAINS: () => TRAINS,
     Tank: () => Tank,
+    Train: () => Train,
     drawn: () => drawn,
     files: () => files,
     paint: () => paint
@@ -1646,10 +1650,10 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     static async load(kind, options) {
       loading++;
       try {
-        const vehicle = await this._load(kind, options);
-        vehicle._cached = true;
+        const vehicle2 = await this._load(kind, options);
+        vehicle2._cached = true;
         users++;
-        return vehicle;
+        return vehicle2;
       } finally {
         loading--;
       }
@@ -1697,10 +1701,10 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         return o;
       };
       const [whole, broken] = await Promise.all([get("whole"), wreck || destroyed ? get("wreck") : null]);
-      const vehicle = new this(kind, whole, broken, { quality, art, noir, ground, destroyed, ...more });
-      vehicle.assetBase = base;
-      vehicle.isVehicle = true;
-      return vehicle;
+      const vehicle2 = new this(kind, whole, broken, { quality, art, noir, ground, destroyed, ...more });
+      vehicle2.assetBase = base;
+      vehicle2.isVehicle = true;
+      return vehicle2;
     }
     constructor(kind, whole, broken, { quality, art, noir, ground, destroyed }) {
       super();
@@ -2313,7 +2317,6 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       this.spark.visible = true;
       this.lit = 0.035;
     }
-    // on the gun itself: smoke would hang in the air behind it
     dispose() {
       if (this.gone) return;
       super.dispose();
@@ -2506,19 +2509,191 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
   };
 
+  // steam.js
+  var T7 = __toESM(require_three());
+  var vehicle = (name, speed, base, extra) => ({
+    name,
+    steam: true,
+    side: "victorian",
+    speed,
+    back: speed * 0.42,
+    power: 3,
+    brake: 5,
+    steer: 31,
+    ...base && { wheels: { lock: 29, base } },
+    size: 1.22,
+    turn: 46,
+    lift: 29,
+    down: -7,
+    up: 33,
+    reload: 2.9,
+    kick: 0,
+    shot: { look: "shell", speed: 98, size: 0.31, drop: 0.5, range: 515, boom: 1.9 },
+    burn: [[0, 1, 0, 1.33], [0, 1.17, -1, 0.82]],
+    ...extra
+  });
+  var STEAM = {
+    jackdaw: vehicle("Jackdaw \xB7 steam tricycle", 14, 1.94),
+    regent: vehicle("Regent \xB7 town carriage", 9, 2.45),
+    giltbus: vehicle("Victoria \xB7 double-decker omnibus", 7, 3.78),
+    brassfort: vehicle("Citadel \xB7 armored landship", 6, 4.02, { armed: true, kick: 0.45 }),
+    scarab: vehicle("Scarab \xB7 six-legged walker", 2.35, 0, { walker: true }),
+    aerostat: vehicle("Aurora \xB7 passenger airship", 11, 0, { dirigible: true })
+  };
+  var tau = 2 * Math.PI;
+  var vec = (x = 0, y = 0, z = 0) => new T7.Vector3(x, y, z);
+  var Steam = class extends Tank {
+    static kinds = STEAM;
+    constructor(kind, whole, broken, options) {
+      super(kind, whole, broken, options);
+      const get = (name) => whole.getObjectByName(name);
+      const parts = (re) => whole.children.filter((o) => re.test(o.name));
+      this.wheels = parts(/^wheel\d/);
+      this.rotors = parts(/^(cog|pinion|prop)/).map((o) => ({
+        o,
+        rest: o.quaternion.clone(),
+        axis: o.name.startsWith("prop") ? vec(0, 0, 1) : vec(1, 0, 0),
+        ratio: o.name.startsWith("pinion") ? -2 : o.name === "propR" ? -1 : 1
+      }));
+      this.funnels = parts(/^funnel/);
+      this.legs = parts(/^thigh/).map((thigh) => {
+        const i = Number(thigh.name.slice(5)), shin = get("shin" + i), foot = get("foot" + i);
+        const upper = shin.position.clone().sub(thigh.position);
+        const lower = foot.position.clone().sub(shin.position);
+        return { thigh, shin, foot, upper, lower, home: foot.position.clone(), phase: i % 2 / 2 };
+      });
+      this.stride = this.legs.length ? 1.46 : this.wheels.length ? this.wheels[0].position.y * tau : 2.6;
+      this.distance = 0;
+      this.pose(0);
+    }
+    // Two tripod sets. A planted foot slides back by exactly the distance travelled.
+    // The other feet lift and swing forward. Solve each knee in the hip-to-foot plane.
+    walk(cycle) {
+      for (const { thigh, shin, foot, upper, lower, home, phase } of this.legs) {
+        const u = ((cycle + phase) % 1 + 1) % 1;
+        const swing = Math.max(0, 2 * u - 1);
+        foot.position.copy(home);
+        foot.position.z += this.stride * (0.25 - u + swing * swing * (3 - 2 * swing));
+        foot.position.y += 0.395 * Math.sin(Math.PI * swing) ** 2;
+        const chord = foot.position.clone().sub(thigh.position), d = chord.length();
+        const along = (upper.lengthSq() - lower.lengthSq() + d * d) / (2 * d);
+        const outward = vec(0, 1, 0).projectOnPlane(chord).normalize();
+        const knee = chord.multiplyScalar(along / d).addScaledVector(outward, Math.sqrt(Math.max(0, upper.lengthSq() - along * along)));
+        shin.position.copy(thigh.position).add(knee);
+        thigh.quaternion.setFromUnitVectors(upper.clone().normalize(), knee.normalize());
+        shin.quaternion.setFromUnitVectors(lower.clone().normalize(), foot.position.clone().sub(shin.position).normalize());
+      }
+    }
+    pose(distance, loop = false) {
+      this.distance = distance;
+      const cycle = distance / this.stride;
+      for (const o of this.wheels) {
+        const a = loop ? cycle * tau : distance / o.position.y;
+        o.rotation.set(a, o.position.z > 0 ? -this.wheel : 0, 0, "YXZ");
+      }
+      for (const { o, rest, axis, ratio } of this.rotors) o.quaternion.copy(rest).multiply(new T7.Quaternion().setFromAxisAngle(axis, ratio * cycle * tau));
+      if (this.legs.length) this.walk(cycle);
+    }
+  };
+
+  // train.js
+  var T8 = __toESM(require_three());
+  var rolling = (name, engine = false, armed = false) => ({
+    name,
+    rail: true,
+    engine,
+    armed,
+    side: "railway",
+    speed: engine ? 13 : 10,
+    back: 6,
+    power: 2.2,
+    brake: 3.8,
+    steer: 0,
+    turn: 46,
+    lift: 24,
+    down: -6,
+    up: 31,
+    kick: armed ? 0.38 : 0,
+    size: 1.15,
+    reload: 3,
+    shot: { look: "shell", speed: 100, size: 0.28, drop: 0.5, range: 480, boom: 1.65 },
+    burn: [[0, 2, 0, 1.4], [0, 1.3, -1.9, 1]]
+  });
+  var TRAINS = {
+    pioneer: rolling("1820s \xB7 Pioneer 0-2-2", true),
+    upright: rolling("1830s \xB7 Vertical boiler 0-4-0", true),
+    prairie: rolling("1860s \xB7 Western 4-4-0", true),
+    switcher: rolling("1880s \xB7 Tank switcher 0-6-0", true),
+    consolidation: rolling("1890s \xB7 Consolidation 2-8-0", true),
+    pacific: rolling("1900s \xB7 Pacific express 4-6-2", true),
+    coach: rolling("Passenger coach"),
+    supply: rolling("Supply car"),
+    warcar: rolling("Armored car \xB7 twin cannon turrets", false, true),
+    caboose: rolling("Caboose")
+  };
+  var deg = Math.PI / 180;
+  var Train = class extends Tank {
+    static kinds = TRAINS;
+    constructor(kind, whole, broken, options) {
+      super(kind, whole, broken, options);
+      const part2 = (name) => whole.getObjectByName(name);
+      this.front = part2("frontCoupler").position.z;
+      this.rear = part2("rearCoupler").position.z;
+      this.axles = whole.children.filter((o) => /^axle\d+$/.test(o.name));
+      this.radius = (part2("mainPin") || this.axles[0]).position.y;
+      this.stack = part2("stack");
+      this.rods = [];
+      if (this.stack) {
+        const pin = part2("mainPin").position.z, length = part2("slideGuide").position.z - pin;
+        for (const side of ["Left", "Right"]) {
+          this.rods.push({
+            pin,
+            length,
+            phase: side === "Right" ? Math.PI / 2 : 0,
+            tie: part2("tie" + side),
+            rod: part2("rod" + side),
+            slide: part2("slide" + side)
+          });
+        }
+      }
+      if (this.spec.armed) {
+        this.aft = part2("aftTurret");
+        this.aft.rotation.set(0, Math.PI, 0);
+        this.aftGun = part2("aftGun");
+        this.aftBarrel = part2("aftBarrel");
+        this.aftMuzzle = part2("aftMuzzle");
+      }
+      this.rollTo(0);
+    }
+    // Each axle rolls by the actual distance travelled. Solve the crank and
+    // crosshead as a slider-crank mechanism with a constant connecting rod length.
+    rollTo(distance) {
+      this.distance = distance;
+      for (const axle of this.axles) axle.rotation.x = distance / axle.position.y;
+      for (const { pin, length, phase, tie, rod, slide } of this.rods) {
+        const a = distance / this.radius + phase;
+        const y = this.radius * 0.39 * Math.cos(a), z = this.radius * 0.39 * Math.sin(a);
+        tie.position.set(0, this.radius + y, z);
+        rod.position.set(0, this.radius + y, pin + z);
+        rod.rotation.x = Math.asin(y / length);
+        slide.position.z = pin + z + length * Math.cos(rod.rotation.x);
+      }
+    }
+  };
+
   // crew.js
-  var T9 = __toESM(require_three());
+  var T11 = __toESM(require_three());
 
   // hands.js
-  var T8 = __toESM(require_three());
+  var T10 = __toESM(require_three());
 
   // grasp.js
-  var T7 = __toESM(require_three());
+  var T9 = __toESM(require_three());
   var DEG4 = Math.PI / 180;
 
   // hands.js
-  var V5 = (x = 0, y = 0, z = 0) => new T8.Vector3(x, y, z);
-  var Q = () => new T8.Quaternion();
+  var V5 = (x = 0, y = 0, z = 0) => new T10.Vector3(x, y, z);
+  var Q = () => new T10.Quaternion();
   var at = (o) => V5().setFromMatrixPosition(o.matrixWorld);
   var rot = (o) => o.getWorldQuaternion(Q());
   var face = (b, q) => {
@@ -2536,9 +2711,9 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
   var UP2 = V5(0, 1, 0);
 
   // crew.js
-  var V6 = (x = 0, y = 0, z = 0) => new T9.Vector3(x, y, z);
-  var Q2 = () => new T9.Quaternion();
-  var M = () => new T9.Matrix4();
+  var V6 = (x = 0, y = 0, z = 0) => new T11.Vector3(x, y, z);
+  var Q2 = () => new T11.Quaternion();
+  var M = () => new T11.Matrix4();
   var UP3 = V6(0, 1, 0);
   var clamp3 = (v, a, b) => Math.min(b, Math.max(a, v));
   var ease = (t, a, b) => {
@@ -2625,7 +2800,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       face(c, r2.multiply(q));
     }
   }
-  var Crew = class _Crew extends T9.Object3D {
+  var Crew = class _Crew extends T11.Object3D {
     static posts = POSTS;
     static async load(gun2, people, { who, quality = gun2.config.quality || "mid", art = gun2.config.art, noir = gun2.config.noir } = {}) {
       const post = POSTS[gun2.kind], s = gun2.spec;
@@ -2666,7 +2841,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       this.ball = !!gun2.spec.front;
       this.pile = [];
       if (r2) {
-        const b = new T9.Box3(), v = V6(), back = r2.matrixWorld.clone().invert();
+        const b = new T11.Box3(), v = V6(), back = r2.matrixWorld.clone().invert();
         r2.traverse((o) => {
           const a = o.isMesh && o.geometry.attributes.position;
           if (a) for (let i = 0; i < a.count; i++) b.expandByPoint(v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).applyMatrix4(back));
@@ -2674,7 +2849,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         this.long = this.ball ? 0 : b.max.z;
         this.thick = (b.max.x - b.min.x) / 2;
         const copy = () => {
-          const c = r2.clone(), o = new T9.Object3D();
+          const c = r2.clone(), o = new T11.Object3D();
           c.visible = true;
           c.position.set(0, 0, 0);
           o.add(c);
@@ -2687,7 +2862,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
         gun2.dip = this.ball ? 2 : Math.asin(clamp3((hinge - (this.post.floor || 0) - 1.05) / (this.long - this.bore), 0, 0.9)) / DEG5;
       }
       if (this.post.cord) {
-        this.cord = new T9.Mesh(new T9.CylinderGeometry(8e-3, 8e-3, 1, 4), new T9.MeshBasicMaterial({ color: "#3a3226" }));
+        this.cord = new T11.Mesh(new T11.CylinderGeometry(8e-3, 8e-3, 1, 4), new T11.MeshBasicMaterial({ color: "#3a3226" }));
         this.cord.frustumCulled = false;
         this.add(this.cord);
       }

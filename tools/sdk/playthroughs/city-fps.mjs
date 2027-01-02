@@ -201,7 +201,7 @@ const tools = p => {
     throw Error(`No ${name} screen: ` + await p.evaluate(() => JSON.stringify({ screen: window.dryCreek?.screen(), moving: window.dryCreek?.moving(), at: window.dryCreek?.view().run?.at, note: document.querySelector('#save').textContent })), { cause: e })
   })
   const ready = () => p.waitForSelector('#play:enabled', { timeout: 40000 }).catch(async e => { throw Error('Not ready: ' + await p.locator('#play').textContent(), { cause: e }) })
-  return { view, screen, ready, open: async () => { await p.reload(); await ready() }, saved: () => p.waitForFunction(() => document.querySelector('#save').textContent === 'Saved') }
+  return { view, screen, ready, open: async () => { await p.reload(); await ready() }, saved: () => p.waitForFunction(() => document.querySelector('#save').textContent === 'Saved' && !window.dryCreek.saving()) } // The label still says so from the save before.
 }
 
 export default async ({ page, context, url, width, height, shot, layout, assert }) => {

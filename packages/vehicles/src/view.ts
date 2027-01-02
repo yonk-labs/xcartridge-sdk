@@ -1,8 +1,9 @@
-// The picture of a vehicle, a gun or an aircraft: tracks, turret, rotors, smoke and fire, all from the numbers of `vehicles.ts` and `aircraft.ts`. It
+// The picture of a vehicle, a train, a gun or an aircraft: tracks, turret, rods, legs, rotors, smoke and fire, all from the numbers of `vehicles.ts` and `aircraft.ts`. It
 // decides nothing.
 // three.js is handed in, never imported.
 import type { AircraftName } from './aircraft.js'
 import { makeEngine } from './engine.js'
+import { along, type Track } from './trains.js'
 import type { Vehicle, VehicleName } from './vehicles.js'
 
 /** `mainstreet` is there so that vehicles take the same word as people. It draws them as `toon`. */
@@ -90,11 +91,11 @@ export async function loadVehicles({ THREE, GLTFLoader, renderer, art = './art/v
    *  of its own stays whatever the settings say. */
   function make(kind: VehicleName | AircraftName, { wreck = true, quality: own }: { wreck?: boolean; quality?: VehicleQuality } = {}): LiveVehicle {
     if (!Object.hasOwn(list, kind)) throw Error(`There is no ${kind} in the art folder. It has ${Object.keys(list).join(', ')}`)
-    const root = new THREE.Group(), inner = new THREE.Group(), flies = Object.hasOwn(engine.AIRCRAFT, kind), piece = Object.hasOwn(engine.ARTILLERY, kind), look0 = (flies ? engine.AIRCRAFT : piece ? engine.ARTILLERY : engine.TANKS)[kind], seat = look0.seat ? new THREE.Group() : null
+    const root = new THREE.Group(), inner = new THREE.Group(), flies = Object.hasOwn(engine.AIRCRAFT, kind), piece = Object.hasOwn(engine.ARTILLERY, kind), kinds = ([[engine.Aircraft, engine.AIRCRAFT], [engine.Artillery, engine.ARTILLERY], [engine.Steam, engine.STEAM], [engine.Train, engine.TRAINS], [engine.Tank, engine.TANKS]] as [any, any][]).find(([, list]) => Object.hasOwn(list, kind))!, look0 = kinds[1][kind], seat = look0.seat ? new THREE.Group() : null
     inner.scale.setScalar(1 / unit); root.add(inner)
     // Somebody in the seat is in units of the scene, as everybody else.
     seat?.scale.setScalar(unit)
-    let tank: any = null, last: Vehicle | AircraftPose | null = null, seen: { shots: number; dead: boolean; falls: boolean } | null = null, gone = false
+    let tank: any = null, last: Vehicle | AircraftPose | null = null, seen: { shots: number; twin?: number; dead: boolean; falls: boolean } | null = null, gone = false
     // Of an aircraft: how far its rotors have turned, how many bombs are missing from under it, and where its smoke was last.
     let spun = 0, dropped = 0, trail: any = null, sent = 0
     // Of a gun: the people round it, who they were asked to be, and how far the barrel went back.
@@ -183,6 +184,11 @@ export async function loadVehicles({ THREE, GLTFLoader, renderer, art = './art/v
       const lean = k.hover ? clamp(speed * s.turning * 0.012, -0.24, 0.24) : -clamp(speed * s.turning * 0.006, -0.06, 0.06)
       hull.rotation.set((k.hover ? -2.2 : 1) * s.dip + buzz - rock * Math.cos(s.turret), 0, -rock * Math.sin(s.turret) + lean)
       if (k.hover) tank.broken && (tank.broken.position.y = dead ? Math.max(0, k.hover.high - 3 * s.wreck!) : 0)
+      // The gun at the other end, and the rods, legs and propellers that go with the way it went.
+      const { twin } = s, goes = dead ? 0 : Math.abs(speed)
+      if (twin) { tank.aft.rotation.set(0, -twin.turret, 0); tank.aftGun.rotation.set(-twin.gun, 0, 0); const t = twin.since; tank.aftBarrel.position.z = tank.rest.z - k.kick * (t < out ? t / out : Math.max(0, 1 - (t - out) / home) ** 2) }
+      if (k.rail) tank.rollTo(s.left * s.unit)
+      if (k.steam) { tank.wheel = s.wheel; tank.pose(s.left * s.unit) }
       if (tank.gear) { tank.run.left = s.left * s.unit; tank.run.right = s.right * s.unit; tank.wheel = s.wheel; tank.roll(tank.gear.userData.gear) }
       // The turret flies from where it was to where it lies.
       if (dead && tank.broken) {
@@ -190,12 +196,15 @@ export async function loadVehicles({ THREE, GLTFLoader, renderer, art = './art/v
         tank.lid.position.lerpVectors(turret.position, p, way); tank.lid.position.y += 4 * way * (1 - way) * (1.2 + 0.9 * far); tank.lid.quaternion.slerpQuaternions(turret.quaternion, q, way)
       }
 
-      const shot = seen && s.shots > seen.shots, hit = seen && dead && !seen.dead && s.wreck! < 1, burns = dead && s.wreck! < BURNS && seconds > 0, dusty = !dead && seconds > 0 && Math.abs(speed) > 1
+      const puffs: any[] = dead || !(seconds > 0) ? [] : tank.stack ? [tank.stack] : tank.funnels ?? [], back_ = seen && twin && twin.shots > (seen.twin ?? 0), shot = seen && s.shots > seen.shots, hit = seen && dead && !seen.dead && s.wreck! < 1, burns = dead && s.wreck! < BURNS && seconds > 0, dusty = !dead && seconds > 0 && Math.abs(speed) > 1
       if (seen?.dead && !dead) blast.clear()
       const missile = seen && (s.missiles ?? 0) > sent && k.missiles
-      seen = { shots: s.shots, dead, falls: false }
+      seen = { shots: s.shots, twin: twin?.shots, dead, falls: false }
       sent = s.missiles ?? 0
-      if (shot || hit || burns || dusty || missile) place()
+      if (shot || back_ || hit || burns || dusty || missile || puffs.length) place()
+      if (back_) { const at = spot(tank.aftMuzzle, 0, 0, 0); blast.flash(at, spot(tank.aftMuzzle, 0, 0, 1).sub(at).normalize(), k.size) }
+      // It breathes while it stands, and works hard when it goes.
+      for (const p of puffs) { const much = Math.min(1, goes / (k.rail ? 6 : k.speed)); blast.smoke.blow(spot(p, 0, 0, 0), V(0, 1, 0), seconds, k.rail ? { speed: 1.6 + 2 * much, size: 0.54 + 0.45 * much, life: 1.8, wide: 0.18, rate: 7 + 44 * much } : { speed: 1.4, size: 0.34, life: 1.48, wide: 0.15, rate: 5 + 31 * much }) }
       if (shot) {
         const [x = 0, y = 0, z = 0] = k.muzzles?.[(s.shots - 1) % k.muzzles.length] ?? [], at = spot(tank.muzzle, x, y, z), ahead = spot(tank.muzzle, x, y, z + 1).sub(at).normalize()
         if (k.rounds) blast.flash(at, ahead.clone().negate(), k.size) // a rocket's flame goes out behind
@@ -249,7 +258,7 @@ export async function loadVehicles({ THREE, GLTFLoader, renderer, art = './art/v
     let turn = Promise.resolve()
     const arrive = async () => {
       if (gone) return
-      const next = await (flies ? engine.Aircraft : piece ? engine.Artillery : engine.Tank).load(kind, { quality: level(), wreck, base: folder, renderer })
+      const next = await kinds[0].load(kind, { quality: level(), wreck, base: folder, renderer })
       if (gone) return next.dispose()
       crew?.dispose(); crew = null
       seat?.removeFromParent(); tank?.dispose()
@@ -278,10 +287,27 @@ export async function loadVehicles({ THREE, GLTFLoader, renderer, art = './art/v
     b.matrixWorldAutoUpdate = true; b.scale.setScalar(1 / unit); root.add(b)
     return { root, boom(at, size = 1) { b.boom(metres(at), size) }, puff(at, size = 0.5) { b.dust(metres(at), 0.12, size) }, update(seconds) { b.update(seconds) }, dispose() { root.removeFromParent(); b.dispose() } }
   }
+  /** Rails and sleepers along a track, for as long as it is, in two draw calls. Add `root` to the scene. `sleeper` and `rail` are colours. */
+  function rails(track: Track, { sleeper = '#5a4636', rail = '#8f9499' }: { sleeper?: string; rail?: string } = {}) {
+    const root = new THREE.Group(), m = 1 / unit, n = Math.max(1, Math.round(track.long * unit / 0.75)), wood = new THREE.InstancedMesh(new THREE.BoxGeometry(2.5 * m, 0.12 * m, 0.24 * m), new THREE.MeshLambertMaterial({ color: sleeper }), n), o = new THREE.Object3D()
+    const on = (far: number) => { const e = 0.3 * m, end = track.loop ? Infinity : track.long, a = along(track, Math.max(track.loop ? -Infinity : 0, far - e)), b = along(track, Math.min(end, far + e)), x = b.x - a.x, y = b.y - a.y, l = Math.sqrt(x * x + y * y) || 1; return { ...along(track, far), x_: x / l, y_: y / l } }
+    for (let i = 0; i < n; i++) { const p = on((i + 0.5) * track.long / n), q = on((i + 0.5) * track.long / n + 0.2); o.position.set(p.x, p.z + 0.02 * m, p.y); o.lookAt(p.x + p.x_, p.z + 0.02 * m + (q.z - p.z) * 5, p.y + p.y_); o.updateMatrix(); wood.setMatrixAt(i, o.matrix) }
+    // A strip with a top and two sides for either rail, with a joint every metre, so it bends with the track.
+    const at: number[] = [], index: number[] = [], steps = Math.ceil(track.long * unit), W = 0.035, side = [[-W, 0], [-W, 0.14], [W, 0.14], [W, 0]]
+    for (const r of [-0.7525, 0.7525]) for (let i = 0; i <= steps; i++) {
+      const p = on(i * track.long / steps), k = at.length / 3
+      for (const [out, up] of side) at.push(p.x - p.y_ * (r + out) * m, p.z + (up + 0.06) * m, p.y + p.x_ * (r + out) * m)
+      if (i < steps) for (let j = 0; j < 3; j++) index.push(k + j, k + j + 4, k + j + 1, k + j + 1, k + j + 4, k + j + 5)
+    }
+    const shape = new THREE.BufferGeometry(); shape.setAttribute('position', new THREE.BufferAttribute(new Float32Array(at), 3)); shape.setIndex(index)
+    const steel = new THREE.Mesh(shape.toNonIndexed(), new THREE.MeshLambertMaterial({ color: rail, side: THREE.DoubleSide })); shape.dispose(); steel.geometry.computeVertexNormals()
+    wood.receiveShadow = steel.receiveShadow = true; wood.frustumCulled = false; root.add(wood, steel)
+    return { root, dispose() { root.removeFromParent(); for (const o of [wood, steel]) { o.geometry.dispose(); o.material.dispose() } wood.dispose() } }
+  }
   return {
     /** The vehicles and aircraft in the art folder. */
     kinds: Object.keys(list) as (VehicleName | AircraftName)[],
-    make, blasts,
+    make, blasts, rails,
     /** Draws all of them in another style. `print` is noir over it, null for none, and stays as it was when you leave it out. */
     restyle(next: VehicleStyle, print = noir) { style = known(next); noir = print; for (const v of alive) v.dress() },
     /** One level for all, but for those with one of their own. */

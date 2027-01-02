@@ -36,7 +36,7 @@ test('every vehicle and aircraft of the rules has its files, and they stay light
 })
 test('the sounds come with their list, and every vehicle, gun and aircraft has them', () => {
   const dir = tmpTestDir('sdk-sounds-'), { sounds, files } = writeSounds('sdk', dir), book = JSON.parse(readFileSync(join(dir, 'sounds.json'), 'utf8'))
-  expect([sounds, files > 280, existsSync(join(dir, 'SOURCES.txt'))]).toEqual([133, true, true])
+  expect([sounds, files > 280, existsSync(join(dir, 'SOURCES.txt'))]).toEqual([135, true, true])
   expect([...Object.keys(VEHICLES), ...Object.keys(AIRCRAFT)].filter(k => !book.vehicles[k])).toEqual([])
   const names = Object.values<object>(book.vehicles).flatMap(v => Object.values(v)); expect(names.filter(n => typeof n === 'string' && !book.sounds[n])).toEqual([])
 })

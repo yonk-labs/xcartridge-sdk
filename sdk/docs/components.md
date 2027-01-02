@@ -47,7 +47,7 @@ These are the rules of play, ready to use. You bring the numbers, the art and th
 | RPG | A pack with weight and shapes, gear with parts, crafting, loot tables, classes, skills, levels and perks | `inventory`, `equipment`, `loot`, `characters`, `progression` | Ember Road |
 | Pack, shop and crafting screens | One look for all of them: your hero, drag and drop, compare, buy, sell, store and craft. Works with a finger, a mouse and a gamepad | `rpg-ui` | Ember Road, Dry Creek, Lantern Company |
 | Missions and stories | Straight and branching quests as data, a journal, places that change, and a checker that finds dead ends | `quests` | Ember Road |
-| Tycoon and management | Prices that hold until you accept, rent and wages by the day, routes, fleets and trade | `economy`, `logistics` | Freight Line, Cobble Row |
+| Tycoon and management | Prices that hold until you accept, rent and wages by the day, routes, fleets and trade, travel on a map of towns, orders that take time, and borders | `economy`, `logistics` | Freight Line, Cobble Row |
 | City builder | Building on a grid with undo, roads, power, services, demand, happiness and people who move in or out | `city` | Canal Ward, Cobble Row |
 | Strategy with rival powers | Nations that plan, trade, make war and make peace, and a map of the story | `world` | Island Compact, Last Beacon |
 | Cards | Draw, energy, discard, and a check that a deck is legal | `deck` | Storm Deck |
@@ -65,7 +65,7 @@ You can have a town to walk in before you have drawn anything.
 | To see it in 3D | Draws those places with three.js, in low, medium and high quality, natural, drawn like a comic, or in black, white and red | `places-view` | [Cities and interiors](places.md) |
 | People in it | Townspeople, gangs, police, zombies and skeletons that suit the era. They walk, talk, sit, fight and fall | `people`, `people-mainstreet` | [People](people.md) |
 | A dog, a cat or a dragon | They walk, run, bite and fall by the same numbers as people, and the dragon flies and breathes fire | `people`, `people-fire` | [Animals](people.md#animals) |
-| Tanks and armed cars | Tanks, armed cars, 21 guns with crews and 19 aircraft: they drive, fly, aim, fire and burn out by plain numbers | `vehicles`, `vehicles-view` | [Tanks and armed cars](vehicles.md) |
+| Tanks, trains and aircraft | Tanks, armed cars, 26 guns, steam vehicles, trains on a track and 19 aircraft: they drive, fly, aim, fire and burn out by plain numbers | `vehicles`, `vehicles-view` | [Tanks, trains and aircraft](vehicles.md) |
 | Characters for a 2D game | Turns any of them into sprite sheets, and shows sprites in a 3D world | `sprite-maker`, `sprites` | [Sprite sheets](people.md#sprite-sheets-for-2d-games) |
 
 ## Ways to find out if it is good

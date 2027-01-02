@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 import { AIRCRAFT, makeAircraft, release, stepAircraft, type AircraftName } from './aircraft.js'
 import { fire, fireMissile, homeShot, makeVehicle, onTarget, stepVehicle, VEHICLES, type Orders, type Shot, type Vehicle, type VehicleKind, type VehicleName } from './vehicles.js'
 
-const all = Object.keys(VEHICLES) as VehicleName[], guns = all.slice(all.indexOf('bombard')), DT = 1 / 60
+const all = Object.keys(VEHICLES) as VehicleName[], guns = all.slice(all.indexOf('bombard'), all.indexOf('jackdaw')), DT = 1 / 60
 const run = (v: Vehicle, seconds: number, orders: Orders = {}) => { for (let i = 0; i < Math.round(seconds / DT); i++) stepVehicle(v, orders, DT) }
 /** Flies a shot, and says how near the point it came. */
 const passes = (s: Shot, to: { x: number; y: number; z: number }) => { let near = 1e9; for (let i = 0; i < 6000 && s.z > -5; i++) { s.vz -= s.fall * DT / 2; s.x += s.vx * DT; s.y += s.vy * DT; s.z += s.vz * DT; s.vz -= s.fall * DT / 2; near = Math.min(near, Math.hypot(s.x - to.x, s.y - to.y, s.z - to.z)) } return near }

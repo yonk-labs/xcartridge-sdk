@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0-alpha.42",
+  "version": "2.0.0-alpha.43",
   "modules": {
     "contracts": {},
     "opponents": {},
@@ -259,12 +259,14 @@
       "seeds": [
         "vehicles/src/vehicles",
         "vehicles/src/aircraft",
+        "vehicles/src/trains",
         "vehicles/src/turn",
         "common/src/angles"
       ],
       "seedExports": {
         "./internal/vehicles": "vehicles/src/vehicles",
-        "./internal/aircraft": "vehicles/src/aircraft"
+        "./internal/aircraft": "vehicles/src/aircraft",
+        "./internal/trains": "vehicles/src/trains"
       }
     },
     "vehicles-view": {
@@ -324,6 +326,10 @@
     },
     "logistics": {
       "seeds": [
+        "strategy-map/src/index",
+        "strategy-map/src/roads",
+        "strategy-map/src/errands",
+        "strategy-map/src/lands",
         "convoy/src/convoy"
       ],
       "dependencies": [

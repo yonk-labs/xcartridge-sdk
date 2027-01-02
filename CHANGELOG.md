@@ -2,6 +2,23 @@
 
 Versions are alpha. Anything can change between them.
 
+## 2.0.0-alpha.43
+
+### Added
+
+- **Trains:** six steam engines and four cars. `makeTrack`, `makeTrain`, `stepTrain` and `uncouple` of `vehicles` run them round every bend, and
+  `vehicles.rails(track)` of `vehicles-view` draws the rails. Each car is a vehicle, and the armoured one has a gun at both ends.
+- **Six steam vehicles:** a tricycle, a carriage, an omnibus with two decks, a land ship with a gun, a walker on six legs, and an airship that
+  flies as high as `high` of its orders says.
+- `logistics`: a map of towns. `makeRoads`, `sendTo` and `travel` move armies and envoys along the roads, `lands` and `borders` draw whose land
+  is where, and `commission` and `passTime` run orders that are paid now and take effect later.
+- `sprite-maker`: `flash: true` puts the flash and the smoke of a gun in the pictures.
+- Two sounds of steam, for 135 in all.
+
+### Changed
+
+- The vehicles page holds 190 MB of art instead of 150.
+
 ## 2.0.0-alpha.42
 
 ### Changed

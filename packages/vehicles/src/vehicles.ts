@@ -1,4 +1,4 @@
-// Tanks, armed cars, hover tanks and artillery as rules with no screen: where each one is, how fast it goes, where its turret points and when it can fire.
+// Tanks, armed cars, hover tanks, artillery, steam vehicles and the cars of a train as rules with no screen: where each one is, how fast it goes, where its turret points and when it can fire.
 //
 // Units: x grows right and y grows down the map, in squares of `unit` metres. z grows up, in squares too. Angles are radians: 0 looks along +x
 // and a positive turn goes right, for the turret as well. Speeds are per second. Those of `VEHICLES` are the real ones, in metres.
@@ -47,13 +47,22 @@ export type VehicleKind = {
   missiles?: { at: [number, number, number][]; onGun?: boolean; reload: number; boom: number; guide: Guide }
   /** The shell itself steers: see `homeShot`. */
   guide?: Guide
+  /** It has no gun: `fire` gives null, and nothing is on target. */
+  unarmed?: boolean
+  /** It runs on rails: only `stepTrain` moves it. */
+  rail?: boolean
+  /** A second gun at the other end, the same as the first but turned round. Each covers its own end and both sides. */
+  twin?: boolean
+  /** An airship: how fast it climbs and sinks. `high` of the orders says how high it goes. */
+  climb?: number
 }
 /** How a missile steers: how fast it turns, in radians a second, how fast it gets, and how fast it speeds up, in metres. */
 export type Guide = { turn: number; top: number; push: number }
-const kind = (name: string, [speed, back, power, brake]: number[], steer: number | [number, number], [turn, lift, down, up]: number[], reload: number, auto: boolean, [fast, drop, boom]: number[], [front, rear, side, tall]: number[], track: number, [right, high, ahead]: number[], [raised, on, long]: number[], more: Pick<VehicleKind, 'hover' | 'muzzles' | 'arc' | 'lob' | 'deploy' | 'rounds' | 'refill' | 'scatter' | 'missiles' | 'guide'> = {}): VehicleKind =>
+const kind = (name: string, [speed, back, power, brake]: number[], steer: number | [number, number], [turn, lift, down, up]: number[], reload: number, auto: boolean, [fast, drop, boom]: number[], [front, rear, side, tall]: number[], track: number, [right, high, ahead]: number[], [raised, on, long]: number[], more: Pick<VehicleKind, 'hover' | 'muzzles' | 'arc' | 'lob' | 'deploy' | 'rounds' | 'refill' | 'scatter' | 'missiles' | 'guide' | 'unarmed' | 'rail' | 'twin' | 'climb'> = {}): VehicleKind =>
   ({ name, speed, back, power, brake, ...typeof steer === 'number' ? { steer: steer * D } : { steer: 0, wheels: { base: steer[0], lock: steer[1] * D } }, turn: turn * D, lift: lift * D, down: down * D, up: up * D, reload, auto, shot: { speed: fast, drop, boom }, size: { front, back: rear, side, tall }, track, mount: { right, up: high, ahead }, gun: { up: raised, ahead: on, long }, ...more })
 const D2R = D, homing = (turn: number, top: number, push: number): Guide => ({ turn: turn * D2R, top, push })
 const tubes = (at: [number, number, number][], reload: number, boom: number, guide = homing(75, 230, 190), onGun?: boolean): VehicleKind['missiles'] => ({ at, reload, boom, guide, onGun })
+const engine = (name: string, size: number[], speed = 13) => kind(name, [speed, speed && 6, 2.2, 3.8], 0, [0, 0, 0, 0], 1, false, [0, 0, 0], size, 0.72, [0, 2, 0], [0, 0, 0], { unarmed: true, rail: true }), car = (name: string, size: number[]) => engine(name, size, 0)
 /** Every vehicle there is, with real numbers, in the order of the line above. Speeds, turret and gun are the builder's, and the sizes were measured on the models. */
 export const VEHICLES = {
   sherman: kind('Sherman M4A3', [11.6, 3, 2.4, 5], 32, [24, 9, -10, 25], 3.5, false, [110, 0.2, 1.5], [3.01, 3.03, 1.37, 2.9], 1.095, [0, 1.905, 0.3], [0.37, 0.66, 2.37]),
@@ -96,6 +105,24 @@ export const VEHICLES = {
   pzh2000: kind('PzH 2000', [18.6, 5, 3.2, 6], 36, [28, 18, -2.5, 65], 3, false, [120, 0.2, 2.8], [4.05, 4.137, 1.85, 3.24], 1.58, [0, 1.72, -1.35], [0.5, 1.75, 7.35], { lob: 50 * D }),
   caesar: kind('CAESAR', [27, 5, 3.8, 7], [5.15, 32], [12, 15, 17, 66], 5, false, [120, 0.2, 2.8], [4.57, 4.7, 1.57, 2.977], 1.3, [0, 1.42, -2.75], [1.22, -0.1, 6.85], { arc: 17 * D, lob: 48 * D, deploy: 3 }),
   himars: kind('M142 HIMARS', [26, 5, 3.8, 7], [4.1, 32], [26, 16, 0, 60], 1.1, true, [130, 0.3, 3.4], [3.42, 3.537, 1.5, 2.84], 1.23, [0, 1.4, -1.75], [0.42, -1.2, 3.75], { lob: 50 * D, deploy: 1, rounds: 6, refill: 16, scatter: 0.012 }),
+  // Steam, and with the speeds of a hundred years before the others.
+  jackdaw: kind('Jackdaw steam tricycle', [14, 5.88, 3, 5], [1.94, 29], [0, 0, 0, 0], 1, false, [0, 0, 0], [1.73, 1.44, 0.79, 1.79], 0.656, [0, 1.33, 0], [0, 0, 0], { unarmed: true }),
+  regent: kind('Regent steam carriage', [9, 3.78, 3, 5], [2.45, 29], [0, 0, 0, 0], 1, false, [0, 0, 0], [1.88, 1.97, 1.14, 3.18], 0.95, [0, 1.33, 0], [0, 0, 0], { unarmed: true }),
+  giltbus: kind('Steam omnibus', [7, 2.94, 3, 5], [3.78, 29], [0, 0, 0, 0], 1, false, [0, 0, 0], [2.91, 3.26, 1.3, 4.1], 1, [0, 1.33, 0], [0, 0, 0], { unarmed: true }),
+  brassfort: kind('Citadel land ship', [6, 2.52, 3, 5], [4.02, 29], [46, 29, -7, 33], 2.9, false, [98, 0.5, 1.9], [3.98, 3.08, 1.7, 4.44], 1.3, [0, 2.336, 0.494], [0.767, 0.886, 3.5]),
+  scarab: kind('Scarab walker on six legs', [2.35, 0.987, 3, 5], 31, [0, 0, 0, 0], 1, false, [0, 0, 0], [2.34, 2.31, 2.5, 3.15], 1.5, [0, 1.33, 0], [0, 0, 0], { unarmed: true }),
+  aerostat: kind('Aurora airship', [11, 4.62, 3, 5], 31, [0, 0, 0, 0], 1, false, [0, 0, 0], [6.05, 5.94, 2.98, 6.38], 1, [0, 1.33, 0], [0, 0, 0], { unarmed: true, climb: 2.5 }),
+  // The railway. `makeTrain` couples them. The engines have their tender with them.
+  pioneer: engine('Pioneer 0-2-2 of the 1820s', [2.7, 2.7, 1.33, 4.4]),
+  upright: engine('Upright boiler 0-4-0 of the 1830s', [2.5, 2.5, 1.33, 4.79]),
+  prairie: engine('Western 4-4-0 of the 1860s', [5.3, 11.81, 1.51, 4.47]),
+  switcher: engine('Tank engine 0-6-0 of the 1880s', [4, 4, 1.51, 3.81]),
+  consolidation: engine('Consolidation 2-8-0 of the 1890s', [6.2, 14.175, 1.51, 4.35]),
+  pacific: engine('Pacific 4-6-2 of the 1900s', [6.9, 14.875, 1.51, 4.64]),
+  coach: car('Passenger coach', [7.5, 7.5, 1.58, 4.3]),
+  supply: car('Supply car', [5.7, 5.7, 1.47, 3.13]),
+  warcar: kind('Armoured car with two guns', [0, 0, 2.2, 3.8], 0, [46, 24, -6, 31], 3, false, [100, 0.5, 1.65], [7, 7, 2.07, 3.97], 0.72, [0, 2.46, 3.61], [0.48, 0.807, 2.497], { rail: true, twin: true }),
+  caboose: car('Caboose', [4.9, 4.9, 1.58, 4.75]),
 } satisfies Record<string, VehicleKind>
 export type VehicleName = keyof typeof VEHICLES
 
@@ -133,6 +160,10 @@ export type Vehicle = {
   backing: boolean
   /** What floats goes on the way it went for a while: its speed on the map. */
   slide?: { x: number; y: number }
+  /** An airship: how high it is over the ground, in squares. */
+  up?: number
+  /** The gun at the other end of an armoured car, with numbers as for the first. `rests`: the gun that cannot reach what they aim at. */
+  twin?: { turret: number; gun: number; shots: number; since: number; rests?: 'first' | 'twin' }
 }
 export type Point = { x: number; y: number; z?: number }
 /** What it stands on. */
@@ -149,6 +180,8 @@ export type Orders = {
   to?: Point | null; near?: number
   /** Where the gun should point. Without `z`, a metre over the ground it stands on. null turns it straight ahead, and left out it stays as it is. */
   aim?: Point | null
+  /** An airship: how many squares over the ground it should be. Left out, it stays at its height. */
+  high?: number
 }
 /** A shot on its way: where it is and how fast it flies, in squares a second. Each step, move it and take `fall * dt` off `vz`. */
 export type Shot = {
@@ -169,6 +202,8 @@ const at = (v: Vehicle, p: Point): Three => into(v, p.x - v.x, p.y - v.y, (p.z ?
 export function makeVehicle(name: VehicleName, { x, y, z = 0, yaw = 0, unit = 1.2 }: { x: number; y: number; z?: number; yaw?: number; unit?: number }, field: Field = {}): Vehicle {
   if (!Object.hasOwn(VEHICLES, name)) throw Error(`No vehicle is called ${name}. There are ${Object.keys(VEHICLES).join(', ')}`)
   const v: Vehicle = { kind: name, unit, x, y, z, yaw, tilt: 0, roll: 0, speed: 0, turning: 0, wheel: 0, left: 0, right: 0, dip: 0, turret: 0, gun: 0, shots: 0, since: NEVER, wreck: null, backing: false }
+  if ((VEHICLES[name] as VehicleKind).twin) v.twin = { turret: Math.PI, gun: 0, shots: 0, since: NEVER }
+  if ((VEHICLES[name] as VehicleKind).climb) v.up = 0
   settle(v, field, 1)
   return v
 }
@@ -176,6 +211,8 @@ export function makeVehicle(name: VehicleName, { x, y, z = 0, yaw = 0, unit = 1.
 /** Lies on the slope under it. */
 function settle(v: Vehicle, { groundAt }: Field, much: number) {
   if (!groundAt) return
+  // An airship does not lean on anything. Once it is down it lies as any other.
+  if (v.up) { v.z = groundAt(v.x, v.y) + v.up; v.tilt -= v.tilt * much; v.roll -= v.roll * much; return }
   const way = facing(v.yaw), L = 2.1 / v.unit, W = VEHICLES[v.kind].track / v.unit, ground = (ahead: number, right: number) => groundAt(v.x + way.x * ahead - way.y * right, v.y + way.y * ahead + way.x * right)
   const front = ground(L, 0), back = ground(-L, 0), left = ground(0, -W), right = ground(0, W)
   // On top of a ridge the middle carries it.
@@ -210,27 +247,39 @@ function steer(v: Vehicle, to: Point, near: number): [number, number] | null {
   return v.backing ? [-0.7, -Math.sign(off)] : [Math.max(0.3, 1 - Math.abs(off)) * pace, clamp(off * 2.5, -1, 1)]
 }
 
-/** Which way the turret and the gun should still go. */
-function off(v: Vehicle, target: Point | null) {
-  if (!target) return { turret: turnTo(v.turret, 0), gun: -v.gun }
+/** Which way the turret and the gun should still go. `end` is -1 for the gun at the other end. */
+function off(v: Vehicle, target: Point | null, now: { turret: number; gun: number } = v, end = 1) {
+  if (!target) return { turret: turnTo(now.turret, end > 0 ? 0 : Math.PI), gun: -now.gun }
   const { mount, gun, shot, lob, muzzles = [[0, 0]] } = VEHICLES[v.kind] as VehicleKind, [side, raise] = [0, 1].map(i => muzzles.reduce((n, m) => n + m[i], 0) / muzzles.length)
-  const [right, up, ahead] = at(v, target), x = ahead - mount.ahead, y = right - mount.right - side, far = length(x, y), flight = far / shot.speed
+  const [right, up, ahead] = at(v, target), x = ahead - mount.ahead * end, y = right - mount.right - side, far = length(x, y), flight = far / shot.speed
   const reach = Math.max(0.1, far - gun.ahead), rise = up - mount.up - gun.up - raise
-  return { turret: turnTo(v.turret, bearing(x, y)), gun: (lob === undefined ? bearing(reach, rise + FALL * shot.drop * flight * flight / 2) : Math.max(lob, bearing(reach, rise) + 12 * D)) - v.gun }
+  return { turret: turnTo(now.turret, bearing(x, y)), gun: (lob === undefined ? bearing(reach, rise + FALL * shot.drop * flight * flight / 2) : Math.max(lob, bearing(reach, rise) + 12 * D)) - now.gun }
+}
+/** Of two guns, the one that would have to shoot through the car to reach a point. */
+function resting(v: Vehicle, target: Point): 'first' | 'twin' | undefined {
+  const [right, , ahead] = at(v, target), { mount } = VEHICLES[v.kind], side = 0.55 * Math.abs(right)
+  return ahead - mount.ahead < -side ? 'first' : ahead + mount.ahead > side ? 'twin' : undefined
+}
+
+/** Up or down, as fast as it can. Without a `groundAt` the ground is as high as it was. */
+function lift(v: Vehicle, to: number, fast: number, dt: number, { groundAt }: Field) {
+  const up = v.up!, far = fast / v.unit * dt
+  v.up = up + clamp(to - up, -far, far)
+  if (!groundAt) v.z += v.up - up
 }
 
 /** One step of the game for one vehicle, such as `dt = 1/60`. It changes the vehicle, and gives back true once it is where `to` sends it. */
 export function stepVehicle(v: Vehicle, orders: Orders, dt: number, field: Field = {}): boolean {
   const k: VehicleKind = VEHICLES[v.kind], m = 1 / v.unit
-  v.since += dt
+  v.since += dt; if (v.twin) v.twin.since += dt
   if (v.sinceMissile !== undefined) v.sinceMissile += dt
   if (v.rounds === 0 && v.since >= k.refill!) delete v.rounds
-  if (v.wreck !== null) { v.wreck += dt; settle(v, field, ease(9, dt)); return false }
+  if (v.wreck !== null) { v.wreck += dt; if (v.up) lift(v, 0, 6, dt, field); settle(v, field, ease(9, dt)); return false }
   // What cannot move is not sent anywhere.
-  const way = orders.to && k.speed ? steer(v, orders.to, Math.max(0.3, orders.near ?? 1)) : undefined
+  const way = orders.to && k.speed && !k.rail ? steer(v, orders.to, Math.max(0.3, orders.near ?? 1)) : undefined
   let [drive, turn] = way ?? (way === null ? [0, 0] : [clamp(num(orders.drive), -1, 1), clamp(num(orders.turn), -1, 1)])
   if (!orders.to) v.backing = false
-  if (!k.speed) drive = 0
+  if (!k.speed || k.rail) drive = 0
   // What folds up does so before it moves off, and unfolds when it stands.
   if (k.deploy && k.speed) {
     const going = drive !== 0 || turn !== 0 || v.speed !== 0, set = v.set ?? 1
@@ -271,11 +320,21 @@ export function stepVehicle(v: Vehicle, orders: Orders, dt: number, field: Field
     Object.assign(v, next)
   }
   v.left += (gone + swing * k.track * m) * dt; v.right += (gone - swing * k.track * m) * dt
+  if (k.climb && orders.high !== undefined) {
+    // It does not come down into a house.
+    const { up, z } = v, high = Math.max(0, num(orders.high)), bad = () => field.free && high < up! ? stuck(v, field.free, v.x, v.y, v.yaw) : 0, n = bad()
+    lift(v, high, k.climb, dt, field); if (bad() > n) { v.up = up; v.z = z }
+  }
   v.dip += (clamp((was - v.speed) / m / Math.max(dt, 1e-4) * 0.009, -0.05, 0.05) - v.dip) * ease(6, dt)
   settle(v, field, ease(9, dt))
 
-  if (orders.aim !== undefined) {
-    const o = off(v, orders.aim)
+  if (orders.aim !== undefined && !k.unarmed) {
+    if (v.twin) {
+      const { twin } = v; if (orders.aim) { const r = resting(v, orders.aim); if (r) twin.rests = r; else delete twin.rests } else delete twin.rests
+      const o = off(v, twin.rests === 'twin' ? null : orders.aim, twin, -1)
+      twin.turret = turnTo(0, twin.turret + clamp(o.turret, -k.turn * dt, k.turn * dt)); twin.gun = clamp(twin.gun + clamp(o.gun, -k.lift * dt, k.lift * dt), k.down, k.up)
+    }
+    const o = off(v, v.twin?.rests === 'first' ? null : orders.aim)
     v.turret = turnTo(0, v.turret + clamp(o.turret, -k.turn * dt, k.turn * dt)); v.gun = clamp(v.gun + clamp(o.gun, -k.lift * dt, k.lift * dt), k.down, k.up)
     if (k.arc !== undefined) v.turret = clamp(v.turret, -k.arc, k.arc)
     if (k.lob !== undefined) v.mark = orders.aim && { x: orders.aim.x, y: orders.aim.y, z: orders.aim.z ?? v.z + 1 / v.unit }
@@ -283,18 +342,26 @@ export function stepVehicle(v: Vehicle, orders: Orders, dt: number, field: Field
   return way === null
 }
 
-/** True when the gun points at it, and can reach it. */
+/** True when the gun points at it, and can reach it. With two guns, when each that can shoot that way does. */
 export function onTarget(v: Vehicle, target: Point) {
-  const o = off(v, target)
-  return v.wreck === null && (v.set ?? 1) >= 1 && Math.abs(o.turret) < 0.6 * D && Math.abs(o.gun) < 0.6 * D
+  const rest = v.twin && resting(v, target), all = [...rest === 'first' ? [] : [off(v, target)], ...v.twin && rest !== 'twin' ? [off(v, target, v.twin, -1)] : []]
+  return v.wreck === null && !(VEHICLES[v.kind] as VehicleKind).unarmed && (v.set ?? 1) >= 1 && all.every(o => Math.abs(o.turret) < 0.6 * D && Math.abs(o.gun) < 0.6 * D)
 }
 /** 0 just after a shot, 1 when the next one is in. */
-export const loaded = (v: Vehicle) => clamp(v.since / VEHICLES[v.kind].reload, 0, 1)
+export const loaded = (v: Vehicle) => { const { twin } = v; return clamp((twin?.rests === 'first' ? twin.since : twin && !twin.rests ? Math.max(v.since, twin.since) : v.since) / VEHICLES[v.kind].reload, 0, 1) }
 
-/** Fires, and gives back what flies. Null while it is loading, and for a wreck. For an `auto` gun, call it in every step that the trigger is held. */
+/** Fires, and gives back what flies. Null while it is loading, for a wreck, and for what has no gun. For an `auto` gun, call it in every step that
+ *  the trigger is held. An armoured car of a train has two guns: call it until it gives null. */
 export function fire(v: Vehicle): Shot | null {
-  const { reload, mount, gun, shot } = VEHICLES[v.kind], { lob, rounds, scatter, guide } = VEHICLES[v.kind] as VehicleKind, late = v.since - reload
-  if (v.wreck !== null || late < -1e-9 || (v.set ?? 1) < 1 || v.rounds === 0) return null
+  const { reload, mount, gun, shot } = VEHICLES[v.kind], { lob, rounds, scatter, guide, unarmed } = VEHICLES[v.kind] as VehicleKind, late = v.since - reload, { twin } = v
+  if (unarmed) return null
+  if (twin && v.wreck === null && twin.rests !== 'twin' && twin.since >= reload && (late < -1e-9 || twin.rests === 'first')) {
+    // The same gun, seen from the other end.
+    const back: Vehicle = { ...v, yaw: turnTo(0, v.yaw + Math.PI), tilt: -v.tilt, roll: -v.roll, turret: turnTo(Math.PI, twin.turret), gun: twin.gun, since: twin.since, twin: undefined }, s = fire(back)
+    if (s) { twin.since = back.since; twin.shots++ }
+    return s
+  }
+  if (twin?.rests === 'first' || v.wreck !== null || late < -1e-9 || (v.set ?? 1) < 1 || v.rounds === 0) return null
   if (rounds) v.rounds = (v.rounds ?? rounds) - 1
   // Held down, it keeps its rate of fire whatever the length of a step.
   v.since = late > 0 && late < 0.05 ? late : 0; const { muzzles } = VEHICLES[v.kind] as VehicleKind, [side, raise] = muzzles?.[v.shots % muzzles.length] ?? [0, 0]; v.shots++
@@ -346,10 +413,12 @@ export function homeShot(s: { x: number; y: number; z: number; vx: number; vy: n
 /** Knocks it out: the picture blows it up, throws the turret, and lets it burn for 25 seconds. `ago` is for a wreck that was there before: 60 is a cold one. */
 export function destroy(v: Vehicle, ago = 0) { if (v.wreck === null) Object.assign(v, { wreck: ago, speed: 0, turning: 0, dip: 0, slide: undefined }) }
 /** Whole again, and loaded. */
-export function repair(v: Vehicle) { v.wreck = null; v.since = NEVER; delete v.rounds; delete v.set; delete v.sinceMissile }
+export function repair(v: Vehicle) { v.wreck = null; v.since = NEVER; delete v.rounds; delete v.set; delete v.sinceMissile; if (v.twin) v.twin.since = NEVER }
 
-/** True for a point of the map under the vehicle, or within `room` squares of it: for people in its way, and for other vehicles. */
+/** True for a point of the map under the vehicle, or within `room` squares of it: for people in its way, and for other vehicles. An airship
+ *  that is up covers nothing. */
 export function covers(v: Vehicle, x: number, y: number, room = 0) {
+  if (v.up && v.up * v.unit > 2.5) return false
   const { front, back, side } = VEHICLES[v.kind].size, way = facing(v.yaw), dx = (x - v.x) * v.unit, dy = (y - v.y) * v.unit, ahead = dx * way.x + dy * way.y, r = room * v.unit
   return ahead < front + r && ahead > -back - r && Math.abs(dy * way.x - dx * way.y) < side + r
 }

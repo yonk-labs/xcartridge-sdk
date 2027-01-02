@@ -61,8 +61,328 @@ var sheets = (() => {
     sheets: () => sheets
   });
 
-  // sprites.js
+  // vfx.js
   var T = __toESM(require_three());
+
+  // three/examples/jsm/utils/BufferGeometryUtils.js
+  var import_three = __toESM(require_three());
+  function mergeGeometries(geometries, useGroups = false) {
+    const isIndexed = geometries[0].index !== null;
+    const attributesUsed = new Set(Object.keys(geometries[0].attributes));
+    const morphAttributesUsed = new Set(Object.keys(geometries[0].morphAttributes));
+    const attributes = {};
+    const morphAttributes = {};
+    const morphTargetsRelative = geometries[0].morphTargetsRelative;
+    const mergedGeometry = new import_three.BufferGeometry();
+    mergedGeometry.morphTargetsRelative = morphTargetsRelative;
+    let offset = 0;
+    for (let i2 = 0; i2 < geometries.length; ++i2) {
+      const geometry = geometries[i2];
+      let attributesCount = 0;
+      let morphAttributesCount = 0;
+      if (isIndexed !== (geometry.index !== null)) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + ". All geometries must have compatible attributes; make sure index attribute exists among all geometries, or in none of them.");
+        return null;
+      }
+      for (const name in geometry.attributes) {
+        if (!attributesUsed.has(name)) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + '. All geometries must have compatible attributes; make sure "' + name + '" attribute exists among all geometries, or in none of them.');
+          return null;
+        }
+        if (attributes[name] === void 0) attributes[name] = [];
+        attributes[name].push(geometry.attributes[name]);
+        attributesCount++;
+      }
+      if (attributesCount !== attributesUsed.size) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + ". Make sure all geometries have the same number of attributes.");
+        return null;
+      }
+      if (morphTargetsRelative !== geometry.morphTargetsRelative) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + ". .morphTargetsRelative must be consistent throughout all geometries.");
+        return null;
+      }
+      for (const name in geometry.morphAttributes) {
+        if (!morphAttributesUsed.has(name)) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + ".  .morphAttributes must be consistent throughout all geometries.");
+          return null;
+        }
+        if (geometry.morphAttributes[name].length !== geometries[0].morphAttributes[name].length) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + '. All geometries must have the same number of morph targets for the "' + name + '" morph attribute.');
+          return null;
+        }
+        if (morphAttributes[name] === void 0) morphAttributes[name] = [];
+        morphAttributes[name].push(geometry.morphAttributes[name]);
+        morphAttributesCount++;
+      }
+      if (morphAttributesCount !== morphAttributesUsed.size) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + ". Make sure all geometries have the same number of morph attributes.");
+        return null;
+      }
+      if (useGroups) {
+        let count;
+        if (isIndexed) {
+          count = geometry.index.count;
+        } else if (geometry.attributes.position !== void 0) {
+          count = geometry.attributes.position.count;
+        } else {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i2 + ". The geometry must have either an index or a position attribute");
+          return null;
+        }
+        mergedGeometry.addGroup(offset, count, i2);
+        offset += count;
+      }
+    }
+    if (isIndexed) {
+      let indexOffset = 0;
+      const mergedIndex = [];
+      for (let i2 = 0; i2 < geometries.length; ++i2) {
+        const index = geometries[i2].index;
+        for (let j = 0; j < index.count; ++j) {
+          mergedIndex.push(index.getX(j) + indexOffset);
+        }
+        indexOffset += geometries[i2].attributes.position.count;
+      }
+      mergedGeometry.setIndex(mergedIndex);
+    }
+    for (const name in attributes) {
+      const mergedAttribute = mergeAttributes(attributes[name]);
+      if (!mergedAttribute) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " + name + " attribute.");
+        return null;
+      }
+      mergedGeometry.setAttribute(name, mergedAttribute);
+    }
+    for (const name in morphAttributes) {
+      const numMorphTargets = morphAttributes[name][0].length;
+      if (numMorphTargets === 0) continue;
+      mergedGeometry.morphAttributes = mergedGeometry.morphAttributes || {};
+      mergedGeometry.morphAttributes[name] = [];
+      for (let i2 = 0; i2 < numMorphTargets; ++i2) {
+        const morphAttributesToMerge = [];
+        for (let j = 0; j < morphAttributes[name].length; ++j) {
+          morphAttributesToMerge.push(morphAttributes[name][j][i2]);
+        }
+        const mergedMorphAttribute = mergeAttributes(morphAttributesToMerge);
+        if (!mergedMorphAttribute) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " + name + " morphAttribute.");
+          return null;
+        }
+        mergedGeometry.morphAttributes[name].push(mergedMorphAttribute);
+      }
+    }
+    return mergedGeometry;
+  }
+  function mergeAttributes(attributes) {
+    let TypedArray;
+    let itemSize;
+    let normalized;
+    let gpuType = -1;
+    let arrayLength = 0;
+    for (let i2 = 0; i2 < attributes.length; ++i2) {
+      const attribute = attributes[i2];
+      if (TypedArray === void 0) TypedArray = attribute.array.constructor;
+      if (TypedArray !== attribute.array.constructor) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.array must be of consistent array types across matching attributes.");
+        return null;
+      }
+      if (itemSize === void 0) itemSize = attribute.itemSize;
+      if (itemSize !== attribute.itemSize) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.itemSize must be consistent across matching attributes.");
+        return null;
+      }
+      if (normalized === void 0) normalized = attribute.normalized;
+      if (normalized !== attribute.normalized) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.normalized must be consistent across matching attributes.");
+        return null;
+      }
+      if (gpuType === -1) gpuType = attribute.gpuType;
+      if (gpuType !== attribute.gpuType) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.gpuType must be consistent across matching attributes.");
+        return null;
+      }
+      arrayLength += attribute.count * itemSize;
+    }
+    const array = new TypedArray(arrayLength);
+    const result = new import_three.BufferAttribute(array, itemSize, normalized);
+    let offset = 0;
+    for (let i2 = 0; i2 < attributes.length; ++i2) {
+      const attribute = attributes[i2];
+      if (attribute.isInterleavedBufferAttribute) {
+        const tupleOffset = offset / itemSize;
+        for (let j = 0, l = attribute.count; j < l; j++) {
+          for (let c = 0; c < itemSize; c++) {
+            const value = attribute.getComponent(j, c);
+            result.setComponent(j + tupleOffset, c, value);
+          }
+        }
+      } else {
+        array.set(attribute.array, offset);
+      }
+      offset += attribute.count * itemSize;
+    }
+    if (gpuType !== void 0) {
+      result.gpuType = gpuType;
+    }
+    return result;
+  }
+
+  // vfx.js
+  var import_people = __toESM(require_given());
+  var forward = new T.Vector3(0, 0, 1);
+  var hidden = 1e-4;
+  function firearm(w) {
+    return ["long", "pistol"].includes(w?.hold) && !["arrow", "note", "puff", "self"].includes(w.shot?.look);
+  }
+  function gunSize(w) {
+    return w.mech ? 0.86 : w.hold === "pistol" ? 0.31 : 0.53;
+  }
+  function shapes() {
+    const rays = [];
+    for (let i2 = 0; i2 < 13; ++i2) {
+      const a = i2 * 2.4, r = i2 ? 0.14 + i2 % 5 * 0.054 : 0;
+      const end = new T.Vector3(r * Math.cos(a), r * Math.sin(a), i2 ? 0.23 + i2 % 4 * 0.17 : 1);
+      const h = end.length();
+      const ray = new T.ConeGeometry(i2 ? 0.02 + i2 % 3 * 0.024 : 0.14, h, 6).translate(0, h / 2, 0);
+      const colors = [];
+      for (let j = 0; j < ray.attributes.position.count; j++)
+        colors.push(...ray.attributes.position.getY(j) > 0.1 ? [1, 0.035, 1e-3] : [1, 0.86, 0.31]);
+      ray.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+      rays.push(
+        ray.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), end.normalize()))
+      );
+    }
+    const smoke = [
+      [0.2, 0, 0, 0],
+      [0.17, 0.12, 0.09, 0.18],
+      [0.19, -0.08, 0.06, 0.28]
+    ].map(([r, x2, y, z]) => new T.IcosahedronGeometry(r, 1).translate(x2, y, z));
+    return [
+      new T.Mesh(
+        mergeGeometries(rays),
+        new T.MeshStandardMaterial({
+          name: "powderFlash",
+          vertexColors: true,
+          emissive: new T.Color(1, 0.082, 1e-3)
+        })
+      ),
+      new T.Mesh(
+        mergeGeometries(smoke),
+        new T.MeshStandardMaterial({
+          name: "powderSmoke",
+          color: 10525588,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false
+        })
+      )
+    ];
+  }
+  var MuzzleEffects = class {
+    parts = [];
+    add(clip, parent, strikes, size, offset = [0, 0, 0], axis = [0, 0, 1]) {
+      if (!parent) return;
+      const shots = [strikes].flat().filter((t) => Number.isFinite(t) && t >= 0 && t < clip.duration);
+      if (!shots.length) return;
+      this.templates ??= shapes();
+      const group = new T.Group();
+      group.name = "muzzleFX" + this.parts.length;
+      group.position.set(offset[0] ?? 0, offset[1] ?? 0, offset[2] ?? 0);
+      group.quaternion.setFromUnitVectors(forward, new T.Vector3(...axis).normalize());
+      parent.add(group);
+      const scale = parent.getWorldScale(new T.Vector3());
+      group.scale.set(size / Math.abs(scale.x), size / Math.abs(scale.y), size / Math.abs(scale.z));
+      const [flash, smoke] = this.templates.map((o) => o.clone());
+      group.add(flash, smoke);
+      const bindings = [];
+      const track = (mesh, key, times, values) => {
+        const tr = new T.VectorKeyframeTrack(mesh.name + "." + key, times, values);
+        clip.tracks.push(tr);
+        bindings.push([mesh[key], tr.createInterpolant()]);
+      };
+      const end = clip.duration;
+      for (const [mesh, kind, curve] of [
+        [
+          flash,
+          "Flash",
+          [
+            [0, 1],
+            [0.045, 0.91],
+            [0.105, 0.42],
+            [0.15, 0]
+          ]
+        ],
+        [
+          smoke,
+          "Smoke",
+          [
+            [0, 0],
+            [0.18, 0.91],
+            [0.41, 1.25],
+            [0.74, 0.7],
+            [0.97, 0]
+          ]
+        ]
+      ]) {
+        let key = function(t, s, age) {
+          if (t <= times.at(-1) || t >= end) return;
+          times.push(t);
+          scales.push(...Array(3).fill(Math.max(hidden, s)));
+          positions.push(0, 0.64 * age, 0.73 * Math.sqrt(age));
+        };
+        mesh.name = group.name + kind;
+        mesh.scale.setScalar(hidden);
+        const times = [0], scales = [hidden, hidden, hidden], positions = [0, 0, 0];
+        shots.forEach((at, i2) => {
+          const stop = Math.min(end, (shots[i2 + 1] ?? end) - 0.02);
+          const span = Math.min(1, Math.max(1e-3, stop - at) / curve.at(-1)[0]);
+          key(at - 0.018, 0, 0);
+          for (const [age, s] of curve) key(at + age * span, s, age * span);
+        });
+        times.push(end);
+        scales.push(hidden, hidden, hidden);
+        track(mesh, "scale", times, scales);
+        if (mesh === smoke) track(mesh, "position", times, [...positions, 0, 0, 0]);
+      }
+      this.parts.push({ clip, group, bindings });
+    }
+    weapon(clip, object, w, strikes) {
+      if (!object || !firearm(w)) return;
+      object.updateWorldMatrix(true, true);
+      this.add(clip, object, strikes, gunSize(w), w.tip ?? (0, import_people.tip)(object, w), w.mech ? [0, 0, 1] : [-1, 0, 0]);
+    }
+    person(clip, figure, move, copies) {
+      const about = figure.about(move);
+      if (about?.how !== "shoot") return;
+      const parts = figure.mech && move !== "fire" ? figure.modules : [figure.held];
+      parts.forEach((held, i2) => {
+        const weapon = figure.mech ? figure.config.loadout[i2] : figure.config.weapon;
+        this.weapon(clip, copies ? copies.get(held) : held, figure.people.weapons[weapon], about.strike);
+      });
+    }
+    vehicle(clip, root, spec, at) {
+      const muzzle = root.getObjectByName("muzzle");
+      for (const offset of spec.muzzles || [[0, 0, 0]])
+        this.add(clip, muzzle, at, spec.size || 0.6, offset, spec.rounds ? [0, 0, -1] : [0, 0, 1]);
+      this.add(clip, root.getObjectByName("aftMuzzle"), at, spec.size);
+    }
+    sample(clip, t) {
+      for (const { clip: other, group, bindings } of this.parts) {
+        group.visible = clip === other;
+        if (group.visible) for (const [target, curve] of bindings) target.fromArray(curve.evaluate(t));
+      }
+    }
+    dispose() {
+      for (const { group } of this.parts) group.removeFromParent();
+      for (const mesh of this.templates || []) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
+    }
+  };
+  var armed = (s) => !!(s.kick || s.rolls || s.rounds || s.air && s.shot);
+
+  // sprites.js
+  var T2 = __toESM(require_three());
   var import_art = __toESM(require_given());
 
   // three/examples/jsm/libs/fflate.module.js
@@ -781,27 +1101,37 @@ var sheets = (() => {
   var WIDTH = 2048;
   var TALL = 4096;
   function vehicleMoves(v) {
+    if (v.actions) return v.actions;
     const s = v.spec, actions = { idle: { label: "Idle", duration: 1, still: true, loop: true } };
     if (s.air) actions.fly = { label: "Fly", duration: 1, loop: true };
     else {
-      if (s.speed && (v.gear?.userData.gear?.wheels.length || s.hover))
+      if (s.steam) {
+        const id = s.dirigible ? "fly" : s.walker ? "walk" : "drive";
+        actions[id] = { label: id[0].toUpperCase() + id.slice(1), duration: 1, loop: true };
+      } else if (s.rail || s.speed && (v.gear?.userData.gear?.wheels.length || s.hover))
         actions.drive = { label: "Drive", duration: 1, loop: true };
-      if (s.kick) actions.fire = { label: "Fire", duration: Math.max(0.25, s.run ? s.run + 0.2 : Math.min(1, s.reload)), loop: false, strike: 0.05 };
       if (v.folds?.length) {
         actions.deploy = { label: "Deploy", duration: s.fold.time, loop: false };
         actions.pack = { label: "Pack", duration: s.fold.time, loop: false };
       }
     }
+    if (armed(s)) actions.fire = {
+      label: "Fire",
+      duration: s.rolls ? s.reload * 0.42 : Math.max(0.6, s.run ? s.run + 0.2 : Math.min(1, s.reload)),
+      loop: false,
+      strike: 0.05
+    };
     actions.wreck = { label: "Wreck", duration: 1, still: true, loop: true };
     return actions;
   }
-  function vehiclePose(v, move, t, duration) {
+  function vehiclePose(v, move, t, duration, vfx) {
+    if (v.actions) return v.sample(move, t);
     const phase = t / duration, angle = phase * 2 * Math.PI, s = v.spec;
     v.whole.visible = move !== "wreck";
     if (v.broken) v.broken.visible = !v.whole.visible;
     if (!v.whole.visible) return;
     if (s.air) {
-      const flying = move === "fly";
+      const flying = move === "fly" || move === "fire";
       const tilt = flying ? 0 : -(s.sit || 0) * Math.PI / 180, foot = s.foot || 0;
       v.body.rotation.x = tilt;
       v.body.position.set(0, Math.sin(tilt) * foot, foot * (1 - Math.cos(tilt)));
@@ -811,7 +1141,7 @@ var sheets = (() => {
       }
       for (const leg of v.legs) leg.o.visible = !flying;
       for (const m of v.flames) {
-        m.visible = flying;
+        m.visible = flying && vfx;
         m.scale.z = 2 + 0.35 * Math.sin(3 * angle);
       }
       return;
@@ -826,8 +1156,10 @@ var sheets = (() => {
       v.set = drive ? 0 : move === "deploy" ? phase : move === "pack" ? 1 - phase : 1;
       v.pose();
     }
+    if (s.rail) v.rollTo(drive ? angle * v.radius : 0);
     if (gear) v.roll(gear);
     v.update(0);
+    if (s.steam) v.pose(["drive", "walk", "fly"].includes(move) ? phase * v.stride : 0, true);
     if (s.hover) v.whole.position.y = s.hover.high + (drive ? 0.06 * Math.sin(angle) : 0);
   }
   async function sheets(renderer, figure, options = {}) {
@@ -835,17 +1167,18 @@ var sheets = (() => {
     const { moves = ["idle"] } = options;
     const copy = await figure.constructor.load(figure.kind, {
       ...figure.config,
+      ...options.vfx != null && { vfx: options.vfx },
       base: figure.assetBase,
       wreck: moves.includes("wreck")
     });
     try {
-      copy.blast.visible = false;
+      if (copy.blast) copy.blast.visible = false;
       return await bake(renderer, copy, { height: 48, sharp: 2, shadow: false, ...options, moves });
     } finally {
       copy.dispose();
     }
   }
-  async function bake(renderer, figure, { moves = ["idle", "walk", "attack"], directions = 8, height = 96, tilt = 30, toward = 0, mirror = false, fps = 12, most = 24, shadow = true, sharp = 3, layout = "packed", type = "png" } = {}) {
+  async function bake(renderer, figure, { vfx = false, moves = ["idle", "walk", "attack"], directions = 8, height = 96, tilt = 30, toward = 0, mirror = false, fps = 12, most = 24, shadow = true, sharp = 3, layout = "packed", type = "png" } = {}) {
     if (!Object.hasOwn(FACING, directions)) throw new Error("directions must be 8, 4, 2 or 1");
     if (!["packed", "grid"].includes(layout)) throw new Error("layout must be 'packed' or 'grid'");
     if (!(height >= 16 && height <= 512)) throw new Error("height must be from 16 to 512 pixels");
@@ -854,7 +1187,7 @@ var sheets = (() => {
     const all = FACING[directions], faces = mirror ? all.filter((f) => !OTHER[f]) : all, angle = (f) => (TURN[f] - (f === "right" ? toward : f === "left" ? -toward : 0)) * Math.PI / 180, slope = tilt * Math.PI / 180, ppm = height / (ADULT * Math.cos(slope));
     if (!Number.isInteger(most) || most < 1 || !Number.isFinite(fps) || fps <= 0 || !Number.isFinite(sharp) || sharp <= 0 || !Number.isFinite(tilt) || Math.abs(tilt) >= 90) throw new Error("Use positive fps, sharp and whole frame counts, and a tilt between -90 and 90 degrees");
     const vehicle = figure.isVehicle && vehicleMoves(figure);
-    const mixer = vehicle ? null : new T.AnimationMixer(figure.root), scene = new T.Scene(), spin = new T.Group();
+    const mixer = vehicle ? null : new T2.AnimationMixer(figure.root), scene = new T2.Scene(), spin = new T2.Group();
     const clips = [];
     for (const m of new Set(moves)) {
       if (vehicle) {
@@ -890,36 +1223,51 @@ var sheets = (() => {
     figure.quaternion.identity();
     scene.environment = home?.environment || home?.parent?.environment || null;
     scene.environmentIntensity = 0.55;
-    if (!scene.environment) scene.add(new T.HemisphereLight(16777215, 9077880, 1.6));
-    const sun = new T.DirectionalLight(16774372, 2.3);
+    if (!scene.environment) scene.add(new T2.HemisphereLight(16777215, 9077880, 1.6));
+    const sun = new T2.DirectionalLight(16774372, 2.3);
     sun.position.set(-2.2, 4.5, 3.2);
     scene.add(sun);
-    const blob = new T.Mesh(new T.CircleGeometry(0.34, 32), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: figure.config?.noir ? 1 : 0.32, depthWrite: false }));
+    const blob = new T2.Mesh(new T2.CircleGeometry(0.34, 32), new T2.MeshBasicMaterial({ color: 0, transparent: true, opacity: figure.config?.noir ? 1 : 0.32, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     blob.position.y = 4e-3;
     blob.visible = shadow;
     scene.add(blob);
-    const dir = new T.Vector3(0, Math.sin(slope), Math.cos(slope)), up = new T.Vector3(0, dir.z, -dir.y), v = new T.Vector3(), plan = [];
-    const old = { size: renderer.getSize(new T.Vector2()), ratio: renderer.getPixelRatio(), alpha: renderer.getClearAlpha(), colour: renderer.getClearColor(new T.Color()), shadows: renderer.shadowMap.enabled }, ink = [import_art.line.share.value, import_art.line.most.value];
+    const dir = new T2.Vector3(0, Math.sin(slope), Math.cos(slope)), up = new T2.Vector3(0, dir.z, -dir.y), v = new T2.Vector3(), plan = [];
+    const fx = new MuzzleEffects();
+    const old = { size: renderer.getSize(new T2.Vector2()), ratio: renderer.getPixelRatio(), alpha: renderer.getClearAlpha(), colour: renderer.getClearColor(new T2.Color()), shadows: renderer.shadowMap.enabled }, ink = [import_art.line.share.value, import_art.line.most.value];
     try {
       for (const { m, move, c, a } of clips) {
         const about = vehicle ? c : figure.about(move) || {}, loop = about.loop ?? true;
         const n = about.still ? 1 : Math.min(most, Math.max(8, Math.round(c.duration * fps)));
         const times = Array.from({ length: n }, (_, i2) => loop || n < 2 ? i2 / n * c.duration : i2 / (n - 1) * c.duration * 0.9999);
-        plan.push({ m, move, c, a, loop, n, strike: about.strike, label: about.label || m, box: new T.Box2(), times });
+        const effects = new T2.AnimationClip(m, c.duration, []);
+        if (vfx && !vehicle) fx.person(effects, figure, move);
+        if (vfx && vehicle && !figure.actions && move === "fire")
+          fx.vehicle(effects, figure.whole, figure.spec, about.strike);
+        if (n > 2 && vfx && (effects.tracks.length || figure.spec?.volley && move === "fire")) {
+          const step = c.duration / (loop ? n : n - 1);
+          const used = /* @__PURE__ */ new Set();
+          for (const at2 of [about.strike].flat()) {
+            if (!Number.isFinite(at2) || at2 >= c.duration) continue;
+            const frame = Math.min(n - 2, Math.max(1, Math.round(at2 / step)));
+            if (used.has(frame) || times.some((t) => t >= at2 && t <= at2 + 0.065)) continue;
+            if (at2 + 0.015 < times[frame + 1]) times[frame] = at2 + 0.015;
+            used.add(frame);
+          }
+        }
+        plan.push({ m, move, c, a, effects, loop, n, strike: about.strike, label: about.label || m, box: new T2.Box2(), times });
       }
       let current;
       const pose = (p) => {
-        if (vehicle) {
-          current = p;
-          return;
-        }
-        figure.now = p.a.setLoop(T.LoopRepeat);
+        current = p;
+        if (vehicle) return;
+        figure.now = p.a.setLoop(T2.LoopRepeat);
         figure.move = p.move;
       };
       const sample = (t) => {
-        if (vehicle) vehiclePose(figure, current.move, t, current.c.duration);
+        if (vehicle) vehiclePose(figure, current.move, t, current.c.duration, vfx);
         else figure.pose(t);
+        fx.sample(current.effects, t);
         scene.updateMatrixWorld(true);
       };
       const each = (fn) => {
@@ -938,7 +1286,7 @@ var sheets = (() => {
         if (o.isMesh) solid.push(o);
       };
       if (!vehicle) figure.traverse(collect);
-      const facing = faces.map((f) => [Math.sin(angle(f)), Math.cos(angle(f))]), at = new T.Vector2();
+      const facing = faces.map((f) => [Math.sin(angle(f)), Math.cos(angle(f))]), at = new T2.Vector2();
       spin.rotation.y = 0;
       for (const p of plan) {
         pose(p);
@@ -958,9 +1306,9 @@ var sheets = (() => {
           }
         }
       }
-      const whole = new T.Box2();
+      const whole = new T2.Box2();
       for (const { box } of plan) {
-        if (shadow) for (const s of [-0.36, 0.36]) box.expandByPoint(new T.Vector2(s * ppm, s * dir.y * ppm));
+        if (shadow) for (const s of [-0.36, 0.36]) box.expandByPoint(new T2.Vector2(s * ppm, s * dir.y * ppm));
         box.expandByScalar(3 + height * 0.05);
         box.min.floor();
         box.max.ceil();
@@ -969,7 +1317,7 @@ var sheets = (() => {
       if (whole.isEmpty() || ![whole.min.x, whole.max.x, whole.min.y, whole.max.y].every(Number.isFinite))
         throw new Error("No finite visible geometry for sprite export");
       const distance = vehicle ? 100 : 30;
-      const W = whole.max.x - whole.min.x, H = whole.max.y - whole.min.y, cam = new T.OrthographicCamera(whole.min.x / ppm, whole.max.x / ppm, -whole.min.y / ppm, -whole.max.y / ppm, 0.1, distance * 2);
+      const W = whole.max.x - whole.min.x, H = whole.max.y - whole.min.y, cam = new T2.OrthographicCamera(whole.min.x / ppm, whole.max.x / ppm, -whole.min.y / ppm, -whole.max.y / ppm, 0.1, distance * 2);
       cam.position.copy(dir).multiplyScalar(distance);
       cam.lookAt(0, 0, 0);
       cam.updateMatrixWorld(true);
@@ -1073,6 +1421,7 @@ var sheets = (() => {
       }
       return { images, cut, split, data: { about: "moves.<move>.frames.<direction> lists the pictures: [image, x, y, width, height, left, top]. left and top are where its corner goes, in pixels from the feet.", height, pixelsPerMetre: +ppm.toFixed(3), tilt, directions: all, ...mirror && { mirror: Object.fromEntries(all.filter((f) => OTHER[f]).map((f) => [f, OTHER[f]])) }, layout, images: names, moves: notes, ...vehicle ? { vehicle: { kind: figure.kind, ...structuredClone(figure.config) } } : { person: structuredClone(figure.config) } } };
     } finally {
+      fx.dispose();
       [import_art.line.share.value, import_art.line.most.value] = ink;
       renderer.setPixelRatio(old.ratio);
       renderer.setSize(old.size.x, old.size.y, false);

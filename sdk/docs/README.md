@@ -19,7 +19,7 @@ New here? Read [Getting started](getting-started.md), then
 | Build missions, branching quests and places that change | [Quests and story maps](quests.md) |
 | Build a town with shops, homes and dungeons behind its doors | [Cities and interiors](places.md) |
 | Put animated townspeople, police and monsters in it, in 3D or as sprites | [People](people.md) |
-| Drive a tank or an armed car, or fly a helicopter or plane | [Tanks, armed cars and aircraft](vehicles.md) |
+| Drive a tank or an armed car, run a train, or fly a helicopter or plane | [Tanks, trains and aircraft](vehicles.md) |
 | Make a platformer, first-person shooter, tower defense or tactics game | [Action and strategy](action-and-strategy.md) |
 | Make a real-time strategy game, in 3D or flat | [Real-time strategy](real-time-strategy.md) |
 | Run a season or a card battle | [Sports and cards](sports-and-cards.md) |

@@ -3839,7 +3839,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     return out;
   }
-  function exportTree(figure, swap, clips) {
+  function exportTree(figure, swap, clips, fx) {
     const copies = /* @__PURE__ */ new Map();
     function copy2(node) {
       const source = Object.create(node);
@@ -3862,6 +3862,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       saved.skeleton.bones = node.skeleton.bones.map((b) => copies.get(b));
     }
     if (figure.rider && figure.held?.userData.bow && clips.length) bakeBow(figure, root, copies, clips);
+    if (fx) for (const clip of clips) fx.person(clip, figure, figure.suit(clip.name), copies);
     return root;
   }
   function bakeBow(figure, root, copies, clips) {
@@ -3903,7 +3904,7 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
     }
     delete held.userData.bow;
   }
-  async function toGLB(figure, moves2 = []) {
+  async function toGLB(figure, moves2 = [], { vfx = true } = {}) {
     const { GLTFExporter } = await Promise.resolve().then(() => __toESM(require_GLTFExporter()));
     const clips = [];
     for (const m of moves2) {
@@ -3911,19 +3912,21 @@ outgoingLight = ${noir ? "paint" : "paint * level + totalEmissiveRadiance"}; }
       c.name = m;
       clips.push(c);
     }
+    const fx = null;
     let swap = [], root;
     try {
       try {
         figure.features();
         paint(figure.root);
         if (figure.config.look) swap = plain(figure);
-        root = exportTree(figure, swap, clips);
+        root = exportTree(figure, swap, clips, fx);
       } finally {
         figure.art();
       }
       const file = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: true });
       return new Blob([file], { type: "model/gltf-binary" });
     } finally {
+      fx?.dispose();
       for (const m of swap) {
         m.geometry.dispose();
         m.material.map?.dispose();
